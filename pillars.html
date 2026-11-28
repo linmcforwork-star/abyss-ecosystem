@@ -98,7 +98,7 @@ const SUNC = vec3f(2.3, 2.15, 1.85);
 const KL = vec3f(0.04, 0.024, 0.021);        // light lost per metre of depth, red first
 const SIG = vec3f(0.045, 0.025, 0.023);       // fog extinction per metre (legs readable to about 70-90 m)
 const WAMB = vec3f(0.08, 0.5, 0.55);          // light scattered by the water near the surface
-const LAMP = vec3f(1.0, 0.92, 0.8) * 1.2;    // the diving lamp
+const LAMP = vec3f(1.0, 0.92, 0.8) * 0.85;    // the diving lamp
 const NEAR = 0.05;
 
 fn h31(p0: vec3f) -> f32 { var q = fract(p0 * 0.1031); q += dot(q, q.zyx + 31.32); return fract((q.x + q.y) * q.z); }
@@ -266,7 +266,7 @@ fn growth(p: vec3f, w: f32) -> vec3f {
   // sponge crust up close: fine mottling between orange and red, small dark pores
   let wf = smoothstep(0.75, 1.0, w);
   let mf = mix(0.5, n3(p * 9.0 + 2.0), wf); var pore = 0.0; if (wf > 0.0) { pore = wf * smoothstep(0.22, 0.08, vor3(p * 13.0).x); }
-  let oc = mix(vec3f(0.78, 0.26, 0.05), vec3f(0.62, 0.07, 0.04), smoothstep(0.3, 0.7, m * 0.6 + mf * 0.4)) * (0.55 + 0.6 * f) * (0.75 + 0.5 * mf) * (1.0 - 0.6 * pore);
+  let oc = mix(vec3f(0.7, 0.2, 0.045), vec3f(0.58, 0.06, 0.04), smoothstep(0.3, 0.7, m * 0.6 + mf * 0.4)) * (0.55 + 0.6 * f) * (0.75 + 0.4 * mf) * (1.0 - 0.3 * pore);
   c = mix(c, oc, orng * (0.75 + 0.25 * mix(1.0, smoothstep(0.25, 0.5, n3(p * 6.0 + 8.0)), wf)));
   let a = anem(p);
   let fl = mix(0.5, n3(p * 22.0), w);   // fluffy tentacle crowns, not beads
@@ -348,14 +348,30 @@ fn surfaceCol(sp: vec3f, rd: vec3f) -> vec3f {
   let t = u.cam.w;
   let g = vec2f(n2(sp.xz * 0.35 + t * 0.3) - n2(sp.xz * 0.35 + vec2f(5.2, 1.3) + t * 0.3),
                 n2(sp.xz * 0.35 + vec2f(2.7, 9.1) - t * 0.25) - n2(sp.xz * 0.35 + vec2f(7.4, 3.3) - t * 0.25));
-  let n = normalize(vec3f(g.x * 0.14, 1.0, g.y * 0.14));
+  let n = normalize(vec3f(g.x * 0.06, 1.0, g.y * 0.06));
   let rr = refract(rd, -n, 1.333);
-  if (dot(rr, rr) < 0.01) { return WAMB * depthAtt(-30.0) * (0.9 + 0.2 * g.x); }
-  var sky = vec3f(2.4, 3.3, 3.3) + vec3f(5.0, 5.0, 4.0) * pow(max(dot(rr, normalize(vec3f(0.3, 1.0, 0.2))), 0.0), 12.0);
+  if (dot(rr, rr) < 0.01) {
+    // outside the window the surface is a mirror: the legs carry on in their reflection
+    let wc = WAMB * depthAtt(-30.0) * 0.8 * (0.9 + 0.2 * g.x);
+    let dxz = normalize(rd.xz); var best = 1e9;
+    for (var j = 0; j < 4; j++) {
+      let q = sp.xz + dxz * (f32(j) * S * 0.6);
+      let ci = round((q.x - X0) / S); let cj = round((q.y - Z0) / S);
+      if (cj >= 0.0) {
+        let c = vec2f(X0 + ci * S, Z0 + cj * S) - sp.xz; let r = legR(ci, cj);
+        let tb = dot(c, dxz); let h2 = r * r - (dot(c, c) - tb * tb);
+        if (h2 > 0.0 && tb - sqrt(h2) > 0.0) { best = min(best, tb - sqrt(h2)); }
+      }
+    }
+    let D = best / max(length(rd.xz), 0.05);
+    return mix(vec3f(0.01, 0.045, 0.055), wc, max(1.0 - exp(-0.03 * D), smoothstep(0.35, 0.62, rd.y)));   // fades out near the window rim
+  }
+  var sky = vec3f(1.6, 2.2, 2.3) + vec3f(5.0, 5.0, 4.0) * pow(max(dot(rr, normalize(vec3f(0.3, 1.0, 0.2))), 0.0), 12.0);
   let pd = sp + rr * (7.0 / max(rr.y, 0.05));
   sky = mix(sky, vec3f(0.05, 0.08, 0.08), deck(pd.xz) * 0.85);
   // the legs carry on above the water: dark against the sky, tested along the refracted ray (first 30 m up)
-  let e2 = sp.xz + rr.xz / max(rr.y, 0.08) * 30.0;
+  let r0 = refract(rd, vec3f(0.0, -1.0, 0.0), 1.333);   // calm-surface refraction keeps the silhouettes straight
+  let e2 = sp.xz + r0.xz / max(r0.y, 0.35) * 30.0;
   var leg = 0.0;
   for (var j = 0; j < 3; j++) {
     let q = mix(sp.xz, e2, f32(j) * 0.5);
@@ -366,7 +382,7 @@ fn surfaceCol(sp: vec3f, rd: vec3f) -> vec3f {
     }
   }
   sky = mix(sky, vec3f(0.03, 0.05, 0.055), leg * 0.9);
-  let fres = smoothstep(0.66, 0.8, rd.y);
+  let fres = smoothstep(0.66, 0.69, rd.y) * (0.55 + 0.45 * smoothstep(0.69, 0.95, rd.y));
   return sky * fres;
 }
 
@@ -444,15 +460,27 @@ struct KO { @builtin(position) pos: vec4f, @location(0) wp: vec3f, @location(1) 
 }
 struct RO { @location(0) c: vec4f, @location(1) d: f32 };
 @fragment fn fsKelp(v: KO) -> RO {
-  // a frond seen edge-on is a ribbon of overlapping blades: wavy, lobed edge, gaps between blade tips
-  let lob = n2(vec2f(v.uv.y * 0.9, v.seed * 3.0)); let gap = n2(vec2f(v.uv.y * 3.5 + v.uv.x * 1.5, v.seed));
-  let hw = 0.25 + 0.75 * lob * smoothstep(0.15, 0.6, gap);
-  if (abs(v.uv.x) > hw && abs(v.uv.x) > 0.1) { discard; }
+  // giant kelp frond: a thin stipe with many small blades, alternating sides, each drooping toward the tip
+  let sp = 0.2; let x = v.uv.x; let y = v.uv.y;
+  var inside = abs(x) < 0.05;
+  let b0 = floor(y / sp);
+  for (var j = 0; j < 4; j++) {
+    let bi = b0 - f32(j);
+    let hb = h21(vec2f(bi, v.seed));
+    let side = select(-1.0, 1.0, (bi - 2.0 * floor(bi * 0.5)) < 0.5);
+    let lb = 0.35 + 0.35 * hb;                          // blade length along the frond (m)
+    let al = (y - bi * sp) / lb; let ac = x * side;
+    if (al > 0.0 && al < 1.0 && ac > 0.0) {
+      let wb = (0.35 + 0.45 * fract(hb * 7.7)) * pow(sin(3.1416 * min(al * 1.3, 1.0)), 0.6);
+      if (ac < 0.04 + wb && ac > al * 0.5 - 0.1) { inside = true; }
+    }
+  }
+  if (!inside) { discard; }
   let vd = normalize(v.wp - u.cam.xyz);
   let att = depthAtt(v.wp.y); let vis = latVis(v.wp);
   let back = pow(max(dot(vd, SUN), 0.0), 4.0);
-  let alb = vec3f(0.15, 0.13, 0.045) * (0.8 + 0.4 * fract(v.seed * 7.3));
-  let col = alb * (att * (hemi(vec3f(0.0, select(-0.4, 0.5, vd.y > 0.0), 0.0)) * 0.7 + SUNC * 0.3 * vis * (0.4 + 0.6 * h21(floor(v.uv.yy * 2.0) + v.seed))) + lamp(v.wp, -vd) * 0.7) + vec3f(0.3, 0.26, 0.08) * SUNC * att * back * vis * 0.3;
+  let alb = vec3f(0.11, 0.09, 0.035) * (0.8 + 0.4 * fract(v.seed * 7.3));
+  let col = alb * (att * (hemi(vec3f(0.0, select(-0.4, 0.5, vd.y > 0.0), 0.0)) * 0.7 + SUNC * 0.3 * vis * (0.4 + 0.6 * h21(floor(v.uv.yy * 2.0) + v.seed))) + lamp(v.wp, -vd) * 0.7) + vec3f(0.22, 0.15, 0.04) * SUNC * att * back * vis * 0.3;
   var o: RO; o.c = vec4f(col, 1.0); o.d = length(v.wp - u.cam.xyz); return o;
 }
 
@@ -497,7 +525,7 @@ struct FO { @builtin(position) pos: vec4f, @location(0) wp: vec3f, @location(1) 
 @group(0) @binding(3) var texD: texture_2d<f32>;
 fn wAmb(y: f32) -> vec3f { return WAMB * exp(vec3f(0.07, 0.038, 0.033) * min(y, 0.0)); }
 // underwater light comes from above: the water looks much brighter looking up than sideways, black looking down
-fn dirF(rd: vec3f) -> f32 { return mix(0.05, 0.42, smoothstep(-1.0, 0.05, rd.y)) + 1.1 * pow(max(rd.y, 0.0), 2.5) + 0.8 * pow(max(dot(rd, SUN), 0.0), 30.0) + 3.0 * pow(max(dot(rd, SUN), 0.0), 400.0); }
+fn dirF(rd: vec3f) -> f32 { return mix(0.05, 0.42, smoothstep(-1.0, 0.05, rd.y)) + 1.1 * pow(max(rd.y, 0.0), 2.5) + 0.8 * pow(max(dot(rd, SUN), 0.0), 30.0); }
 @fragment fn fsComp(v: VO) -> @location(0) vec4f {
   let ip = vec2i(v.pos.xy);
   let src = textureLoad(texC, ip, 0).rgb; let dist = textureLoad(texD, ip, 0).r;
@@ -517,8 +545,10 @@ fn dirF(rd: vec3f) -> f32 { return mix(0.05, 0.42, smoothstep(-1.0, 0.05, rd.y))
     let cz = smoothstep(0.5, 0.72, n2(top * 0.2 + vec2f(u.cam.w * 0.03, -u.cam.w * 0.02)));
     let sh = latVis(x) * (0.02 + 2.6 * cz) * smoothstep(-110.0, -30.0, x.y) * (0.3 + 0.7 * smoothstep(-6.0, -40.0, x.y));
     let Ls = wAmb(x.y) * df + SUNC * depthAtt(x.y) * sh * phase * 0.3;
-    acc += T * Ls * e * (1.0 - stepT);
-    T *= stepT;
+    // a bright, denser layer in the top metres: the legs dissolve into it instead of ending at the surface
+    let st = select(stepT, exp(-SIG * dt * (1.0 + 5.0 * smoothstep(-14.0, 0.0, x.y))), x.y > -14.0);
+    acc += T * Ls * e * (1.0 - st);
+    T *= st;
   }
   var col = src * T + acc;
   if (dist > TMAX) { col += T * wAmb(ro.y + rd.y * TMAX) * df * encl(ro + rd * TMAX); }
@@ -663,7 +693,7 @@ const FOV = 72 * Math.PI / 180;
 const KEYS = [
   [0, 0.4, TUN_Y + 0.2, -34, 0.04, 0.03],
   [9, 0.0, TUN_Y + 0.4, -17, 0.0, 0.04],
-  [15, -0.5, TUN_Y + 0.6, -3, -0.2, 0.14],
+  [15, -0.5, TUN_Y + 0.6, -3, -0.05, 0.26],
   [19, -1.2, TUN_Y + 1.0, 5, -0.12, 0.42],
   [24, -1.6, TUN_Y + 1.6, 9, -0.2, 0.92],
   [29, -1.8, TUN_Y + 2.0, 10.5, -0.26, 1.04],
@@ -734,12 +764,13 @@ canvas.addEventListener('click', () => { if (mode === 'free') canvas.requestPoin
 // eye adaptation (Souls-style): coming from the bright shallows the screen first goes dark, as if you closed
 // your eyes, then slowly opens up to the hall's own cold, dim level; colour returns last
 const expoFor = (y) => 0.7 * Math.exp(-0.019 * Math.min(y, 0));
-const eye = { expo: expoFor(TUN_Y), mult: 1, sat: 1, flash: 0 };
+const eye = { expo: expoFor(TUN_Y), mult: 1, sat: 1, flash: 0, lamp: 1 };
 const sm = (a, b, x) => { const k = Math.min(Math.max((x - a) / (b - a), 0), 1); return k * k * (3 - 2 * k); };
 function eyeIntro(t) {
   eye.flash = 1 - sm(0, 3.5, t);
   eye.mult = 0.25 + 0.75 * sm(10, 22, t);
   eye.sat = 0.25 + 0.75 * sm(13, 26, t);
+  eye.lamp = 0.2 + 0.8 * sm(14, 22, t);
 }
 function startIntro() {
   mode = 'intro'; introT = Q.has('intro') ? +Q.get('intro') : 0; titleShown = false;
@@ -765,7 +796,7 @@ function writeUniforms(time, frame) {
   if (up[1] < 0) { up[0] = -up[0]; up[1] = -up[1]; up[2] = -up[2]; }
   const th = Math.tan(FOV / 2), asp = W / H, fy = 1 / th, fx = fy / asp, c = [cam.x, cam.y, cam.z];
   const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
-  UD.set([cam.x, cam.y, cam.z, time, ...fwd, th, ...rgt, asp, ...up, lampOn ? 1 : 0], 0);
+  UD.set([cam.x, cam.y, cam.z, time, ...fwd, th, ...rgt, asp, ...up, lampOn ? eye.lamp : 0], 0);
   // reversed infinite projection: depth = near / view distance along the forward axis
   const M = [
     rgt[0] * fx, up[0] * fy, 0, fwd[0],
@@ -823,7 +854,7 @@ function tick(now) {
   if (mode !== 'intro') {   // after the intro the eye follows the depth slowly, and finishes adapting if it was skipped
     const k = 1 - Math.exp(-dt / 3), k2 = 1 - Math.exp(-dt / 1.5);
     eye.expo += (expoFor(cam.y) - eye.expo) * k;
-    eye.mult += (1 - eye.mult) * k2; eye.sat += (1 - eye.sat) * k2; eye.flash += (0 - eye.flash) * k2;
+    eye.mult += (1 - eye.mult) * k2; eye.sat += (1 - eye.sat) * k2; eye.flash += (0 - eye.flash) * k2; eye.lamp += (1 - eye.lamp) * k2;
   }
   const time = now / 1000;
   draw(time);
