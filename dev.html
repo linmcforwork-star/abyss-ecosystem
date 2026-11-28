@@ -1884,6 +1884,7 @@ function primBuffer() {
 }
 
 // ---------------------------------------------------------------- terrain mesh from the density grid
+const BACKYARD = true; // thin the corals round the clownfish home (false: as before)
 const HOMEP = [-40, 44]; // the clownfish home: at the third ring arch (ARCHES[2]), minimap C/D x 5/6
 function buildTerrain(D) {
   const sn = surfaceNets(D, NX, NY, NZ), nv = sn.nv, gp = sn.pos;
@@ -2327,7 +2328,7 @@ function makeWorld(D, T, flyPts, POSES) {
         for (const k of V) { if (!test(k)) continue; const d = hypot(T.wp[k] - at[0], (T.wp[k + 1] - (at[1] ?? T.wp[k + 1])) * 1.5, T.wp[k + 2] - at[2]); if (d < bd && free3(k, 1)) { bd = d; s0 = k; } }
         if (s0 < 0) return 0;
         const near = V.filter((k) => hypot(T.wp[k] - T.wp[s0], T.wp[k + 1] - T.wp[s0 + 1], T.wp[k + 2] - T.wp[s0 + 2]) < spread && test(k));
-        let m = 0; for (let i = 0; i < 4000 && m < n && near.length; i++) { const k = near[(rnd() * near.length) | 0], sc = rr(lo, hi); if (!free3(k, sc * 0.34)) continue; put(k, sc, kind, col); m++; }
+        let m = 0; for (let i = 0; i < 4000 && m < n && near.length; i++) { const k = near[(rnd() * near.length) | 0], u = rnd(), sc = rr(lo, hi) * (u < 0.3 ? rr(0.6, 0.8) : u > 0.85 ? rr(1.15, 1.4) : 1); /* sizes 0.6-1.4x: few big, many small, no even row */ if (!free3(k, sc * 0.34)) continue; put(k, sc, kind, col); m++; }
         return m;
       };
       fn(cluster, wall, foot, sand, fl);
@@ -2344,7 +2345,7 @@ function makeWorld(D, T, flyPts, POSES) {
       cluster(12, 2, 1, 0.8, 1.1, seen(foot), 1.5, [hx + 3.5, fl + 1, hz + 6.5]);     // bubble-tip patch at the south leg's foot
       cluster(10, 2, 1, 0.8, 1.1, seen(foot), 1.4, [hx + 3.5, fl + 1, hz - 6.5]);     // and the north leg's foot
       // the wall to the left (south) of the arch and the legs' far faces
-      cluster(10, 0, 2, 1.0, 1.4, seen(wall), 2.4, [hx + 5, fl + 3, hz + 13]);
+      cluster(10, 0, 4, 1.0, 1.4, seen(wall), 2.4, [hx + 5, fl + 3, hz + 13]); // (green form)
       cluster(8, 2, 1, 0.8, 1.1, seen(wall), 1.3, [hx + 3, fl + 2, hz + 12]);
       cluster(8, 0, 1, 1.0, 1.3, wall, 2, [hx - 2.6, fl + 3, hz + 9]);
       cluster(8, 0, 5, 1.0, 1.3, wall, 2, [hx - 2.6, fl + 3, hz - 9]);
@@ -2357,9 +2358,12 @@ function makeWorld(D, T, flyPts, POSES) {
       cluster(6, 3, 1, 1.5, 1.9, sand, 1.8, [hx - 0.5, fl, hz + 1]);                  // long-tentacles in the doorway
       const top = (k) => T.wn[k + 1] > 0.55 && T.wp[k + 1] > fl + 9;
       // a continuous crown along the whole top of the arch (rose-red and pink alternating), outlining it from afar
-      [[-7, 5], [-4, 2], [-1, 5], [2, 2], [5, 5], [7.5, 2]].forEach(([dz, c]) => cluster(6, 0, c, 1.0, 1.4, (k) => T.wn[k + 1] > 0.35 && T.wp[k + 1] > fl + 8, 2, [hx, fl + 14, hz + dz]));
+      [[-6, 5, 14], [-0.5, 2, 6], [5, 2, 12]].forEach(([dz, c, n]) => cluster(n, 0, c, 1.0, 1.4, (k) => T.wn[k + 1] > 0.35 && T.wp[k + 1] > fl + 8, 3, [hx, fl + 14, hz + dz]));
       // bands climbing both legs' visitor-facing faces up to the crown, so colour runs right round the doorframe
-      for (const [h, dz] of [[6, 9.5], [9, 8.5], [6, -9.5], [9, -8.5]]) cluster(6, 0, dz > 0 ? 2 : 5, 1.0, 1.3, seen(wall), 1.8, [hx + 1.5, fl + h, hz + dz]);
+      // (2026-11-28 review: the bands up both legs and the run over the north shoulder made an even "necklace"; gone, so the
+      // colour sits in a few big clumps with bare rock between)
+      cluster(9, 0, 2, 1.0, 1.4, seen(wall), 2.2, [hx + 1.5, fl + 7, hz + 9]);
+      cluster(10, 0, 5, 1.0, 1.4, seen(wall), 2.4, [hx + 1.5, fl + 9, hz - 8.5]); // (the north leg keeps one big clump up high)
       // the centrepiece in the doorway, a little behind the middle: carpets (cyan-blue, a colour of its own here) ringed by
       // long-tentacles and a tube patch, so the arch frames one rich group instead of an empty floor
       for (const [dx, dz] of [[0.8, 0], [-0.6, -2], [-0.6, 2]]) cluster(1, 1, 0, 2.0, 2.3, sand, 0.6, [hx + dx, fl, hz + dz]); // (a tight trio, right where the torch lands)
@@ -2367,7 +2371,6 @@ function makeWorld(D, T, flyPts, POSES) {
       cluster(12, 4, 1, 0.8, 1.0, sand, 2.2, [hx + 2.5, fl, hz + 3.5]);
       cluster(8, 4, 1, 0.8, 1.0, sand, 1.8, [hx + 2.5, fl, hz - 3.5]);
       // the crown runs on over the north shoulder into the right leg's band (the frame in one unbroken line)
-      for (const [h, dz] of [[11, -7], [12.5, -5.5], [10, -8.2]]) cluster(5, 0, 5, 1.0, 1.3, (k) => wall(k) || T.wn[k + 1] > 0.35, 1.6, [hx + 1, fl + h, hz + dz]);
       for (const [dx, dz, kd] of [[14, 8, 3], [15, -8, 2], [-9, 10, 3], [13, 12, 4], [-8, -11, 4]]) cluster(kd === 2 ? 3 : 2, kd, 1, kd === 3 ? 1.4 : 0.8, kd === 3 ? 1.8 : 1.05, kd === 2 ? foot : sand, 1.2, [hx + dx, fl + (kd === 2 ? 1 : 0), hz + dz]);
       // carpets: big and solitary, so a "carpet beach" on the sand in front of the arch, each with room around it
       for (const [dx, dz] of [[1, 2], [4, -1.5], [7, -3], [6.5, 3.5], [9.5, 0.5], [3, 5], [10, -4], [-5, 4]]) cluster(1, 1, 0, 1.3, 1.6, sand, 0.6, [hx + dx, fl, hz + dz]);
@@ -2593,6 +2596,18 @@ function makeWorld(D, T, flyPts, POSES) {
     };
     const keep = (a) => { const o = []; for (let i = 0; i < a.length; i += 12) if (!underKelp(a[i], a[i + 2])) for (let j = 0; j < 12; j++) o.push(a[i + j]); return o; };
     for (const P of props) for (let c = 0; c < P.length; c++) P[c] = keep(P[c]);
+  }
+  // behind and around the clownfish home (the review of 2026-11-28, owner agreed): the corals here were left over from
+  // experiments and crowded the view through the arch. Keep about a quarter, as a frame (no staghorn: it read as a
+  // burnt black/white pair); the open sand between lets the eye run through the doorway into the blue.
+  if (BACKYARD) {
+    const keepP = (m) => (m === 7 ? 0 : m === 4 || m === 9 ? 0.35 : 0.25);
+    const GMB = [4, 5, 6, 7, 8, 9, 26, 27, 7, 7, 27, 27, 26, 26, 4]; // (= GM below: the mesh of each prop group)
+    props.forEach((P, g) => { const m = GMB[g]; for (let c = 0; c < P.length; c++) { const a = P[c], o = []; for (let i = 0; i < a.length; i += 12) {
+      const x = a[i], z = a[i + 2], d = hypot(x - HOMEP[0], z - HOMEP[1]);
+      if (d < 34 && !inZone(x, z, 0) && fract(a[i + 9] * 41.3 + 0.7) > keepP(m) * (a[i + 3] > 1.2 ? 1.6 : 1)) continue;
+      for (let j = 0; j < 12; j++) o.push(a[i + j]);
+    } P[c] = o; } });
   }
   // dev.html?corals: eight of each coral species in rows on open sand around (5..22, 22..34), for reviewing their variety
   if (typeof location !== 'undefined' && /corals/.test(location.search)) {
@@ -4145,8 +4160,9 @@ let nG = 0;
   for (const h of all) if (HEADS.length < 16 && !HEADS.some((q) => hypot(q[0] - h[0], q[2] - h[2]) < 9)) HEADS.push(h);
   if (!HEADS.length) HEADS.push([0, floorAt(0, 0) + 1, 0, 1]);
   // clownfish: a big female, a smaller male, sometimes a juvenile, in every anemone
+  const HERO = 1.5; // the four families nearest the arch's middle are larger still: the scene's focal point (review 2026-11-28; owner: try it)
   let fams = 0; // at most 22 clownfish families: a dense clump has many anemones but only some hold fish, and the fish budget (NA) must leave room for sharks and eels
-  ANE.map((a, k) => k).sort((p, q) => hypot(ANE[p][0] - HOMEP[0], ANE[p][2] - HOMEP[1]) - hypot(ANE[q][0] - HOMEP[0], ANE[q][2] - HOMEP[1])).forEach((k, r) => { const a = ANE[k]; if ((a[4] | 0) > 3 || (r > 3 && rnd() > 0.35) || fams >= 28) return; fams++; const n = 2 + (rnd() < 0.5); /* clownfish in about half the anemones */ for (let j = 0; j < n; j++) { const i = add(0, a[0] + rr(-0.3, 0.3), a[1] + 0.35, a[2] + rr(-0.3, 0.3), k); if (i >= 0) { LEN[i] = [0.3, 0.27, 0.24][j]; setClown(i, a, j); } } }); // ~3.5x life size (the hosts are big too), so you can see them
+  ANE.map((a, k) => k).sort((p, q) => hypot(ANE[p][0] - HOMEP[0], ANE[p][2] - HOMEP[1]) - hypot(ANE[q][0] - HOMEP[0], ANE[q][2] - HOMEP[1])).forEach((k, r) => { const a = ANE[k]; if ((a[4] | 0) > 3 || (r > 3 && rnd() > 0.35) || fams >= 28) return; fams++; const n = 2 + (rnd() < 0.5); /* clownfish in about half the anemones */ for (let j = 0; j < n; j++) { const i = add(0, a[0] + rr(-0.3, 0.3), a[1] + 0.35, a[2] + rr(-0.3, 0.3), k); if (i >= 0) { LEN[i] = [0.3, 0.27, 0.24][j] * (r < 4 ? HERO : 1); setClown(i, a, j); } } }); // ~3.5x life size (the hosts are big too), so you can see them
   // three-spot dascyllus: 4-6 juveniles over the bigger magnificent anemones (at most 7 anemones)
   { let m = 0; ANE.forEach((a, k) => { if ((a[4] | 0) !== 0 || a[3] < 1.3 || m >= 7) return; m++; const n = 4 + (rnd() * 3 | 0); for (let j = 0; j < n; j++) { const i = add(0, a[0] + rr(-0.4, 0.4), a[1] + 0.6, a[2] + rr(-0.4, 0.4), k); if (i >= 0) setDasc(i); } }); }
   // chromis: a cloud over each coral head
