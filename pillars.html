@@ -188,7 +188,7 @@ fn rock(p: vec3f, det: f32) -> f32 {
   d = max(d, (p.y - top) * 0.7);
   if (det > 0.01) { d += det * (0.7 * (n3(p * 0.55) - 0.5) + 0.2 * (n3(p * 1.9) - 0.5)); }
   let c = vec2f(p.x + 2.0 * sin(p.z * 0.05), p.y - TUN_Y + 1.0 * sin(p.z * 0.09));
-  var rt = 6.0 + 2.0 * (n2 - 0.5) + max(p.z + 12.0, 0.0) * 0.4;
+  var rt = 6.0 + 2.0 * (n2 - 0.5) + max(p.z + 12.0, 0.0) * 0.4 + 5.0 * (n3(p * 0.22 + 9.0) - 0.5) * smoothstep(-14.0, 0.0, p.z);   // ragged mouth
   var tc = length(c) - rt;
   tc = max(tc, -(p.z + 75.0));
   return max(d, -tc);
@@ -466,7 +466,7 @@ struct FO { @builtin(position) pos: vec4f, @location(0) wp: vec3f, @location(1) 
 @group(0) @binding(3) var texD: texture_2d<f32>;
 fn wAmb(y: f32) -> vec3f { return WAMB * exp(vec3f(0.07, 0.038, 0.033) * min(y, 0.0)); }
 // underwater light comes from above: the water looks much brighter looking up than sideways, black looking down
-fn dirF(rd: vec3f) -> f32 { return mix(0.05, 0.42, smoothstep(-1.0, 0.05, rd.y)) + 1.1 * pow(max(rd.y, 0.0), 2.5) + 3.0 * pow(max(dot(rd, SUN), 0.0), 40.0); }
+fn dirF(rd: vec3f) -> f32 { return mix(0.05, 0.42, smoothstep(-1.0, 0.05, rd.y)) + 1.1 * pow(max(rd.y, 0.0), 2.5) + 0.8 * pow(max(dot(rd, SUN), 0.0), 30.0) + 3.0 * pow(max(dot(rd, SUN), 0.0), 400.0); }
 @fragment fn fsComp(v: VO) -> @location(0) vec4f {
   let ip = vec2i(v.pos.xy);
   let src = textureLoad(texC, ip, 0).rgb; let dist = textureLoad(texD, ip, 0).r;
