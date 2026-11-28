@@ -56,7 +56,7 @@ canvas { position: fixed; inset: 0; width: 100%; height: 100%; display: block; c
 // ============================================================================
 // scene constants (metres). Surface y = 0. The hall wall is the plane z = 0, the hall is z > 0.
 // ============================================================================
-const S = 40, X0 = 10, Z0 = 24;               // leg grid: spacing and the position of one leg
+const S = 40, X0 = 6, Z0 = 24;               // leg grid: spacing and the position of one leg
 const TUN_Y = -80;                              // tunnel axis height, it opens into the hall at z = 0
 const LEVELS = [-16, -34, -48, -62];            // brace levels above the hall (lattice band -34..-62)
 const Q = new URLSearchParams(location.search);
@@ -96,7 +96,7 @@ const S = ${S}.0; const X0 = ${X0}.0; const Z0 = ${Z0}.0; const TUN_Y = ${TUN_Y}
 const SUN = vec3f(0.17593, 0.97740, 0.11729);
 const SUNC = vec3f(2.3, 2.15, 1.85);
 const KL = vec3f(0.04, 0.024, 0.021);        // light lost per metre of depth, red first
-const SIG = vec3f(0.052, 0.036, 0.034);       // fog extinction per metre (about 70 m visibility)
+const SIG = vec3f(0.045, 0.025, 0.023);       // fog extinction per metre (legs readable to about 70-90 m)
 const WAMB = vec3f(0.08, 0.5, 0.55);          // light scattered by the water near the surface
 const LAMP = vec3f(1.0, 0.92, 0.8) * 1.3;    // the diving lamp
 const NEAR = 0.05;
@@ -127,7 +127,7 @@ fn vor3(p: vec3f) -> vec2f {
 }
 // plumose anemones (Metridium): round pale discs in clumps. x = cover 0..1, y = colour variant
 fn anem(p: vec3f) -> vec2f {
-  let cl = smoothstep(0.38, 0.55, n3(p * 0.55 + 21.0)) * smoothstep(-125.0, -45.0, p.y);
+  let cl = smoothstep(0.5, 0.62, n3(p * 0.4 + 21.0)) * smoothstep(-125.0, -45.0, p.y);
   if (cl <= 0.0) { return vec2f(0.0); }
   let v = vor3(p * 3.4);
   let r = 0.32 + 0.18 * fract(v.y * 13.7); let q = clamp(1.0 - v.x * v.x / (r * r), 0.0, 1.0);
@@ -152,33 +152,33 @@ fn structure(p: vec3f, det: f32) -> f32 {
   let ci = round((p.x - X0) / S);
   let xl = p.x - X0 - ci * S; let zl = p.z - Z0 - cj * S;
   let li = levelInfo(p.y); let ly = li.x; let k = li.y; let dy = p.y - ly;
-  var d = length(vec2f(xl, zl)) - legR(ci, cj) - 0.8 * smoothstep(4.0, 1.5, abs(dy));
-  let rb = select(1.5, 1.05, k < 3.5);
+  var d = length(vec2f(xl, zl)) - legR(ci, cj) - 0.35 * smoothstep(2.5, 1.0, abs(dy));
+  let rb = select(1.1, 0.72, k < 3.5);
   let sx = select(-1.0, 1.0, xl > 0.0); let sz = select(-1.0, 1.0, zl > 0.0);
   let bx = ci + min(sx, 0.0); let bz = cj + min(sz, 0.0);
-  if (hc(bx, cj, k + 11.0) > 0.3) { d = min(d, length(vec2f(zl, dy)) - rb); }
-  if (bz >= 0.0 && hc(ci, bz, k + 23.0) > 0.3) { d = min(d, length(vec2f(xl, dy)) - rb); }
+  if (hc(bx, cj, k + 11.0) > 0.45) { d = min(d, length(vec2f(zl, dy)) - rb); }
+  if (bz >= 0.0 && hc(ci, bz, k + 23.0) > 0.45) { d = min(d, length(vec2f(xl, dy)) - rb); }
   if (k > 0.5 && k < 3.5 && bz >= 0.0 && hc(bx, bz, k + 41.0) > 0.8) {
     let q2 = vec2f(xl, zl); let e = vec2f(sx * S, sz * S);
     let d2 = min(sdSeg2(q2, vec2f(0.0), e), sdSeg2(q2, vec2f(e.x, 0.0), vec2f(0.0, e.y)));
-    d = min(d, length(vec2f(d2, dy)) - 0.8);
+    d = min(d, length(vec2f(d2, dy)) - 0.6);
   }
   if (p.y < -32.0 && p.y > -64.0) {
     let kb = clamp(floor((-34.0 - p.y) / 14.0), 0.0, 1.0); let lt = -34.0 - 14.0 * kb; let lb = lt - 14.0;
-    if (hc(bx, cj, kb + 61.0) > 0.86) {
+    if (hc(bx, cj, kb + 61.0) > 0.45) {
       let a = vec2f(xl, p.y);
       let d2 = min(sdSeg2(a, vec2f(0.0, lt), vec2f(sx * S, lb)), sdSeg2(a, vec2f(0.0, lb), vec2f(sx * S, lt)));
-      d = min(d, length(vec2f(d2, zl)) - 0.75);
+      d = min(d, length(vec2f(d2, zl)) - 0.6);
     }
-    if (bz >= 0.0 && hc(ci, bz, kb + 71.0) > 0.86) {
+    if (bz >= 0.0 && hc(ci, bz, kb + 71.0) > 0.45) {
       let a = vec2f(zl, p.y);
       let d2 = min(sdSeg2(a, vec2f(0.0, lt), vec2f(sz * S, lb)), sdSeg2(a, vec2f(0.0, lb), vec2f(sz * S, lt)));
-      d = min(d, length(vec2f(d2, xl)) - 0.75);
+      d = min(d, length(vec2f(d2, xl)) - 0.6);
     }
   }
   if (det > 0.01 && d < 1.5) {
     // marine growth: lumpy crust plus clumps of anemones that stand out of it
-    d += det * (0.2 * (n3(p * 0.9) - 0.5) - 0.12 * n3(p * 2.5) - 0.07 * n3(p * 6.0));
+    d += det * (0.07 * (n3(p * 0.9) - 0.5) - 0.08 * n3(p * 2.5) - 0.06 * n3(p * 6.0));
     if (det > 0.5) { d -= (det - 0.5) * 0.22 * anem(p).x; }
   }
   return d;
@@ -208,8 +208,8 @@ fn map(p: vec3f, det: f32) -> vec2f {
 fn deck(xz: vec2f) -> f32 {
   let ux = (xz.x - X0 + 9.0) - floor((xz.x - X0 + 9.0) / (3.0 * S)) * 3.0 * S;
   let uz = (xz.y - Z0 + 9.0) - floor((xz.y - Z0 + 9.0) / (3.0 * S)) * 3.0 * S;
-  let inx = smoothstep(0.0, 1.5, ux) * smoothstep(S + 18.0, S + 16.5, ux);
-  let inz = smoothstep(0.0, 1.5, uz) * smoothstep(S + 18.0, S + 16.5, uz);
+  let inx = smoothstep(0.0, 6.0, ux) * smoothstep(S + 18.0, S + 12.0, ux);
+  let inz = smoothstep(0.0, 6.0, uz) * smoothstep(S + 18.0, S + 12.0, uz);
   return inx * inz * step(Z0 - 9.0, xz.y);
 }
 
@@ -238,10 +238,10 @@ fn latVis(p: vec3f) -> f32 {
     let cj = round((q.y - Z0) / S); if (cj < 0.0) { continue; }
     let ci = round((q.x - X0) / S);
     let xl = q.x - X0 - ci * S; let zl = q.y - Z0 - cj * S;
-    let k = f32(i); let rb = 1.05; let blur = 0.6 + 0.02 * (ly - p.y);
+    let k = f32(i); let rb = 0.72; let blur = 0.6 + 0.02 * (ly - p.y);
     let bx = ci + select(-1.0, 0.0, xl > 0.0); let bz = cj + select(-1.0, 0.0, zl > 0.0);
-    if (hc(bx, cj, k + 11.0) > 0.3) { v *= smoothstep(rb - blur, rb + blur, abs(zl)); }
-    if (bz >= 0.0 && hc(ci, bz, k + 23.0) > 0.3) { v *= smoothstep(rb - blur, rb + blur, abs(xl)); }
+    if (hc(bx, cj, k + 11.0) > 0.45) { v *= smoothstep(rb - blur, rb + blur, abs(zl)); }
+    if (bz >= 0.0 && hc(ci, bz, k + 23.0) > 0.45) { v *= smoothstep(rb - blur, rb + blur, abs(xl)); }
   }
   let top = p.xz + sl * (-p.y);
   for (var j = 0; j < 2; j++) {
@@ -265,14 +265,14 @@ fn growth(p: vec3f, w: f32) -> vec3f {
   var c = mix(vec3f(0.05, 0.065, 0.04), vec3f(0.12, 0.12, 0.07), f);            // dark olive turf
   let life = smoothstep(-125.0, -40.0, p.y);
   let sp = mix(0.5, n3(p * 2.4 + 9.0), w);
-  let orng = smoothstep(0.45, 0.66, g * 0.5 + g2 * 0.55 + 0.25 * sp - 0.24 + 0.12 * life) * (0.3 + 0.7 * life) * (0.55 + 0.45 * smoothstep(0.3, 0.6, sp));
+  let orng = smoothstep(0.5, 0.68, g * 0.5 + g2 * 0.55 + 0.25 * sp - 0.27 + 0.1 * life) * (0.3 + 0.7 * life) * (0.55 + 0.45 * smoothstep(0.3, 0.6, sp));
   let oc = mix(vec3f(0.92, 0.3, 0.05), vec3f(0.75, 0.08, 0.04), smoothstep(0.35, 0.7, m)) * (0.55 + 0.7 * f);
   c = mix(c, oc, orng);
   let a = anem(p);
   let an = mix(0.25 * smoothstep(0.42, 0.62, n3(p * 0.55 + 21.0)) * life, a.x, w);
-  c = mix(c, mix(vec3f(0.85, 0.8, 0.72), vec3f(0.92, 0.6, 0.45), step(0.6, fract(a.y * 5.3))) * (0.75 + 0.35 * mix(0.5, n3(p * 14.0), w)), smoothstep(0.0, 0.6, an) * 0.85);   // plumose anemones
+  c = mix(c, mix(vec3f(0.62, 0.58, 0.52), vec3f(0.7, 0.46, 0.34), step(0.6, fract(a.y * 5.3))) * (0.75 + 0.35 * mix(0.5, n3(p * 14.0), w)), smoothstep(0.0, 0.6, an) * 0.85);   // plumose anemones
   let pu = smoothstep(0.72, 0.8, n3(p * 0.9 + 29.0)) * life;
-  c = mix(c, vec3f(0.36, 0.2, 0.42) * (0.8 + 0.4 * f), pu * 0.5);
+  c = mix(c, vec3f(0.3, 0.2, 0.32) * (0.8 + 0.4 * f), pu * 0.2);
   let rust = smoothstep(-90.0, -150.0, p.y);
   c *= (0.55 + 0.9 * mix(0.5, n3(p * 2.5), w)) * (0.75 + 0.5 * n3(p * 1.3 + 40.0));   // crevices in the crust are darker
   return mix(c, vec3f(0.17, 0.09, 0.05) * (0.6 + 0.6 * f), rust * 0.6);
@@ -308,7 +308,7 @@ fn ao(p: vec3f, n: vec3f) -> f32 {
   return clamp(0.35 + 0.4 * a / 0.9 + 0.25 * b / 3.0, 0.15, 1.0);
 }
 fn depthAtt(y: f32) -> vec3f { return exp(KL * min(y, 0.0)); }
-fn hemi(n: vec3f) -> vec3f { return mix(vec3f(0.012, 0.04, 0.05), vec3f(0.42, 0.85, 0.88), 0.5 + 0.5 * n.y); }
+fn hemi(n: vec3f) -> vec3f { let k = 0.5 + 0.5 * n.y; return mix(vec3f(0.006, 0.02, 0.026), vec3f(0.36, 0.72, 0.76), k * k); }
 
 // the lamp: a wide soft cone from the camera; the water takes the red out of it with distance
 fn lamp(p: vec3f, n: vec3f) -> vec3f {
@@ -337,12 +337,12 @@ fn surfaceCol(sp: vec3f, rd: vec3f) -> vec3f {
   let t = u.cam.w;
   let g = vec2f(n2(sp.xz * 0.35 + t * 0.3) - n2(sp.xz * 0.35 + vec2f(5.2, 1.3) + t * 0.3),
                 n2(sp.xz * 0.35 + vec2f(2.7, 9.1) - t * 0.25) - n2(sp.xz * 0.35 + vec2f(7.4, 3.3) - t * 0.25));
-  let n = normalize(vec3f(g.x * 0.35, 1.0, g.y * 0.35));
+  let n = normalize(vec3f(g.x * 0.14, 1.0, g.y * 0.14));
   let rr = refract(rd, -n, 1.333);
   if (dot(rr, rr) < 0.01) { return WAMB * depthAtt(-30.0) * (0.9 + 0.2 * g.x); }
-  var sky = vec3f(2.4, 3.3, 3.3) + vec3f(30.0, 28.0, 22.0) * pow(max(dot(rr, normalize(vec3f(0.3, 1.0, 0.2))), 0.0), 60.0);
+  var sky = vec3f(2.4, 3.3, 3.3) + vec3f(5.0, 5.0, 4.0) * pow(max(dot(rr, normalize(vec3f(0.3, 1.0, 0.2))), 0.0), 12.0);
   let pd = sp + rr * (7.0 / max(rr.y, 0.05));
-  sky = mix(sky, vec3f(0.015, 0.025, 0.025), deck(pd.xz));
+  sky = mix(sky, vec3f(0.05, 0.08, 0.08), deck(pd.xz) * 0.85);
   let fres = smoothstep(0.66, 0.8, rd.y);
   return sky * fres;
 }
@@ -414,54 +414,51 @@ struct KO { @builtin(position) pos: vec4f, @location(0) wp: vec3f, @location(1) 
 }
 struct RO { @location(0) c: vec4f, @location(1) d: f32 };
 @fragment fn fsKelp(v: KO) -> RO {
-  let bl = 0.3; let st = v.uv.y / bl; let bi = floor(st + v.seed);
-  let sg = select(-1.0, 1.0, (bi - 2.0 * floor(bi * 0.5)) < 0.5);
-  let a = v.uv.x * sg;
-  let fv = fract(st + v.seed - max(a, 0.0) * 1.1);
-  let blade = a > -0.15 && a < 0.98 * pow(sin(3.1416 * fv), 0.3) * (0.7 + 0.3 * h21(vec2f(bi, v.seed)));
-  if (!(abs(v.uv.x) < 0.12 || blade)) { discard; }
+  // a frond seen edge-on is a ribbon of overlapping blades: wavy, lobed edge, gaps between blade tips
+  let lob = n2(vec2f(v.uv.y * 0.9, v.seed * 3.0)); let gap = n2(vec2f(v.uv.y * 3.5 + v.uv.x * 1.5, v.seed));
+  let hw = 0.25 + 0.75 * lob * smoothstep(0.15, 0.6, gap);
+  if (abs(v.uv.x) > hw && abs(v.uv.x) > 0.1) { discard; }
   let vd = normalize(v.wp - u.cam.xyz);
   let att = depthAtt(v.wp.y); let vis = latVis(v.wp);
   let back = pow(max(dot(vd, SUN), 0.0), 2.0);
-  let alb = vec3f(0.2, 0.17, 0.06) * (0.8 + 0.4 * fract(v.seed * 7.3));
+  let alb = vec3f(0.15, 0.13, 0.045) * (0.8 + 0.4 * fract(v.seed * 7.3));
   let col = alb * (att * (hemi(vec3f(0.0, 0.3, 0.0)) * 0.7 + SUNC * 0.35 * vis) + lamp(v.wp, -vd) * 0.7) + vec3f(0.6, 0.48, 0.12) * SUNC * att * back * vis * 0.4;
   var o: RO; o.c = vec4f(col, 1.0); o.d = length(v.wp - u.cam.xyz); return o;
 }
 
-// ---------------------------------------------------------------- a school of sardines circling one leg
-struct FO { @builtin(position) pos: vec4f, @location(0) wp: vec3f, @location(1) n: vec3f };
+// ---------------------------------------------------------------- a slow tornado of barracuda round one leg
+// healthy schooling barracuda (about 1 m) in the lattice band: a scale cue, and the healthy school the story needs
+struct FO { @builtin(position) pos: vec4f, @location(0) wp: vec3f, @location(1) n: vec3f, @location(2) lp: vec3f };
 @vertex fn vsFish(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32) -> FO {
-  // body: 4 side panels + a tail (2 triangles)
-  var P = array<vec3f, 6>(vec3f(0, 0, 1), vec3f(0, 0.22, 0.1), vec3f(0.11, 0, 0.05), vec3f(0, -0.2, 0.05), vec3f(-0.11, 0, 0.05), vec3f(0, 0, -0.75));
-  var I = array<u32, 30>(0u, 1u, 2u, 0u, 2u, 3u, 0u, 3u, 4u, 0u, 4u, 1u, 5u, 2u, 1u, 5u, 3u, 2u, 5u, 4u, 3u, 5u, 1u, 4u, 5u, 5u, 5u, 5u, 5u, 5u);
+  // slender body: 4 side panels, then a forked tail and one dorsal fin (2 triangles each)
+  var P = array<vec3f, 6>(vec3f(0, -0.01, 1), vec3f(0, 0.12, 0.25), vec3f(0.075, 0, 0.2), vec3f(0, -0.1, 0.25), vec3f(-0.075, 0, 0.2), vec3f(0, 0, -0.78));
+  var I = array<u32, 24>(0u, 1u, 2u, 0u, 2u, 3u, 0u, 3u, 4u, 0u, 4u, 1u, 5u, 2u, 1u, 5u, 3u, 2u, 5u, 4u, 3u, 5u, 1u, 4u);
+  var F = array<vec3f, 12>(vec3f(0, 0, -0.72), vec3f(0, 0.2, -1.02), vec3f(0, 0.02, -0.9), vec3f(0, 0, -0.72), vec3f(0, -0.02, -0.9), vec3f(0, -0.2, -1.02),
+                           vec3f(0, 0.1, 0.1), vec3f(0, 0.2, -0.02), vec3f(0, 0.1, -0.12), vec3f(0, 0.06, -0.4), vec3f(0, 0.13, -0.5), vec3f(0, 0.05, -0.55));
   let fi = f32(ii); let h = h21(vec2f(fi, 3.1)); let h2 = h21(vec2f(fi, 8.7)); let h3 = h21(vec2f(fi, 1.9));
   let t = u.cam.w;
-  let r = 9.0 + 5.0 * h2; let w = (0.16 + 0.03 * h3) * select(1.0, -1.0, false);
-  let a = t * w + h * 6.2832 + 0.25 * sin(t * 0.3 + h2 * 9.0);
-  let c = vec3f(X0, -52.0 + 7.0 * (h3 - 0.5) + 1.2 * sin(t * 0.4 + h * 12.0), Z0);
-  let pos = c + vec3f(cos(a) * r, 0.0, sin(a) * r);
-  let fw = normalize(vec3f(-sin(a), 0.05 * cos(t + h * 7.0), cos(a)));
+  let r = 10.0 + 6.0 * h2; let w = 0.075 + 0.01 * h3;
+  let a = t * w + h * 6.2832 + 0.15 * sin(t * 0.2 + h2 * 9.0);
+  let y = -54.0 + 10.0 * (h3 - 0.5) + 2.5 * sin(a * 2.0 + h * 3.0);
+  let pos = vec3f(X0 + cos(a) * r, y, Z0 + sin(a) * r);
+  let fw = normalize(vec3f(-sin(a), 0.1 * cos(a * 2.0 + h * 3.0) * 2.5 * w * 4.0, cos(a)));
   let sd = normalize(cross(vec3f(0.0, 1.0, 0.0), fw)); let up = cross(fw, sd);
-  var lp = P[I[vi]];
-  var tail = vec3f(0.0);
-  if (vi >= 24u) { // tail fin
-    let j = vi - 24u;
-    var T = array<vec3f, 6>(vec3f(0, 0, -0.7), vec3f(0, 0.22, -1.05), vec3f(0, -0.22, -1.05), vec3f(0, 0, -0.7), vec3f(0, -0.22, -1.05), vec3f(0, 0.22, -1.05));
-    lp = T[j];
-  }
-  lp.x += sin(t * 9.0 + h * 30.0) * 0.12 * max(-lp.z, 0.0);
-  let L = 0.13;   // half length: a 26 cm sardine
+  var lp: vec3f;
+  if (vi < 24u) { lp = P[I[vi]]; } else { lp = F[vi - 24u]; }
+  lp.x += sin(t * 3.0 + h * 30.0 - lp.z * 2.0) * 0.06 * max(0.3 - lp.z, 0.0);
+  let L = 0.45 + 0.12 * h2;   // half length
   let wp = pos + (sd * lp.x + up * lp.y + fw * lp.z) * L;
-  var o: FO; o.pos = u.vp * vec4f(wp, 1.0); o.wp = wp;
-  o.n = normalize(sd * sign(lp.x + 0.0001) * 0.8 + up * sign(lp.y) * 0.6);
+  var o: FO; o.pos = u.vp * vec4f(wp, 1.0); o.wp = wp; o.lp = lp;
+  o.n = normalize(sd * sign(lp.x + 0.0001) * 0.85 + up * sign(lp.y) * 0.5);
   return o;
 }
 @fragment fn fsFish(v: FO) -> RO {
   let vd = normalize(v.wp - u.cam.xyz);
   let att = depthAtt(v.wp.y);
-  let base = mix(vec3f(0.62, 0.68, 0.70), vec3f(0.05, 0.14, 0.2), smoothstep(-0.1, 0.5, v.n.y));
-  let flash = pow(max(dot(reflect(vd, v.n), vec3f(0.0, 1.0, 0.0)), 0.0), 6.0);
-  let col = att * (base * hemi(v.n) + vec3f(0.9, 1.0, 1.0) * flash * 1.4 * latVis(v.wp)) + base * lamp(v.wp, v.n);
+  var base = mix(vec3f(0.66, 0.7, 0.72), vec3f(0.12, 0.18, 0.23), smoothstep(-0.02, 0.09, v.lp.y));
+  base *= 1.0 - 0.45 * step(0.55, fract(v.lp.z * 5.0 + v.lp.y * 4.0)) * smoothstep(-0.05, 0.03, v.lp.y) * step(-0.6, v.lp.z);  // chevron bars
+  let flash = pow(max(dot(reflect(vd, v.n), vec3f(0.0, 1.0, 0.0)), 0.0), 5.0);
+  let col = att * (base * hemi(v.n) * 0.8 + vec3f(0.85, 0.95, 1.0) * flash * 0.9 * latVis(v.wp)) + base * lamp(v.wp, v.n);
   var o: RO; o.c = vec4f(col, 1.0); o.d = length(v.wp - u.cam.xyz); return o;
 }
 
@@ -470,7 +467,7 @@ struct FO { @builtin(position) pos: vec4f, @location(0) wp: vec3f, @location(1) 
 @group(0) @binding(3) var texD: texture_2d<f32>;
 fn wAmb(y: f32) -> vec3f { return WAMB * exp(vec3f(0.07, 0.038, 0.033) * min(y, 0.0)); }
 // underwater light comes from above: the water looks much brighter looking up than sideways, black looking down
-fn dirF(rd: vec3f) -> f32 { return mix(0.08, 0.3, smoothstep(-1.0, 0.0, rd.y)) + 4.0 * pow(max(rd.y, 0.0), 1.4); }
+fn dirF(rd: vec3f) -> f32 { return mix(0.05, 0.36, smoothstep(-1.0, 0.05, rd.y)) + 1.4 * pow(max(rd.y, 0.0), 2.0) + 2.6 * pow(max(dot(rd, SUN), 0.0), 10.0); }
 @fragment fn fsComp(v: VO) -> @location(0) vec4f {
   let ip = vec2i(v.pos.xy);
   let src = textureLoad(texC, ip, 0).rgb; let dist = textureLoad(texD, ip, 0).r;
@@ -567,20 +564,20 @@ function makeKelp(share) {
   const rnd = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
   const add = (x, y, z, len) => {
     if (rnd() > share) return;
-    const a = 0.6 + rnd() * 0.5;   // current from the west, a little spread
-    out.push(x, y, z, len, rnd() * 50, 0.5 + rnd() * 0.25, Math.cos(a) * 0.8, Math.sin(a) * 0.6);
+    const a = 0.2 + rnd() * 1.6;   // current from the west, strands spread by eddies round the legs
+    out.push(x, y, z, len, rnd() * 50, 0.6 + rnd() * 0.35, Math.cos(a) * (0.3 + rnd() * 0.6), Math.sin(a) * (0.3 + rnd() * 0.6));
   };
   const dens = [1 / 2.4, 1 / 3.2, 1 / 5, 1 / 8];   // strands per metre of brace, per level
   for (let ci = -4; ci <= 5; ci++) for (let cj = 0; cj <= 7; cj++) {
     for (let k = 0; k < LEVELS.length; k++) {
       const ly = LEVELS[k];
-      const maxL = Math.min(-2 - ly, 15);
-      const lenOf = () => Math.max(3, Math.min(maxL, 4 + rnd() * (k ? 11 : 12)));
-      if (hc(ci, cj, k + 11) > 0.3) {   // brace along x from leg ci to ci + 1
+      const maxL = Math.min(-2 - ly, 22);
+      const lenOf = () => Math.max(4, Math.min(maxL, 7 + rnd() * 15));
+      if (hc(ci, cj, k + 11) > 0.45) {   // brace along x from leg ci to ci + 1
         const a = X0 + ci * S + legR(ci, cj), b = X0 + (ci + 1) * S - legR(ci + 1, cj), z = Z0 + cj * S;
         for (let x = a; x < b; x += (0.5 + rnd()) / dens[k]) add(x, ly + 0.9, z + (rnd() - 0.5) * 1.2, lenOf());
       }
-      if (hc(ci, cj, k + 23) > 0.3) {   // brace along z from leg cj to cj + 1
+      if (hc(ci, cj, k + 23) > 0.45) {   // brace along z from leg cj to cj + 1
         const a = Z0 + cj * S + legR(ci, cj), b = Z0 + (cj + 1) * S - legR(ci, cj + 1), x = X0 + ci * S;
         for (let z = a; z < b; z += (0.5 + rnd()) / dens[k]) add(x + (rnd() - 0.5) * 1.2, ly + 0.9, z, lenOf());
       }
@@ -603,7 +600,7 @@ function buildKelp() {
   bgKelp = device.createBindGroup({ layout: pKelp.getBindGroupLayout(0), entries: [{ binding: 0, resource: { buffer: ubuf } }, { binding: 1, resource: { buffer: kelpBuf } }] });
 }
 buildKelp();
-const FISH = 700, SNOW = 2600;
+const FISH = 340, SNOW = 2600;
 const bgU = (p) => device.createBindGroup({ layout: p.getBindGroupLayout(0), entries: [{ binding: 0, resource: { buffer: ubuf } }] });
 const bgMarch = bgU(pMarch), bgFish = bgU(pFish), bgSnow = bgU(pSnow);
 
@@ -633,8 +630,8 @@ const cam = { x: 0, y: TUN_Y, z: -48, yaw: 0, pitch: 0 };
 const FOV = 72 * Math.PI / 180;
 // intro: glide out of the tunnel, then the view tilts up by itself to the lattice and the light
 const KEYS = [
-  [0, 0.4, TUN_Y + 0.6, -52, 0.05, 0.0],
-  [9, 0.0, TUN_Y + 0.4, -22, 0.0, 0.02],
+  [0, 0.4, TUN_Y + 0.2, -34, 0.04, 0.03],
+  [9, 0.0, TUN_Y + 0.4, -17, 0.0, 0.04],
   [15, -0.5, TUN_Y + 0.6, -3, -0.06, 0.06],
   [19, -1.2, TUN_Y + 1.0, 5, -0.12, 0.42],
   [24, -1.6, TUN_Y + 1.6, 9, -0.2, 0.92],
@@ -663,8 +660,8 @@ function sdScene(x, y, z) {
       const dy = y - LEVELS[k];
       if (Math.abs(dy) > 4) continue;
       const bx = ci + (xl > 0 ? 0 : -1), bz = cj + (zl > 0 ? 0 : -1);
-      if (hc(bx, cj, k + 11) > 0.3) d = Math.min(d, Math.hypot(zl, dy) - 1.4);
-      if (bz >= 0 && hc(ci, bz, k + 23) > 0.3) d = Math.min(d, Math.hypot(xl, dy) - 1.4);
+      if (hc(bx, cj, k + 11) > 0.45) d = Math.min(d, Math.hypot(zl, dy) - 1.2);
+      if (bz >= 0 && hc(ci, bz, k + 23) > 0.45) d = Math.min(d, Math.hypot(xl, dy) - 1.2);
     }
   }
   const top = -44 + Math.max(-z, 0) * 0.5;
@@ -736,7 +733,7 @@ function writeUniforms(time, frame) {
     -dot(rgt, c) * fx, -dot(up, c) * fy, 0.05, -dot(fwd, c)];
   UD.set(M, 16);
   // exposure opens up as you go deeper (the eye adapts), but not all the way: deep stays darker
-  const expo = 1.5 * Math.exp(-0.009 * Math.min(cam.y, 0));
+  const expo = 1.7 * Math.exp(-0.009 * Math.min(cam.y, 0));
   UD.set([W, H, frame, expo], 32);
   const q = QUAL[qi];
   UD.set([q.march, q.fog, q.shadow, q.detail], 36);
@@ -756,7 +753,7 @@ function draw(time) {
   });
   ps.setPipeline(pMarch); ps.setBindGroup(0, bgMarch); ps.draw(3);
   ps.setPipeline(pKelp); ps.setBindGroup(0, bgKelp); ps.draw(2 * (18 + 1), kelpN);
-  ps.setPipeline(pFish); ps.setBindGroup(0, bgFish); ps.draw(30, FISH);
+  ps.setPipeline(pFish); ps.setBindGroup(0, bgFish); ps.draw(36, FISH);
   ps.end();
   const pc = enc.beginRenderPass({
     colorAttachments: [{ view: (tOut || ctx.getCurrentTexture()).createView(), loadOp: 'clear', storeOp: 'store', clearValue: [0, 0, 0, 1] }],
