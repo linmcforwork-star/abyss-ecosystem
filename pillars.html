@@ -89,7 +89,7 @@ const legR = (ci, cj) => 4.6 + 1.4 * hc(ci, cj, 1);
 // WGSL
 // ============================================================================
 const WGSL = /*wgsl*/`
-struct U { cam: vec4f, fwd: vec4f, rgt: vec4f, upv: vec4f, vp: mat4x4f, res: vec4f, q: vec4f };
+struct U { cam: vec4f, fwd: vec4f, rgt: vec4f, upv: vec4f, vp: mat4x4f, res: vec4f, q: vec4f, fx: vec4f };   // fx: saturation, bright fade
 @group(0) @binding(0) var<uniform> u: U;
 
 const S = ${S}.0; const X0 = ${X0}.0; const Z0 = ${Z0}.0; const TUN_Y = ${TUN_Y}.0;
@@ -98,7 +98,7 @@ const SUNC = vec3f(2.3, 2.15, 1.85);
 const KL = vec3f(0.04, 0.024, 0.021);        // light lost per metre of depth, red first
 const SIG = vec3f(0.045, 0.025, 0.023);       // fog extinction per metre (legs readable to about 70-90 m)
 const WAMB = vec3f(0.08, 0.5, 0.55);          // light scattered by the water near the surface
-const LAMP = vec3f(1.0, 0.92, 0.8) * 2.2;    // the diving lamp
+const LAMP = vec3f(1.0, 0.92, 0.8) * 1.2;    // the diving lamp
 const NEAR = 0.05;
 
 fn h31(p0: vec3f) -> f32 { var q = fract(p0 * 0.1031); q += dot(q, q.zyx + 31.32); return fract((q.x + q.y) * q.z); }
@@ -263,8 +263,11 @@ fn growth(p: vec3f, w: f32) -> vec3f {
   let life = smoothstep(-125.0, -40.0, p.y);
   let sp = mix(0.5, n3(p * 2.4 + 9.0), w);
   let orng = smoothstep(0.48, 0.66, g * 0.5 + g2 * 0.55 + 0.25 * sp - 0.27 + 0.16 * life) * (0.3 + 0.7 * life) * (0.55 + 0.45 * smoothstep(0.3, 0.6, sp));
-  let oc = mix(vec3f(0.92, 0.3, 0.05), vec3f(0.75, 0.08, 0.04), smoothstep(0.35, 0.7, m)) * (0.55 + 0.7 * f);
-  c = mix(c, oc, orng);
+  // sponge crust up close: fine mottling between orange and red, small dark pores
+  let wf = smoothstep(0.75, 1.0, w);
+  let mf = mix(0.5, n3(p * 9.0 + 2.0), wf); var pore = 0.0; if (wf > 0.0) { pore = wf * smoothstep(0.22, 0.08, vor3(p * 13.0).x); }
+  let oc = mix(vec3f(0.78, 0.26, 0.05), vec3f(0.62, 0.07, 0.04), smoothstep(0.3, 0.7, m * 0.6 + mf * 0.4)) * (0.55 + 0.6 * f) * (0.75 + 0.5 * mf) * (1.0 - 0.6 * pore);
+  c = mix(c, oc, orng * (0.75 + 0.25 * mix(1.0, smoothstep(0.25, 0.5, n3(p * 6.0 + 8.0)), wf)));
   let a = anem(p);
   let fl = mix(0.5, n3(p * 22.0), w);   // fluffy tentacle crowns, not beads
   let wa = smoothstep(0.93, 1.0, w);   // single anemones only within ~10 m, a soft pale field further away
@@ -311,12 +314,21 @@ fn hemi(n: vec3f) -> vec3f { let k = 0.5 + 0.5 * n.y; return mix(vec3f(0.006, 0.
 
 // the lamp: a wide soft cone from the camera; the water takes the red out of it with distance
 fn lamp(p: vec3f, n: vec3f) -> vec3f {
-  let d = p - u.cam.xyz; let r = length(d); let l = d / max(r, 0.001);
+  let d = p - (u.cam.xyz + u.rgt.xyz * 0.35 - u.upv.xyz * 0.3); let r = length(d); let l = d / max(r, 0.001);
   let cone = smoothstep(0.5, 0.92, dot(l, u.fwd.xyz));
   return LAMP * u.upv.w * cone * max(dot(n, -l), 0.0) / (1.0 + 0.16 * r * r) * exp(-SIG * r);
 }
-fn shade(p: vec3f, n: vec3f, mat: f32, t: f32) -> vec3f {
+// small relief of the crust (sponge lumps, barnacles, anemone crowns) as a normal tweak, close up only
+fn crust(p: vec3f) -> f32 { return 0.55 * n3(p * 5.0) + 0.3 * n3(p * 12.0 + 3.0) + 0.5 * anem(p).x; }
+fn shade(p: vec3f, n0: vec3f, mat: f32, t: f32) -> vec3f {
   let w = 1.0 - smoothstep(6.0, 30.0, t);
+  var n = n0;
+  let wb = 1.0 - smoothstep(4.0, 14.0, t);
+  if (mat > 1.5 && wb > 0.0) {
+    let e = 0.03; let c0 = crust(p);
+    let g = vec3f(crust(p + vec3f(e, 0.0, 0.0)) - c0, crust(p + vec3f(0.0, e, 0.0)) - c0, crust(p + vec3f(0.0, 0.0, e)) - c0) / e;
+    n = normalize(n - 0.2 * wb * (g - n * dot(g, n)));
+  }
   var alb = rockCol(p, n, w);
   if (mat > 1.5) { alb = growth(p, w); }
   let att = depthAtt(p.y); let e = encl(p);
@@ -394,12 +406,15 @@ const TMAX = 260.0;
 // ---------------------------------------------------------------- kelp (giant kelp strands on the braces)
 struct Kelp { b: vec4f, c: vec4f };   // b: base xyz, length; c: phase, width, current x, current z
 @group(0) @binding(1) var<storage, read> kelp: array<Kelp>;
-const KN = 18u;
+const KN = 28u;
 fn kelpPos(k: Kelp, s: f32, t: f32) -> vec3f {
   let L = k.b.w; let ph = k.c.x;
-  let cur = vec3f(k.c.z, 0.0, k.c.w); let perp = vec3f(-k.c.w, 0.0, k.c.z);
-  let sway = sin(t * 0.42 + ph + s * 2.3) * 1.2 + sin(t * 0.77 + ph * 1.7 + s * 4.1) * 0.4;
-  return k.b.xyz + vec3f(0.0, s * L * 0.9, 0.0) + cur * (L * 0.55 * s * s + 0.3 * s + sway * 0.35 * s) + perp * sway * s;
+  // fronds float up off the brace, then stream away with the current; a slow wave runs down each one
+  let cur = normalize(vec3f(k.c.z, 0.0, k.c.w)); let perp = vec3f(-cur.z, 0.0, cur.x);
+  let rf = 0.35 + 0.45 * fract(ph * 0.37);
+  let wave = sin(t * 0.55 - s * 5.0 + ph) * (0.6 + 0.5 * s) + sin(t * 0.9 - s * 9.0 + ph * 1.7) * 0.25;
+  let rise = L * rf * (1.0 - (1.0 - s) * (1.0 - s));
+  return k.b.xyz + vec3f(0.0, rise + wave * 0.5 * s, 0.0) + cur * (L * (1.0 - rf) * pow(s, 1.4)) + perp * wave * s * 1.2;
 }
 struct KO { @builtin(position) pos: vec4f, @location(0) wp: vec3f, @location(1) uv: vec2f, @location(2) seed: f32 };
 @vertex fn vsKelp(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32) -> KO {
@@ -497,6 +512,8 @@ fn dirF(rd: vec3f) -> f32 { return mix(0.05, 0.42, smoothstep(-1.0, 0.05, rd.y))
   col = clamp(col * (2.51 * col + 0.03) / (col * (2.43 * col + 0.59) + 0.14), vec3f(0.0), vec3f(1.0));
   let uv = v.pos.xy / u.res.xy - 0.5;
   col *= 1.0 - 0.55 * dot(uv, uv);
+  col = mix(vec3f(dot(col, vec3f(0.3, 0.55, 0.15))), col, u.fx.x);          // eyes adapting: colour comes back last
+  col = mix(col, vec3f(0.55, 0.85, 0.85), u.fx.y);                           // memory of the bright shallows
   col = pow(col, vec3f(1.0 / 2.2));
   col += (h21(v.pos.xy + u.res.z * 13.1) - 0.5) * 0.018;
   return vec4f(col, 1.0);
@@ -542,8 +559,8 @@ const errs = info.messages.filter((m) => m.type === 'error');
 if (errs.length) { console.error(errs.map((m) => m.lineNum + ':' + m.linePos + ' ' + m.message).join('\n')); fail('着色器错误：' + errs[0].lineNum + ' ' + errs[0].message); }
 
 const BU = GPUBufferUsage;
-const ubuf = device.createBuffer({ size: 160, usage: BU.UNIFORM | BU.COPY_DST });
-const UD = new Float32Array(40);
+const ubuf = device.createBuffer({ size: 176, usage: BU.UNIFORM | BU.COPY_DST });
+const UD = new Float32Array(44);
 
 const sceneTargets = [{ format: 'rgba16float' }, { format: 'r32float' }];
 const depthState = (write, cmp) => ({ format: 'depth32float', depthWriteEnabled: write, depthCompare: cmp });
@@ -565,15 +582,14 @@ function makeKelp(share) {
   const rnd = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
   const add = (x, y, z, len) => {
     if (rnd() > share) return;
-    const a = 0.2 + rnd() * 1.6;   // current from the west, strands spread by eddies round the legs
-    out.push(x, y, z, len, rnd() * 50, 0.6 + rnd() * 0.35, Math.cos(a) * (0.3 + rnd() * 0.6), Math.sin(a) * (0.3 + rnd() * 0.6));
+    const a = 0.35 + (rnd() - 0.5) * 0.9;   // current from the west, strands spread a little by eddies
+    out.push(x, y, z, len, rnd() * 50, 0.55 + rnd() * 0.35, Math.cos(a), Math.sin(a));
   };
-  const dens = [1 / 2.4, 1 / 3.2, 1 / 6];   // strands per metre of brace, per level
+  const dens = [1 / 1.4, 1 / 1.6, 1 / 3];   // strands per metre of brace, per level
   for (let ci = -4; ci <= 5; ci++) for (let cj = 0; cj <= 7; cj++) {
     for (let k = 0; k < LEVELS.length; k++) {
       const ly = LEVELS[k];
-      const maxL = Math.min(-2 - ly, 22);
-      const lenOf = () => Math.max(4, Math.min(maxL, 7 + rnd() * 15));
+      const lenOf = () => 7 + rnd() * 14;   // 7-21 m
       if (hc(ci, cj, k + 11) > 0.45) {   // brace along x from leg ci to ci + 1
         const a = X0 + ci * S + legR(ci, cj), b = X0 + (ci + 1) * S - legR(ci + 1, cj), z = Z0 + cj * S;
         for (let x = a; x < b; x += (0.5 + rnd()) / dens[k]) add(x, ly + 0.9, z + (rnd() - 0.5) * 1.2, lenOf());
@@ -701,6 +717,16 @@ addEventListener('mousemove', (e) => {
   cam.yaw += e.movementX * 0.0022; cam.pitch = Math.max(-1.5, Math.min(1.5, cam.pitch - e.movementY * 0.0022));
 });
 canvas.addEventListener('click', () => { if (mode === 'free') canvas.requestPointerLock(); });
+// eye adaptation (Souls-style): coming from the bright shallows the screen first goes dark, as if you closed
+// your eyes, then slowly opens up to the hall's own cold, dim level; colour returns last
+const expoFor = (y) => 0.7 * Math.exp(-0.019 * Math.min(y, 0));
+const eye = { expo: expoFor(TUN_Y), mult: 1, sat: 1, flash: 0 };
+const sm = (a, b, x) => { const k = Math.min(Math.max((x - a) / (b - a), 0), 1); return k * k * (3 - 2 * k); };
+function eyeIntro(t) {
+  eye.flash = 1 - sm(0, 3.5, t);
+  eye.mult = 0.25 + 0.75 * sm(10, 22, t);
+  eye.sat = 0.25 + 0.75 * sm(13, 26, t);
+}
 function startIntro() {
   mode = 'intro'; introT = Q.has('intro') ? +Q.get('intro') : 0; titleShown = false;
   $('title').classList.remove('on'); $('hint').classList.remove('on');
@@ -734,8 +760,8 @@ function writeUniforms(time, frame) {
     -dot(rgt, c) * fx, -dot(up, c) * fy, 0.05, -dot(fwd, c)];
   UD.set(M, 16);
   // exposure opens up as you go deeper (the eye adapts), but not all the way: deep stays darker
-  const expo = 0.7 * Math.exp(-0.019 * Math.min(cam.y, 0));
-  UD.set([W, H, frame, expo], 32);
+  UD.set([W, H, frame, eye.expo * eye.mult], 32);
+  UD.set([eye.sat, eye.flash, 0, 0], 40);
   const q = QUAL[qi];
   UD.set([q.march, q.fog, q.shadow, q.detail], 36);
   device.queue.writeBuffer(ubuf, 0, UD);
@@ -753,7 +779,7 @@ function draw(time) {
     depthStencilAttachment: { view: tDepth.createView(), depthLoadOp: 'clear', depthClearValue: 0, depthStoreOp: 'store' },
   });
   ps.setPipeline(pMarch); ps.setBindGroup(0, bgMarch); ps.draw(3);
-  ps.setPipeline(pKelp); ps.setBindGroup(0, bgKelp); ps.draw(2 * (18 + 1), kelpN);
+  ps.setPipeline(pKelp); ps.setBindGroup(0, bgKelp); ps.draw(2 * (28 + 1), kelpN);
   ps.setPipeline(pFish); ps.setBindGroup(0, bgFish); ps.draw(36, FISH);
   ps.end();
   const pc = enc.beginRenderPass({
@@ -770,7 +796,7 @@ function draw(time) {
 function tick(now) {
   const dt = Math.min((now - last) / 1000, 0.1); last = now;
   if (mode === 'intro') {
-    introT += dt; Object.assign(cam, introAt(introT));
+    introT += dt; Object.assign(cam, introAt(introT)); eyeIntro(introT); eye.expo = expoFor(cam.y);
     if (!titleShown && introT > TITLE_AT) showTitle();
     if (introT >= INTRO_END) endIntro();
   } else if (mode === 'free') {
@@ -779,6 +805,11 @@ function tick(now) {
     const m = (keys.KeyW ? 1 : 0) - (keys.KeyS ? 1 : 0), s = (keys.KeyD ? 1 : 0) - (keys.KeyA ? 1 : 0), v = (keys.KeyE ? 1 : 0) - (keys.KeyQ ? 1 : 0);
     cam.x += (fw[0] * m + rt[0] * s) * sp; cam.y += (fw[1] * m + v) * sp; cam.z += (fw[2] * m + rt[2] * s) * sp;
     collide();
+  }
+  if (mode !== 'intro') {   // after the intro the eye follows the depth slowly, and finishes adapting if it was skipped
+    const k = 1 - Math.exp(-dt / 3), k2 = 1 - Math.exp(-dt / 1.5);
+    eye.expo += (expoFor(cam.y) - eye.expo) * k;
+    eye.mult += (1 - eye.mult) * k2; eye.sat += (1 - eye.sat) * k2; eye.flash += (0 - eye.flash) * k2;
   }
   const time = now / 1000;
   draw(time);
@@ -802,7 +833,8 @@ if (SHOT) {
   // still frame for reviews: ?shot=1&cam=x,y,z,yaw,pitch&t=12   or  ?shot=1&intro=20 (a moment of the intro)
   $('start').style.display = 'none'; $('perf').hidden = true;
   if (Q.has('cam')) { const [x, y, z, yaw, pitch] = Q.get('cam').split(',').map(Number); Object.assign(cam, { x, y, z, yaw, pitch }); }
-  else Object.assign(cam, introAt(+(Q.get('intro') || 0)));
+  else { Object.assign(cam, introAt(+(Q.get('intro') || 0))); if (Q.get('eye') !== '0') eyeIntro(+(Q.get('intro') || 0)); }
+  eye.expo = expoFor(cam.y);
   const t = +(Q.get('t') || 12);
   // software GPUs used for automated shots cannot present a WebGPU canvas: render off screen and copy into a 2D canvas
   tOut = device.createTexture({ size: [W, H], format: FMT, usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.COPY_SRC });
