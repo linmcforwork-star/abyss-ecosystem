@@ -1,0 +1,831 @@
+<!doctype html>
+<html lang=zh-CN>
+<head>
+<meta charset=utf-8>
+<title>巨柱区 · 试验场景</title>
+<meta name=viewport content="width=device-width,initial-scale=1">
+<!--
+  Standalone experiment: the giant-pillar hall (巨柱区).
+  Tests ONE thing: coming out of the side tunnel (from the blue hole) into a hall of huge rig legs,
+  the camera tilting up to the crossing pipe lattice with kelp and light from above.
+  It shares no code with index.html and can be deleted on its own.
+  Rendering: one WebGPU ray-marched pass for rock, legs and pipes (signed distance fields), a raster pass
+  for kelp and fish into the same targets, then a composite pass that integrates fog and light shafts.
+  Keys: mouse look, WASD swim, Q/E down/up, Shift faster, L lamp, Space skips the intro, R replays it,
+        P performance line, 1/2/3 quality high/medium/low.
+  URL: ?q=0|1|2 quality, ?shot=1&cam=x,y,z,yaw,pitch&t=seconds (still frames for reviews), ?intro=seconds
+-->
+<style>
+html, body { margin: 0; height: 100%; overflow: hidden; background: #02090c; color: #dff6f4;
+  font: 15px/1.5 system-ui, -apple-system, "PingFang SC", sans-serif; -webkit-user-select: none; user-select: none; }
+canvas { position: fixed; inset: 0; width: 100%; height: 100%; display: block; cursor: crosshair; }
+#start { position: fixed; inset: 0; display: grid; place-content: center; justify-items: center; gap: 18px;
+  background: radial-gradient(#06222a, #010608 75%); text-align: center; transition: opacity 1.2s; z-index: 3; }
+#start h1 { margin: 0; font: 400 44px/1.2 "Songti SC", "STSong", "Noto Serif CJK SC", "Source Han Serif SC", serif; letter-spacing: .35em; }
+#start p { margin: 0; opacity: .75; max-width: 34em; }
+#start button { margin-top: 10px; padding: 12px 34px; border: 1px solid #9fd8d488; background: #0b2c3088; color: #e8fffd;
+  font: inherit; letter-spacing: .2em; cursor: pointer; border-radius: 2px; }
+#start button:hover { background: #134a50aa; }
+#start.hide { opacity: 0; pointer-events: none; }
+#title { position: fixed; left: 0; right: 0; top: 40%; display: flex; align-items: center; justify-content: center; gap: 28px;
+  opacity: 0; transition: opacity 2.2s ease; pointer-events: none; z-index: 2; }
+#title.on { opacity: 1; }
+#title span { font: 400 40px/1 "Songti SC", "STSong", "Noto Serif CJK SC", "Source Han Serif SC", serif; letter-spacing: .5em;
+  padding-left: .5em; color: #f1f6ee; text-shadow: 0 0 18px #000a, 0 0 2px #000; }
+#title i { display: block; width: 22vw; height: 1px; }
+#title i:first-child { background: linear-gradient(90deg, #fff0, #f1f6eecc); }
+#title i:last-child { background: linear-gradient(90deg, #f1f6eecc, #fff0); }
+#hint { position: fixed; left: 16px; bottom: 12px; font-size: 13px; opacity: 0; transition: opacity 1.5s; text-shadow: 0 1px 3px #000; z-index: 2; }
+#hint.on { opacity: .6; }
+#perf { position: fixed; left: 8px; top: 6px; font: 12px/1.4 ui-monospace, Menlo, monospace; text-shadow: 0 1px 2px #000; z-index: 2; white-space: pre; }
+#err { position: fixed; inset: 0; display: none; place-content: center; text-align: center; padding: 2em; background: #010608; z-index: 4; }
+</style>
+</head>
+<body>
+<canvas id=cv></canvas>
+<div id=start>
+  <h1>巨柱区</h1>
+  <p>试验场景：从蓝洞侧面的隧道游出来，进入巨柱大厅。<br>开头约 25 秒是自动镜头，按空格可以跳过，之后用鼠标和 WASD 自由游动。</p>
+  <button id=go>开始</button>
+</div>
+<div id=title><i></i><span>巨柱区</span><i></i></div>
+<div id=hint>鼠标 看 · WASD 游 · Q / E 下 / 上 · Shift 快 · L 手电 · R 重播开头 · P 性能 · 1 / 2 / 3 画质 高 / 中 / 低</div>
+<div id=perf></div>
+<div id=err></div>
+<script type=module>
+// ============================================================================
+// scene constants (metres). Surface y = 0. The hall wall is the plane z = 0, the hall is z > 0.
+// ============================================================================
+const S = 40, X0 = 10, Z0 = 24;               // leg grid: spacing and the position of one leg
+const TUN_Y = -80;                              // tunnel axis height, it opens into the hall at z = 0
+const LEVELS = [-16, -34, -48, -62];            // brace levels above the hall (lattice band -34..-62)
+const Q = new URLSearchParams(location.search);
+const SHOT = Q.has('shot');
+const $ = (id) => document.getElementById(id);
+const fail = (m) => { $('err').style.display = 'grid'; $('err').textContent = m; throw new Error(m); };
+
+// quality: march steps, fog steps, shadow steps, surface detail, kelp share, resolution scale
+const QUAL = [
+  { name: '高', march: 120, fog: 28, shadow: 14, detail: 1, kelp: 1, scale: 1.0 },
+  { name: '中', march: 90, fog: 18, shadow: 8, detail: 1, kelp: 0.7, scale: 0.8 },
+  { name: '低', march: 64, fog: 12, shadow: 0, detail: 0, kelp: 0.45, scale: 0.6 },
+];
+let qi = Q.has('q') ? +Q.get('q') : 1;
+
+// ============================================================================
+// hash shared by the shader and the CPU (collision, kelp placement); f32 maths so both agree
+// ============================================================================
+const f = Math.fround, fr = (x) => f(x - Math.floor(x));
+function h31(x, y, z) {
+  let a = fr(f(x * f(0.1031))), b = fr(f(y * f(0.1031))), c = fr(f(z * f(0.1031)));
+  const d = f(f(a * f(c + 31.32)) + f(b * f(b + 31.32)) + f(c * f(a + 31.32)));
+  a = f(a + d); b = f(b + d); c = f(c + d);
+  return fr(f(f(a + b) * c));
+}
+const hc = (a, b, c) => h31(a * 1.7 + 0.3, b * 2.3 + 0.9, c * 1.3 + 0.5);
+const legR = (ci, cj) => 4.6 + 1.4 * hc(ci, cj, 1);
+
+// ============================================================================
+// WGSL
+// ============================================================================
+const WGSL = /*wgsl*/`
+struct U { cam: vec4f, fwd: vec4f, rgt: vec4f, upv: vec4f, vp: mat4x4f, res: vec4f, q: vec4f };
+@group(0) @binding(0) var<uniform> u: U;
+
+const S = ${S}.0; const X0 = ${X0}.0; const Z0 = ${Z0}.0; const TUN_Y = ${TUN_Y}.0;
+const SUN = vec3f(0.17593, 0.97740, 0.11729);
+const SUNC = vec3f(2.3, 2.15, 1.85);
+const KL = vec3f(0.04, 0.024, 0.021);        // light lost per metre of depth, red first
+const SIG = vec3f(0.052, 0.036, 0.034);       // fog extinction per metre (about 70 m visibility)
+const WAMB = vec3f(0.08, 0.5, 0.55);          // light scattered by the water near the surface
+const LAMP = vec3f(1.0, 0.92, 0.8) * 1.3;    // the diving lamp
+const NEAR = 0.05;
+
+fn h31(p0: vec3f) -> f32 { var q = fract(p0 * 0.1031); q += dot(q, q.zyx + 31.32); return fract((q.x + q.y) * q.z); }
+fn hc(a: f32, b: f32, c: f32) -> f32 { return h31(vec3f(a * 1.7 + 0.3, b * 2.3 + 0.9, c * 1.3 + 0.5)); }
+fn h21(p: vec2f) -> f32 { var q = fract(vec3f(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
+fn n3(x: vec3f) -> f32 {
+  let i = floor(x); let f = fract(x); let w = f * f * (3.0 - 2.0 * f);
+  return mix(mix(mix(h31(i), h31(i + vec3f(1, 0, 0)), w.x), mix(h31(i + vec3f(0, 1, 0)), h31(i + vec3f(1, 1, 0)), w.x), w.y),
+             mix(mix(h31(i + vec3f(0, 0, 1)), h31(i + vec3f(1, 0, 1)), w.x), mix(h31(i + vec3f(0, 1, 1)), h31(i + vec3f(1, 1, 1)), w.x), w.y), w.z);
+}
+fn n2(x: vec2f) -> f32 {
+  let i = floor(x); let f = fract(x); let w = f * f * (3.0 - 2.0 * f);
+  return mix(mix(h21(i), h21(i + vec2f(1, 0)), w.x), mix(h21(i + vec2f(0, 1)), h21(i + vec2f(1, 1)), w.x), w.y);
+}
+// cellular noise: x = distance to the nearest feature point (cell units), y = that cell's random value
+fn vor3(p: vec3f) -> vec2f {
+  let i = floor(p); let f = fract(p); let o = step(vec3f(0.5), f) - 1.0;
+  var best = 9.0; var id = 0.0;
+  for (var z = 0; z < 2; z++) { for (var y = 0; y < 2; y++) { for (var x = 0; x < 2; x++) {
+    let c = o + vec3f(f32(x), f32(y), f32(z));
+    let h = vec3f(h31(i + c), h31(i + c + 17.0), h31(i + c + 31.0));
+    let d = length(c + 0.25 + 0.5 * h - f);
+    if (d < best) { best = d; id = h.x; }
+  } } }
+  return vec2f(best, id);
+}
+// plumose anemones (Metridium): round pale discs in clumps. x = cover 0..1, y = colour variant
+fn anem(p: vec3f) -> vec2f {
+  let cl = smoothstep(0.38, 0.55, n3(p * 0.55 + 21.0)) * smoothstep(-125.0, -45.0, p.y);
+  if (cl <= 0.0) { return vec2f(0.0); }
+  let v = vor3(p * 3.4);
+  let r = 0.32 + 0.18 * fract(v.y * 13.7); let q = clamp(1.0 - v.x * v.x / (r * r), 0.0, 1.0);
+  return vec2f(q * q * step(0.15, fract(v.y * 7.1)) * cl, v.y);   // soft dome, no hard rim
+}
+fn sdSeg2(p: vec2f, a: vec2f, b: vec2f) -> f32 {
+  let pa = p - a; let ba = b - a; let h = clamp(dot(pa, ba) / dot(ba, ba), 0.0, 1.0); return length(pa - ba * h);
+}
+fn legR(ci: f32, cj: f32) -> f32 { return 4.6 + 1.4 * hc(ci, cj, 1.0); }
+
+// nearest brace level: x = height, y = level index (0 top, 1..3 lattice, 4.. deep levels every 30 m)
+fn levelInfo(y: f32) -> vec2f {
+  if (y > -25.0) { return vec2f(-16.0, 0.0); }
+  if (y > -81.0) { let k = clamp(round((-34.0 - y) / 14.0), 0.0, 2.0); return vec2f(-34.0 - 14.0 * k, 1.0 + k); }
+  let k = max(round((-100.0 - y) / 30.0), 0.0); return vec2f(-100.0 - 30.0 * k, 4.0 + k);
+}
+
+// the rig: legs, horizontal braces, plan diagonals and X braces in the lattice band
+fn structure(p: vec3f, det: f32) -> f32 {
+  let cj = round((p.z - Z0) / S);
+  if (cj < 0.0) { return max(Z0 - 7.0 - p.z, 0.2); }
+  let ci = round((p.x - X0) / S);
+  let xl = p.x - X0 - ci * S; let zl = p.z - Z0 - cj * S;
+  let li = levelInfo(p.y); let ly = li.x; let k = li.y; let dy = p.y - ly;
+  var d = length(vec2f(xl, zl)) - legR(ci, cj) - 0.8 * smoothstep(4.0, 1.5, abs(dy));
+  let rb = select(1.5, 1.05, k < 3.5);
+  let sx = select(-1.0, 1.0, xl > 0.0); let sz = select(-1.0, 1.0, zl > 0.0);
+  let bx = ci + min(sx, 0.0); let bz = cj + min(sz, 0.0);
+  if (hc(bx, cj, k + 11.0) > 0.3) { d = min(d, length(vec2f(zl, dy)) - rb); }
+  if (bz >= 0.0 && hc(ci, bz, k + 23.0) > 0.3) { d = min(d, length(vec2f(xl, dy)) - rb); }
+  if (k > 0.5 && k < 3.5 && bz >= 0.0 && hc(bx, bz, k + 41.0) > 0.8) {
+    let q2 = vec2f(xl, zl); let e = vec2f(sx * S, sz * S);
+    let d2 = min(sdSeg2(q2, vec2f(0.0), e), sdSeg2(q2, vec2f(e.x, 0.0), vec2f(0.0, e.y)));
+    d = min(d, length(vec2f(d2, dy)) - 0.8);
+  }
+  if (p.y < -32.0 && p.y > -64.0) {
+    let kb = clamp(floor((-34.0 - p.y) / 14.0), 0.0, 1.0); let lt = -34.0 - 14.0 * kb; let lb = lt - 14.0;
+    if (hc(bx, cj, kb + 61.0) > 0.86) {
+      let a = vec2f(xl, p.y);
+      let d2 = min(sdSeg2(a, vec2f(0.0, lt), vec2f(sx * S, lb)), sdSeg2(a, vec2f(0.0, lb), vec2f(sx * S, lt)));
+      d = min(d, length(vec2f(d2, zl)) - 0.75);
+    }
+    if (bz >= 0.0 && hc(ci, bz, kb + 71.0) > 0.86) {
+      let a = vec2f(zl, p.y);
+      let d2 = min(sdSeg2(a, vec2f(0.0, lt), vec2f(sz * S, lb)), sdSeg2(a, vec2f(0.0, lb), vec2f(sz * S, lt)));
+      d = min(d, length(vec2f(d2, xl)) - 0.75);
+    }
+  }
+  if (det > 0.01 && d < 1.5) {
+    // marine growth: lumpy crust plus clumps of anemones that stand out of it
+    d += det * (0.2 * (n3(p * 0.9) - 0.5) - 0.12 * n3(p * 2.5) - 0.07 * n3(p * 6.0));
+    if (det > 0.5) { d -= (det - 0.5) * 0.22 * anem(p).x; }
+  }
+  return d;
+}
+
+// cliff wall with the tunnel from the blue hole
+fn rock(p: vec3f, det: f32) -> f32 {
+  let n1 = n3(p * 0.035); let n2 = n3(p * 0.11 + 3.0);
+  var d = (p.z + 9.0 * (n1 - 0.5) + 3.5 * (n2 - 0.5)) * 0.7;
+  let top = -44.0 + 7.0 * (n3(vec3f(p.x * 0.03, 1.0, p.z * 0.03)) - 0.5) + max(-p.z, 0.0) * 0.5;
+  d = max(d, (p.y - top) * 0.7);
+  if (det > 0.01) { d += det * (0.7 * (n3(p * 0.55) - 0.5) + 0.2 * (n3(p * 1.9) - 0.5)); }
+  let c = vec2f(p.x + 2.0 * sin(p.z * 0.05), p.y - TUN_Y + 1.0 * sin(p.z * 0.09));
+  var rt = 6.0 + 2.0 * (n2 - 0.5) + max(p.z + 12.0, 0.0) * 0.4;
+  var tc = length(c) - rt;
+  tc = max(tc, -(p.z + 75.0));
+  return max(d, -tc);
+}
+
+fn map(p: vec3f, det: f32) -> vec2f {
+  let a = structure(p, det); let b = rock(p, det);
+  if (a < b) { return vec2f(a, 2.0); }
+  return vec2f(b, 1.0);
+}
+
+// platform decks above the water: one over every 2 x 2 block of legs, gaps between them
+fn deck(xz: vec2f) -> f32 {
+  let ux = (xz.x - X0 + 9.0) - floor((xz.x - X0 + 9.0) / (3.0 * S)) * 3.0 * S;
+  let uz = (xz.y - Z0 + 9.0) - floor((xz.y - Z0 + 9.0) / (3.0 * S)) * 3.0 * S;
+  let inx = smoothstep(0.0, 1.5, ux) * smoothstep(S + 18.0, S + 16.5, ux);
+  let inz = smoothstep(0.0, 1.5, uz) * smoothstep(S + 18.0, S + 16.5, uz);
+  return inx * inz * step(Z0 - 9.0, xz.y);
+}
+
+// how much of the water around p is closed in by rock (the tunnel); 1 = open water
+fn encl(p: vec3f) -> f32 {
+  let behind = smoothstep(4.0, -4.0, p.z) * smoothstep(-50.0, -58.0, p.y);
+  return mix(1.0, 0.03 + 0.97 * pow(smoothstep(-70.0, 6.0, p.z), 2.2), behind);
+}
+
+// moving bright lines of sunlight focused by the waves (caustics)
+fn caus(xz: vec2f, t: f32) -> f32 {
+  let a = n2(xz * 0.16 + vec2f(t * 0.05, t * 0.03));
+  let b = n2(xz * 0.21 - vec2f(t * 0.04, -t * 0.05) + 7.0);
+  return pow(1.0 - abs(a - b), 7.0);
+}
+
+// sunlight left after the lattice, the legs and the decks: a cheap 2D test along the sun direction
+fn latVis(p: vec3f) -> f32 {
+  var v = 1.0;
+  let sl = SUN.xz / SUN.y;
+  var lv = array<f32, 4>(-16.0, -34.0, -48.0, -62.0);
+  for (var i = 0; i < 4; i++) {
+    let ly = lv[i];
+    if (ly <= p.y) { continue; }
+    let q = p.xz + sl * (ly - p.y);
+    let cj = round((q.y - Z0) / S); if (cj < 0.0) { continue; }
+    let ci = round((q.x - X0) / S);
+    let xl = q.x - X0 - ci * S; let zl = q.y - Z0 - cj * S;
+    let k = f32(i); let rb = 1.05; let blur = 0.6 + 0.02 * (ly - p.y);
+    let bx = ci + select(-1.0, 0.0, xl > 0.0); let bz = cj + select(-1.0, 0.0, zl > 0.0);
+    if (hc(bx, cj, k + 11.0) > 0.3) { v *= smoothstep(rb - blur, rb + blur, abs(zl)); }
+    if (bz >= 0.0 && hc(ci, bz, k + 23.0) > 0.3) { v *= smoothstep(rb - blur, rb + blur, abs(xl)); }
+  }
+  let top = p.xz + sl * (-p.y);
+  for (var j = 0; j < 2; j++) {
+    let s = select(p.xz, top, j == 1);
+    let cj = round((s.y - Z0) / S); let ci = round((s.x - X0) / S);
+    if (cj >= 0.0) {
+      let c = vec2f(X0 + ci * S, Z0 + cj * S);
+      let dd = sdSeg2(c, p.xz, top); let r = legR(ci, cj);
+      v *= smoothstep(r * 0.75, r * 1.25, dd);
+    }
+  }
+  return v * mix(1.0, 0.1, deck(top));
+}
+
+// colour of the crust on the rig: dark olive turf, orange and red encrusting sponge, white anemone clumps,
+// violet patches; thinner and duller with depth
+fn growth(p: vec3f, w: f32) -> vec3f {
+  // w: 1 near, 0 far; fine noise fades to its average so distant legs do not shimmer
+  let g = n3(p * 0.4); let g2 = n3(p * 0.15 + 4.0); let m = n3(p * 1.1 + 7.0);
+  let f = mix(0.5, n3(p * 3.7 + 3.0), w);
+  var c = mix(vec3f(0.05, 0.065, 0.04), vec3f(0.12, 0.12, 0.07), f);            // dark olive turf
+  let life = smoothstep(-125.0, -40.0, p.y);
+  let sp = mix(0.5, n3(p * 2.4 + 9.0), w);
+  let orng = smoothstep(0.45, 0.66, g * 0.5 + g2 * 0.55 + 0.25 * sp - 0.24 + 0.12 * life) * (0.3 + 0.7 * life) * (0.55 + 0.45 * smoothstep(0.3, 0.6, sp));
+  let oc = mix(vec3f(0.92, 0.3, 0.05), vec3f(0.75, 0.08, 0.04), smoothstep(0.35, 0.7, m)) * (0.55 + 0.7 * f);
+  c = mix(c, oc, orng);
+  let a = anem(p);
+  let an = mix(0.25 * smoothstep(0.42, 0.62, n3(p * 0.55 + 21.0)) * life, a.x, w);
+  c = mix(c, mix(vec3f(0.85, 0.8, 0.72), vec3f(0.92, 0.6, 0.45), step(0.6, fract(a.y * 5.3))) * (0.75 + 0.35 * mix(0.5, n3(p * 14.0), w)), smoothstep(0.0, 0.6, an) * 0.85);   // plumose anemones
+  let pu = smoothstep(0.72, 0.8, n3(p * 0.9 + 29.0)) * life;
+  c = mix(c, vec3f(0.36, 0.2, 0.42) * (0.8 + 0.4 * f), pu * 0.5);
+  let rust = smoothstep(-90.0, -150.0, p.y);
+  c *= (0.55 + 0.9 * mix(0.5, n3(p * 2.5), w)) * (0.75 + 0.5 * n3(p * 1.3 + 40.0));   // crevices in the crust are darker
+  return mix(c, vec3f(0.17, 0.09, 0.05) * (0.6 + 0.6 * f), rust * 0.6);
+}
+fn rockCol(p: vec3f, n: vec3f, w: f32) -> vec3f {
+  let f = mix(0.5, n3(p * 2.2), w); let m = n3(p * 0.5 + 11.0);
+  var c = mix(vec3f(0.07, 0.075, 0.07), vec3f(0.15, 0.145, 0.13), f);
+  c = mix(c, vec3f(0.30, 0.19, 0.21), smoothstep(0.55, 0.75, m) * 0.5 * (0.6 + 0.4 * f));    // crusts of coralline algae
+  return mix(c, vec3f(0.22, 0.21, 0.18), smoothstep(0.5, 0.9, n.y) * 0.6);                    // silt on ledges
+}
+
+fn calcNormal(p: vec3f, t: f32, det: f32) -> vec3f {
+  let e = 0.01 + 0.0015 * t; let k = vec2f(1.0, -1.0);
+  return normalize(k.xyy * map(p + k.xyy * e, det).x + k.yyx * map(p + k.yyx * e, det).x +
+                   k.yxy * map(p + k.yxy * e, det).x + k.xxx * map(p + k.xxx * e, det).x);
+}
+fn shadow(p: vec3f) -> f32 {
+  let n = i32(u.q.z);
+  if (n < 1) { return latVis(p); }
+  var res = 1.0; var t = 0.4;
+  for (var i = 0; i < n; i++) {
+    let x = p + SUN * t;
+    if (x.y > 0.0) { break; }
+    let h = map(x, 0.0).x;
+    res = min(res, 5.0 * h / t);
+    if (res < 0.02) { break; }
+    t += clamp(h, 0.5, 7.0);
+  }
+  return clamp(res, 0.0, 1.0) * mix(1.0, 0.1, deck(p.xz + SUN.xz / SUN.y * (-p.y)));
+}
+fn ao(p: vec3f, n: vec3f) -> f32 {
+  let a = map(p + n * 0.9, 0.0).x; let b = map(p + n * 3.0, 0.0).x;
+  return clamp(0.35 + 0.4 * a / 0.9 + 0.25 * b / 3.0, 0.15, 1.0);
+}
+fn depthAtt(y: f32) -> vec3f { return exp(KL * min(y, 0.0)); }
+fn hemi(n: vec3f) -> vec3f { return mix(vec3f(0.012, 0.04, 0.05), vec3f(0.42, 0.85, 0.88), 0.5 + 0.5 * n.y); }
+
+// the lamp: a wide soft cone from the camera; the water takes the red out of it with distance
+fn lamp(p: vec3f, n: vec3f) -> vec3f {
+  let d = p - u.cam.xyz; let r = length(d); let l = d / max(r, 0.001);
+  let cone = smoothstep(0.5, 0.92, dot(l, u.fwd.xyz));
+  return LAMP * u.upv.w * cone * max(dot(n, -l), 0.0) / (1.0 + 0.05 * r * r) * exp(-SIG * r);
+}
+fn shade(p: vec3f, n: vec3f, mat: f32, t: f32) -> vec3f {
+  let w = 1.0 - smoothstep(6.0, 30.0, t);
+  var alb = rockCol(p, n, w);
+  if (mat > 1.5) { alb = growth(p, w); }
+  let att = depthAtt(p.y); let e = encl(p);
+  let dif = max(dot(n, SUN), 0.0);
+  var sun = vec3f(0.0);
+  if (dif > 0.0 && e > 0.05) {
+    let cs = caus(p.xz + SUN.xz / SUN.y * (-p.y), u.cam.w);
+    sun = SUNC * dif * shadow(p) * (0.45 + 1.6 * cs * smoothstep(-95.0, -15.0, p.y));
+  }
+  // tunnel: some blue light reaches in from the mouth, mostly on faces that look towards it
+  let tun = vec3f(0.02, 0.16, 0.19) * depthAtt(-60.0) * (1.0 - e) * (0.25 + 0.75 * max(n.z, 0.0)) * smoothstep(-75.0, -5.0, p.z);
+  return alb * (att * e * (sun + hemi(n) * ao(p, n)) + tun + lamp(p, n));
+}
+
+// the water surface seen from below: bright window of sky (with the dark decks), mirror outside it
+fn surfaceCol(sp: vec3f, rd: vec3f) -> vec3f {
+  let t = u.cam.w;
+  let g = vec2f(n2(sp.xz * 0.35 + t * 0.3) - n2(sp.xz * 0.35 + vec2f(5.2, 1.3) + t * 0.3),
+                n2(sp.xz * 0.35 + vec2f(2.7, 9.1) - t * 0.25) - n2(sp.xz * 0.35 + vec2f(7.4, 3.3) - t * 0.25));
+  let n = normalize(vec3f(g.x * 0.35, 1.0, g.y * 0.35));
+  let rr = refract(rd, -n, 1.333);
+  if (dot(rr, rr) < 0.01) { return WAMB * depthAtt(-30.0) * (0.9 + 0.2 * g.x); }
+  var sky = vec3f(2.4, 3.3, 3.3) + vec3f(30.0, 28.0, 22.0) * pow(max(dot(rr, normalize(vec3f(0.3, 1.0, 0.2))), 0.0), 60.0);
+  let pd = sp + rr * (7.0 / max(rr.y, 0.05));
+  sky = mix(sky, vec3f(0.015, 0.025, 0.025), deck(pd.xz));
+  let fres = smoothstep(0.66, 0.8, rd.y);
+  return sky * fres;
+}
+
+// ---------------------------------------------------------------- full screen triangle
+struct VO { @builtin(position) pos: vec4f };
+@vertex fn vsFull(@builtin(vertex_index) i: u32) -> VO {
+  var o: VO; let x = f32((i << 1u) & 2u); let y = f32(i & 2u);
+  o.pos = vec4f(x * 2.0 - 1.0, 1.0 - y * 2.0, 0.0, 1.0); return o;
+}
+fn rayDir(fc: vec2f) -> vec3f {
+  let ndc = vec2f(fc.x / u.res.x * 2.0 - 1.0, 1.0 - fc.y / u.res.y * 2.0);
+  return normalize(u.fwd.xyz + u.rgt.xyz * ndc.x * u.fwd.w * u.rgt.w + u.upv.xyz * ndc.y * u.fwd.w);
+}
+
+// ---------------------------------------------------------------- pass 1: ray march
+struct GO { @location(0) c: vec4f, @location(1) d: f32, @builtin(frag_depth) z: f32 };
+const TMAX = 260.0;
+@fragment fn fsMarch(v: VO) -> GO {
+  let ro = u.cam.xyz; let rd = rayDir(v.pos.xy);
+  var tmax = TMAX;
+  if (rd.y > 0.0) { tmax = min(tmax, -ro.y / rd.y); }
+  var t = 0.05; var mat = 0.0; var hit = false;
+  let steps = i32(u.q.x);
+  for (var i = 0; i < steps; i++) {
+    let p = ro + rd * t;
+    let det = u.q.w * (1.0 - smoothstep(25.0, 70.0, t));
+    let h = map(p, det);
+    if (h.x < 0.0015 * t + 0.004) { hit = true; mat = h.y; break; }
+    t += h.x * 0.9;
+    if (t > tmax) { break; }
+  }
+  var o: GO;
+  if (hit) {
+    let p = ro + rd * t;
+    let det = u.q.w * (1.0 - smoothstep(25.0, 70.0, t));
+    let n = calcNormal(p, t, det);
+    o.c = vec4f(shade(p, n, mat, t), 1.0); o.d = t;
+  } else if (rd.y > 0.0 && -ro.y / rd.y < TMAX) {
+    t = -ro.y / rd.y; o.c = vec4f(surfaceCol(ro + rd * t, rd), 1.0); o.d = t;
+  } else {
+    t = 1e5; o.c = vec4f(0.0); o.d = t;
+  }
+  o.z = NEAR / max(t * dot(rd, u.fwd.xyz), NEAR);
+  return o;
+}
+
+// ---------------------------------------------------------------- kelp (giant kelp strands on the braces)
+struct Kelp { b: vec4f, c: vec4f };   // b: base xyz, length; c: phase, width, current x, current z
+@group(0) @binding(1) var<storage, read> kelp: array<Kelp>;
+const KN = 18u;
+fn kelpPos(k: Kelp, s: f32, t: f32) -> vec3f {
+  let L = k.b.w; let ph = k.c.x;
+  let cur = vec3f(k.c.z, 0.0, k.c.w); let perp = vec3f(-k.c.w, 0.0, k.c.z);
+  let sway = sin(t * 0.42 + ph + s * 2.3) * 1.2 + sin(t * 0.77 + ph * 1.7 + s * 4.1) * 0.4;
+  return k.b.xyz + vec3f(0.0, s * L * 0.9, 0.0) + cur * (L * 0.55 * s * s + 0.3 * s + sway * 0.35 * s) + perp * sway * s;
+}
+struct KO { @builtin(position) pos: vec4f, @location(0) wp: vec3f, @location(1) uv: vec2f, @location(2) seed: f32 };
+@vertex fn vsKelp(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32) -> KO {
+  let k = kelp[ii]; let t = u.cam.w;
+  let s = f32(vi / 2u) / f32(KN); let side = f32(vi % 2u) * 2.0 - 1.0;
+  let p = kelpPos(k, s, t);
+  let tg = normalize(kelpPos(k, min(s + 0.02, 1.0), t) - kelpPos(k, max(s - 0.02, 0.0), t));
+  let view = normalize(u.cam.xyz - p);
+  let sv = normalize(cross(tg, view));
+  let w = k.c.y * (0.35 + 0.65 * smoothstep(0.0, 0.1, s)) * (1.0 - 0.45 * s);
+  let wp = p + sv * side * w;
+  var o: KO; o.pos = u.vp * vec4f(wp, 1.0); o.wp = wp; o.uv = vec2f(side, s * k.b.w); o.seed = k.c.x; return o;
+}
+struct RO { @location(0) c: vec4f, @location(1) d: f32 };
+@fragment fn fsKelp(v: KO) -> RO {
+  let bl = 0.3; let st = v.uv.y / bl; let bi = floor(st + v.seed);
+  let sg = select(-1.0, 1.0, (bi - 2.0 * floor(bi * 0.5)) < 0.5);
+  let a = v.uv.x * sg;
+  let fv = fract(st + v.seed - max(a, 0.0) * 1.1);
+  let blade = a > -0.15 && a < 0.98 * pow(sin(3.1416 * fv), 0.3) * (0.7 + 0.3 * h21(vec2f(bi, v.seed)));
+  if (!(abs(v.uv.x) < 0.12 || blade)) { discard; }
+  let vd = normalize(v.wp - u.cam.xyz);
+  let att = depthAtt(v.wp.y); let vis = latVis(v.wp);
+  let back = pow(max(dot(vd, SUN), 0.0), 2.0);
+  let alb = vec3f(0.2, 0.17, 0.06) * (0.8 + 0.4 * fract(v.seed * 7.3));
+  let col = alb * (att * (hemi(vec3f(0.0, 0.3, 0.0)) * 0.7 + SUNC * 0.35 * vis) + lamp(v.wp, -vd) * 0.7) + vec3f(0.6, 0.48, 0.12) * SUNC * att * back * vis * 0.4;
+  var o: RO; o.c = vec4f(col, 1.0); o.d = length(v.wp - u.cam.xyz); return o;
+}
+
+// ---------------------------------------------------------------- a school of sardines circling one leg
+struct FO { @builtin(position) pos: vec4f, @location(0) wp: vec3f, @location(1) n: vec3f };
+@vertex fn vsFish(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32) -> FO {
+  // body: 4 side panels + a tail (2 triangles)
+  var P = array<vec3f, 6>(vec3f(0, 0, 1), vec3f(0, 0.22, 0.1), vec3f(0.11, 0, 0.05), vec3f(0, -0.2, 0.05), vec3f(-0.11, 0, 0.05), vec3f(0, 0, -0.75));
+  var I = array<u32, 30>(0u, 1u, 2u, 0u, 2u, 3u, 0u, 3u, 4u, 0u, 4u, 1u, 5u, 2u, 1u, 5u, 3u, 2u, 5u, 4u, 3u, 5u, 1u, 4u, 5u, 5u, 5u, 5u, 5u, 5u);
+  let fi = f32(ii); let h = h21(vec2f(fi, 3.1)); let h2 = h21(vec2f(fi, 8.7)); let h3 = h21(vec2f(fi, 1.9));
+  let t = u.cam.w;
+  let r = 9.0 + 5.0 * h2; let w = (0.16 + 0.03 * h3) * select(1.0, -1.0, false);
+  let a = t * w + h * 6.2832 + 0.25 * sin(t * 0.3 + h2 * 9.0);
+  let c = vec3f(X0, -52.0 + 7.0 * (h3 - 0.5) + 1.2 * sin(t * 0.4 + h * 12.0), Z0);
+  let pos = c + vec3f(cos(a) * r, 0.0, sin(a) * r);
+  let fw = normalize(vec3f(-sin(a), 0.05 * cos(t + h * 7.0), cos(a)));
+  let sd = normalize(cross(vec3f(0.0, 1.0, 0.0), fw)); let up = cross(fw, sd);
+  var lp = P[I[vi]];
+  var tail = vec3f(0.0);
+  if (vi >= 24u) { // tail fin
+    let j = vi - 24u;
+    var T = array<vec3f, 6>(vec3f(0, 0, -0.7), vec3f(0, 0.22, -1.05), vec3f(0, -0.22, -1.05), vec3f(0, 0, -0.7), vec3f(0, -0.22, -1.05), vec3f(0, 0.22, -1.05));
+    lp = T[j];
+  }
+  lp.x += sin(t * 9.0 + h * 30.0) * 0.12 * max(-lp.z, 0.0);
+  let L = 0.13;   // half length: a 26 cm sardine
+  let wp = pos + (sd * lp.x + up * lp.y + fw * lp.z) * L;
+  var o: FO; o.pos = u.vp * vec4f(wp, 1.0); o.wp = wp;
+  o.n = normalize(sd * sign(lp.x + 0.0001) * 0.8 + up * sign(lp.y) * 0.6);
+  return o;
+}
+@fragment fn fsFish(v: FO) -> RO {
+  let vd = normalize(v.wp - u.cam.xyz);
+  let att = depthAtt(v.wp.y);
+  let base = mix(vec3f(0.62, 0.68, 0.70), vec3f(0.05, 0.14, 0.2), smoothstep(-0.1, 0.5, v.n.y));
+  let flash = pow(max(dot(reflect(vd, v.n), vec3f(0.0, 1.0, 0.0)), 0.0), 6.0);
+  let col = att * (base * hemi(v.n) + vec3f(0.9, 1.0, 1.0) * flash * 1.4 * latVis(v.wp)) + base * lamp(v.wp, v.n);
+  var o: RO; o.c = vec4f(col, 1.0); o.d = length(v.wp - u.cam.xyz); return o;
+}
+
+// ---------------------------------------------------------------- pass 2: fog, light shafts, tone map
+@group(0) @binding(2) var texC: texture_2d<f32>;
+@group(0) @binding(3) var texD: texture_2d<f32>;
+fn wAmb(y: f32) -> vec3f { return WAMB * exp(vec3f(0.07, 0.038, 0.033) * min(y, 0.0)); }
+// underwater light comes from above: the water looks much brighter looking up than sideways, black looking down
+fn dirF(rd: vec3f) -> f32 { return mix(0.08, 0.3, smoothstep(-1.0, 0.0, rd.y)) + 4.0 * pow(max(rd.y, 0.0), 1.4); }
+@fragment fn fsComp(v: VO) -> @location(0) vec4f {
+  let ip = vec2i(v.pos.xy);
+  let src = textureLoad(texC, ip, 0).rgb; let dist = textureLoad(texD, ip, 0).r;
+  let ro = u.cam.xyz; let rd = rayDir(v.pos.xy);
+  let L = min(dist, TMAX);
+  let n = i32(u.q.y);
+  let jit = fract(52.9829189 * fract(0.06711056 * v.pos.x + 0.00583715 * v.pos.y) + u.res.z * 0.618034);
+  let dt = L / f32(n);
+  let cth = dot(rd, SUN); let g = 0.72;
+  let phase = (1.0 - g * g) / pow(1.0 + g * g - 2.0 * g * cth, 1.5) * 0.25;
+  var T = vec3f(1.0); var acc = vec3f(0.0); let df = dirF(rd);
+  let stepT = exp(-SIG * dt);
+  for (var i = 0; i < n; i++) {
+    let x = ro + rd * (f32(i) + jit) * dt;
+    let e = encl(x);
+    let top = x.xz + SUN.xz / SUN.y * (-x.y);
+    let cz = smoothstep(0.42, 0.78, n2(top * 0.11 + vec2f(u.cam.w * 0.02, -u.cam.w * 0.015)));
+    let sh = latVis(x) * (0.08 + 1.6 * cz);
+    let Ls = wAmb(x.y) * df + SUNC * depthAtt(x.y) * sh * phase * 0.3;
+    acc += T * Ls * e * (1.0 - stepT);
+    T *= stepT;
+  }
+  var col = src * T + acc;
+  if (dist > TMAX) { col += T * wAmb(ro.y + rd.y * TMAX) * df * encl(ro + rd * TMAX); }
+  col *= u.res.w;
+  col = clamp(col * (2.51 * col + 0.03) / (col * (2.43 * col + 0.59) + 0.14), vec3f(0.0), vec3f(1.0));
+  let uv = v.pos.xy / u.res.xy - 0.5;
+  col *= 1.0 - 0.55 * dot(uv, uv);
+  col = pow(col, vec3f(1.0 / 2.2));
+  col += (h21(v.pos.xy + u.res.z * 13.1) - 0.5) * 0.018;
+  return vec4f(col, 1.0);
+}
+
+// ---------------------------------------------------------------- marine snow, drawn over the final image
+struct SO { @builtin(position) pos: vec4f, @location(0) q: vec2f, @location(1) b: f32 };
+@vertex fn vsSnow(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32) -> SO {
+  var C = array<vec2f, 6>(vec2f(-1, -1), vec2f(1, -1), vec2f(1, 1), vec2f(-1, -1), vec2f(1, 1), vec2f(-1, 1));
+  let fi = f32(ii); let B = 26.0; let t = u.cam.w;
+  let h = vec3f(h21(vec2f(fi, 1.3)), h21(vec2f(fi, 5.1)), h21(vec2f(fi, 9.7)));
+  let drift = vec3f(0.12, -0.05 - 0.05 * h.x, 0.07) * t + vec3f(sin(t * 0.3 + fi), 0.0, cos(t * 0.23 + fi)) * 0.15;
+  let rel = fract((h * B + drift - u.cam.xyz) / B) * B - 0.5 * B;
+  let wp = u.cam.xyz + rel;
+  let sz = 0.012 + 0.03 * h.y * h.y;
+  let c = C[vi];
+  let p = wp + (u.rgt.xyz * c.x + u.upv.xyz * c.y) * sz;
+  var o: SO; o.pos = u.vp * vec4f(p, 1.0); o.q = c;
+  let d = length(rel);
+  o.b = 0.55 * smoothstep(B * 0.5, B * 0.3, d) * smoothstep(0.3, 1.2, d) * min(u.res.w * depthAtt(wp.y).g * 0.6, 1.0) * encl(wp);
+  return o;
+}
+@fragment fn fsSnow(v: SO) -> @location(0) vec4f {
+  let a = max(1.0 - dot(v.q, v.q), 0.0);
+  return vec4f(vec3f(0.62, 0.8, 0.78) * v.b * a, 0.0);
+}
+`;
+
+// ============================================================================
+// WebGPU setup
+// ============================================================================
+if (!navigator.gpu) fail('这个试验场景需要 WebGPU：请用电脑上最新的 Chrome、Edge 或 Safari 打开。');
+const adapter = await navigator.gpu.requestAdapter({ powerPreference: 'high-performance' });
+if (!adapter) fail('没有找到可用的显卡（WebGPU）。');
+const device = await adapter.requestDevice();
+device.lost.then((i) => fail('显卡连接断开：' + i.message));
+const canvas = $('cv'), ctx = canvas.getContext('webgpu'), FMT = navigator.gpu.getPreferredCanvasFormat();
+ctx.configure({ device, format: FMT, alphaMode: 'opaque' });
+device.pushErrorScope('validation');
+const mod = device.createShaderModule({ code: WGSL });
+const info = await mod.getCompilationInfo();
+const errs = info.messages.filter((m) => m.type === 'error');
+if (errs.length) { console.error(errs.map((m) => m.lineNum + ':' + m.linePos + ' ' + m.message).join('\n')); fail('着色器错误：' + errs[0].lineNum + ' ' + errs[0].message); }
+
+const BU = GPUBufferUsage;
+const ubuf = device.createBuffer({ size: 160, usage: BU.UNIFORM | BU.COPY_DST });
+const UD = new Float32Array(40);
+
+const sceneTargets = [{ format: 'rgba16float' }, { format: 'r32float' }];
+const depthState = (write, cmp) => ({ format: 'depth32float', depthWriteEnabled: write, depthCompare: cmp });
+const pipe = (vs, fs, targets, o = {}) => device.createRenderPipeline({
+  layout: 'auto', vertex: { module: mod, entryPoint: vs }, fragment: { module: mod, entryPoint: fs, targets },
+  primitive: { topology: o.topo || 'triangle-list', cullMode: 'none' }, depthStencil: o.depth,
+});
+const pMarch = pipe('vsFull', 'fsMarch', sceneTargets, { depth: depthState(true, 'always') });
+const pKelp = pipe('vsKelp', 'fsKelp', sceneTargets, { depth: depthState(true, 'greater'), topo: 'triangle-strip' });
+const pFish = pipe('vsFish', 'fsFish', sceneTargets, { depth: depthState(true, 'greater') });
+const pComp = pipe('vsFull', 'fsComp', [{ format: FMT }], { depth: depthState(false, 'always') });
+const pSnow = pipe('vsSnow', 'fsSnow', [{ format: FMT, blend: { color: { srcFactor: 'one', dstFactor: 'one' }, alpha: { srcFactor: 'zero', dstFactor: 'one' } } }],
+  { depth: depthState(false, 'greater') });
+
+// ---------------------------------------------------------------- kelp placement
+function makeKelp(share) {
+  const out = [];
+  let seed = 1;
+  const rnd = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
+  const add = (x, y, z, len) => {
+    if (rnd() > share) return;
+    const a = 0.6 + rnd() * 0.5;   // current from the west, a little spread
+    out.push(x, y, z, len, rnd() * 50, 0.5 + rnd() * 0.25, Math.cos(a) * 0.8, Math.sin(a) * 0.6);
+  };
+  const dens = [1 / 2.4, 1 / 3.2, 1 / 5, 1 / 8];   // strands per metre of brace, per level
+  for (let ci = -4; ci <= 5; ci++) for (let cj = 0; cj <= 7; cj++) {
+    for (let k = 0; k < LEVELS.length; k++) {
+      const ly = LEVELS[k];
+      const maxL = Math.min(-2 - ly, 15);
+      const lenOf = () => Math.max(3, Math.min(maxL, 4 + rnd() * (k ? 11 : 12)));
+      if (hc(ci, cj, k + 11) > 0.3) {   // brace along x from leg ci to ci + 1
+        const a = X0 + ci * S + legR(ci, cj), b = X0 + (ci + 1) * S - legR(ci + 1, cj), z = Z0 + cj * S;
+        for (let x = a; x < b; x += (0.5 + rnd()) / dens[k]) add(x, ly + 0.9, z + (rnd() - 0.5) * 1.2, lenOf());
+      }
+      if (hc(ci, cj, k + 23) > 0.3) {   // brace along z from leg cj to cj + 1
+        const a = Z0 + cj * S + legR(ci, cj), b = Z0 + (cj + 1) * S - legR(ci, cj + 1), x = X0 + ci * S;
+        for (let z = a; z < b; z += (0.5 + rnd()) / dens[k]) add(x + (rnd() - 0.5) * 1.2, ly + 0.9, z, lenOf());
+      }
+    }
+    // a few strands growing straight from the legs, upper part only
+    const r = legR(ci, cj);
+    for (let i = 0; i < 10; i++) {
+      const y = -6 - rnd() * 42, a = rnd() * 6.283;
+      add(X0 + ci * S + Math.cos(a) * (r + 0.4), y, Z0 + cj * S + Math.sin(a) * (r + 0.4), Math.min(-2 - y, 4 + rnd() * 9));
+    }
+  }
+  return new Float32Array(out);
+}
+let kelpBuf, kelpN, bgKelp;
+function buildKelp() {
+  const d = makeKelp(QUAL[qi].kelp);
+  kelpN = d.length / 8;
+  kelpBuf = device.createBuffer({ size: d.byteLength, usage: BU.STORAGE | BU.COPY_DST });
+  device.queue.writeBuffer(kelpBuf, 0, d);
+  bgKelp = device.createBindGroup({ layout: pKelp.getBindGroupLayout(0), entries: [{ binding: 0, resource: { buffer: ubuf } }, { binding: 1, resource: { buffer: kelpBuf } }] });
+}
+buildKelp();
+const FISH = 700, SNOW = 2600;
+const bgU = (p) => device.createBindGroup({ layout: p.getBindGroupLayout(0), entries: [{ binding: 0, resource: { buffer: ubuf } }] });
+const bgMarch = bgU(pMarch), bgFish = bgU(pFish), bgSnow = bgU(pSnow);
+
+// ---------------------------------------------------------------- render targets
+let W = 0, H = 0, scale = QUAL[qi].scale, tCol, tDist, tDepth, bgComp, tOut = null;
+function resize() {
+  const dpr = Math.min(devicePixelRatio || 1, 2);
+  const cssW = innerWidth, cssH = innerHeight;
+  // ray marching every Retina pixel is too slow; render at CSS pixels times the quality scale
+  const w = Math.max(64, Math.round(cssW * Math.min(dpr, 1.25) * scale)), h = Math.max(64, Math.round(cssH * Math.min(dpr, 1.25) * scale));
+  if (w === W && h === H) return;
+  W = canvas.width = w; H = canvas.height = h;
+  [tCol, tDist, tDepth].forEach((t) => t && t.destroy());
+  const RA = GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING;
+  tCol = device.createTexture({ size: [w, h], format: 'rgba16float', usage: RA });
+  tDist = device.createTexture({ size: [w, h], format: 'r32float', usage: RA });
+  tDepth = device.createTexture({ size: [w, h], format: 'depth32float', usage: GPUTextureUsage.RENDER_ATTACHMENT });
+  bgComp = device.createBindGroup({ layout: pComp.getBindGroupLayout(0), entries: [
+    { binding: 0, resource: { buffer: ubuf } }, { binding: 2, resource: tCol.createView() }, { binding: 3, resource: tDist.createView() }] });
+}
+addEventListener('resize', resize);
+
+// ============================================================================
+// camera, intro shot, free swimming
+// ============================================================================
+const cam = { x: 0, y: TUN_Y, z: -48, yaw: 0, pitch: 0 };
+const FOV = 72 * Math.PI / 180;
+// intro: glide out of the tunnel, then the view tilts up by itself to the lattice and the light
+const KEYS = [
+  [0, 0.4, TUN_Y + 0.6, -52, 0.05, 0.0],
+  [9, 0.0, TUN_Y + 0.4, -22, 0.0, 0.02],
+  [15, -0.5, TUN_Y + 0.6, -3, -0.06, 0.06],
+  [19, -1.2, TUN_Y + 1.0, 5, -0.12, 0.42],
+  [24, -1.6, TUN_Y + 1.6, 9, -0.2, 0.92],
+  [29, -1.8, TUN_Y + 2.0, 10.5, -0.26, 1.04],
+];
+const INTRO_END = KEYS[KEYS.length - 1][0], TITLE_AT = 16.5;
+const ease = (x) => x * x * (3 - 2 * x);
+function introAt(t) {
+  let i = 0; while (i < KEYS.length - 2 && t > KEYS[i + 1][0]) i++;
+  const a = KEYS[i], b = KEYS[i + 1], k = ease(Math.min(Math.max((t - a[0]) / (b[0] - a[0]), 0), 1));
+  // positions follow a Catmull-Rom curve so the speed has no corners
+  const p0 = KEYS[Math.max(i - 1, 0)], p3 = KEYS[Math.min(i + 2, KEYS.length - 1)];
+  const lk = Math.min(Math.max((t - a[0]) / (b[0] - a[0]), 0), 1);
+  const cr = (j) => { const t2 = lk * lk, t3 = t2 * lk; return 0.5 * (2 * a[j] + (-p0[j] + b[j]) * lk + (2 * p0[j] - 5 * a[j] + 4 * b[j] - p3[j]) * t2 + (-p0[j] + 3 * a[j] - 3 * b[j] + p3[j]) * t3); };
+  return { x: cr(1), y: cr(2), z: cr(3), yaw: a[4] + (b[4] - a[4]) * k, pitch: a[5] + (b[5] - a[5]) * k };
+}
+
+// collision against the legs, braces and the cliff (no noise on the CPU: keep a margin)
+function sdScene(x, y, z) {
+  let d = 1e9;
+  const cj = Math.round((z - Z0) / S), ci = Math.round((x - X0) / S);
+  if (cj >= 0) {
+    const xl = x - X0 - ci * S, zl = z - Z0 - cj * S;
+    d = Math.hypot(xl, zl) - legR(ci, cj) - 0.6;
+    for (let k = 0; k < LEVELS.length; k++) {
+      const dy = y - LEVELS[k];
+      if (Math.abs(dy) > 4) continue;
+      const bx = ci + (xl > 0 ? 0 : -1), bz = cj + (zl > 0 ? 0 : -1);
+      if (hc(bx, cj, k + 11) > 0.3) d = Math.min(d, Math.hypot(zl, dy) - 1.4);
+      if (bz >= 0 && hc(ci, bz, k + 23) > 0.3) d = Math.min(d, Math.hypot(xl, dy) - 1.4);
+    }
+  }
+  const top = -44 + Math.max(-z, 0) * 0.5;
+  let w = Math.max(z + 4, y - top);
+  const tx = x + 2 * Math.sin(z * 0.05), ty = y - TUN_Y;
+  const rt = 4.2 + Math.max(z + 12, 0) * 0.4;
+  w = Math.max(w, -(rt - Math.hypot(tx, ty)), -(z + 72));
+  return Math.min(d, w);
+}
+function collide() {
+  const R = 1.2;
+  for (let it = 0; it < 3; it++) {
+    const d = sdScene(cam.x, cam.y, cam.z);
+    if (d >= R) return;
+    const e = 0.05;
+    let nx = sdScene(cam.x + e, cam.y, cam.z) - d, ny = sdScene(cam.x, cam.y + e, cam.z) - d, nz = sdScene(cam.x, cam.y, cam.z + e) - d;
+    const l = Math.hypot(nx, ny, nz) || 1; nx /= l; ny /= l; nz /= l;
+    cam.x += nx * (R - d); cam.y += ny * (R - d); cam.z += nz * (R - d);
+  }
+  cam.y = Math.min(cam.y, -2);
+}
+
+let mode = SHOT ? 'shot' : 'menu', introT = 0, titleShown = false, lampOn = Q.get('lamp') !== '0';
+const keys = {};
+addEventListener('keydown', (e) => {
+  keys[e.code] = true;
+  if (e.code === 'Space' && mode === 'intro') endIntro();
+  if (e.code === 'KeyR' && mode !== 'menu') startIntro();
+  if (e.code === 'KeyP') $('perf').hidden = !$('perf').hidden;
+  if (e.code === 'KeyL') lampOn = !lampOn;
+  if (/^Digit[123]$/.test(e.code)) { qi = +e.code[5] - 1; scale = QUAL[qi].scale; buildKelp(); resize(); }
+});
+addEventListener('keyup', (e) => { keys[e.code] = false; });
+addEventListener('mousemove', (e) => {
+  if (mode !== 'free' || document.pointerLockElement !== canvas) return;
+  cam.yaw += e.movementX * 0.0022; cam.pitch = Math.max(-1.5, Math.min(1.5, cam.pitch - e.movementY * 0.0022));
+});
+canvas.addEventListener('click', () => { if (mode === 'free') canvas.requestPointerLock(); });
+function startIntro() {
+  mode = 'intro'; introT = Q.has('intro') ? +Q.get('intro') : 0; titleShown = false;
+  $('title').classList.remove('on'); $('hint').classList.remove('on');
+}
+function endIntro() {
+  if (mode !== 'intro') return;
+  Object.assign(cam, introAt(INTRO_END)); mode = 'free';
+  $('hint').classList.add('on'); setTimeout(() => $('hint').classList.remove('on'), 9000);
+  if (!titleShown) showTitle();
+}
+function showTitle() {
+  titleShown = true; $('title').classList.add('on'); setTimeout(() => $('title').classList.remove('on'), 5200);
+}
+$('go').onclick = () => { $('start').classList.add('hide'); canvas.requestPointerLock(); startIntro(); };
+
+// ---------------------------------------------------------------- matrices
+function writeUniforms(time, frame) {
+  const cp = Math.cos(cam.pitch), fwd = [Math.sin(cam.yaw) * cp, Math.sin(cam.pitch), Math.cos(cam.yaw) * cp];
+  const rgt = [Math.cos(cam.yaw), 0, -Math.sin(cam.yaw)];
+  const up = [rgt[1] * fwd[2] - rgt[2] * fwd[1], rgt[2] * fwd[0] - rgt[0] * fwd[2], rgt[0] * fwd[1] - rgt[1] * fwd[0]];
+  // rgt x fwd points down with this handedness; flip it so up is up
+  if (up[1] < 0) { up[0] = -up[0]; up[1] = -up[1]; up[2] = -up[2]; }
+  const th = Math.tan(FOV / 2), asp = W / H, fy = 1 / th, fx = fy / asp, c = [cam.x, cam.y, cam.z];
+  const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+  UD.set([cam.x, cam.y, cam.z, time, ...fwd, th, ...rgt, asp, ...up, lampOn ? 1 : 0], 0);
+  // reversed infinite projection: depth = near / view distance along the forward axis
+  const M = [
+    rgt[0] * fx, up[0] * fy, 0, fwd[0],
+    rgt[1] * fx, up[1] * fy, 0, fwd[1],
+    rgt[2] * fx, up[2] * fy, 0, fwd[2],
+    -dot(rgt, c) * fx, -dot(up, c) * fy, 0.05, -dot(fwd, c)];
+  UD.set(M, 16);
+  // exposure opens up as you go deeper (the eye adapts), but not all the way: deep stays darker
+  const expo = 1.5 * Math.exp(-0.009 * Math.min(cam.y, 0));
+  UD.set([W, H, frame, expo], 32);
+  const q = QUAL[qi];
+  UD.set([q.march, q.fog, q.shadow, q.detail], 36);
+  device.queue.writeBuffer(ubuf, 0, UD);
+}
+
+// ---------------------------------------------------------------- frame
+let last = performance.now(), frame = 0, acc = [], lastAdapt = 0;
+function draw(time) {
+  writeUniforms(time, frame);
+  const enc = device.createCommandEncoder();
+  const ps = enc.beginRenderPass({
+    colorAttachments: [
+      { view: tCol.createView(), loadOp: 'clear', storeOp: 'store', clearValue: [0, 0, 0, 0] },
+      { view: tDist.createView(), loadOp: 'clear', storeOp: 'store', clearValue: [1e5, 0, 0, 0] }],
+    depthStencilAttachment: { view: tDepth.createView(), depthLoadOp: 'clear', depthClearValue: 0, depthStoreOp: 'store' },
+  });
+  ps.setPipeline(pMarch); ps.setBindGroup(0, bgMarch); ps.draw(3);
+  ps.setPipeline(pKelp); ps.setBindGroup(0, bgKelp); ps.draw(2 * (18 + 1), kelpN);
+  ps.setPipeline(pFish); ps.setBindGroup(0, bgFish); ps.draw(30, FISH);
+  ps.end();
+  const pc = enc.beginRenderPass({
+    colorAttachments: [{ view: (tOut || ctx.getCurrentTexture()).createView(), loadOp: 'clear', storeOp: 'store', clearValue: [0, 0, 0, 1] }],
+    depthStencilAttachment: { view: tDepth.createView(), depthLoadOp: 'load', depthStoreOp: 'store' },
+  });
+  pc.setPipeline(pComp); pc.setBindGroup(0, bgComp); pc.draw(3);
+  pc.setPipeline(pSnow); pc.setBindGroup(0, bgSnow); pc.draw(6, SNOW);
+  pc.end();
+  device.queue.submit([enc.finish()]);
+  frame++;
+}
+
+function tick(now) {
+  const dt = Math.min((now - last) / 1000, 0.1); last = now;
+  if (mode === 'intro') {
+    introT += dt; Object.assign(cam, introAt(introT));
+    if (!titleShown && introT > TITLE_AT) showTitle();
+    if (introT >= INTRO_END) endIntro();
+  } else if (mode === 'free') {
+    const sp = (keys.ShiftLeft || keys.ShiftRight ? 8 : 3.2) * dt;
+    const cp = Math.cos(cam.pitch), fw = [Math.sin(cam.yaw) * cp, Math.sin(cam.pitch), Math.cos(cam.yaw) * cp], rt = [Math.cos(cam.yaw), 0, -Math.sin(cam.yaw)];
+    const m = (keys.KeyW ? 1 : 0) - (keys.KeyS ? 1 : 0), s = (keys.KeyD ? 1 : 0) - (keys.KeyA ? 1 : 0), v = (keys.KeyE ? 1 : 0) - (keys.KeyQ ? 1 : 0);
+    cam.x += (fw[0] * m + rt[0] * s) * sp; cam.y += (fw[1] * m + v) * sp; cam.z += (fw[2] * m + rt[2] * s) * sp;
+    collide();
+  }
+  const time = now / 1000;
+  draw(time);
+  // performance line and automatic resolution: keep about 60 frames per second
+  acc.push(dt * 1000); if (acc.length > 90) acc.shift();
+  const avg = acc.reduce((a, b) => a + b, 0) / acc.length, worst = Math.max(...acc);
+  if (!$('perf').hidden) $('perf').textContent = `${(1000 / avg).toFixed(0)} fps · ${avg.toFixed(1)} ms · 最慢 ${worst.toFixed(1)} ms · 画质 ${QUAL[qi].name} · ${W}×${H}\n` +
+    `x ${cam.x.toFixed(1)}  y ${cam.y.toFixed(1)}  z ${cam.z.toFixed(1)}  水深 ${(-cam.y).toFixed(0)} m`;
+  if (mode !== 'menu' && now - lastAdapt > 2500 && acc.length > 60) {
+    const top = QUAL[qi].scale;
+    if (avg > 18.5 && scale > 0.45) { scale *= 0.88; resize(); lastAdapt = now; acc = []; }
+    else if (avg < 14 && scale < top) { scale = Math.min(top, scale * 1.08); resize(); lastAdapt = now; acc = []; }
+  }
+  requestAnimationFrame(tick);
+}
+
+resize();
+device.popErrorScope().then((e) => { if (e) { console.error(e.message); fail('初始化错误：' + e.message); } });
+
+if (SHOT) {
+  // still frame for reviews: ?shot=1&cam=x,y,z,yaw,pitch&t=12   or  ?shot=1&intro=20 (a moment of the intro)
+  $('start').style.display = 'none'; $('perf').hidden = true;
+  if (Q.has('cam')) { const [x, y, z, yaw, pitch] = Q.get('cam').split(',').map(Number); Object.assign(cam, { x, y, z, yaw, pitch }); }
+  else Object.assign(cam, introAt(+(Q.get('intro') || 0)));
+  const t = +(Q.get('t') || 12);
+  // software GPUs used for automated shots cannot present a WebGPU canvas: render off screen and copy into a 2D canvas
+  tOut = device.createTexture({ size: [W, H], format: FMT, usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.COPY_SRC });
+  for (let i = 0; i < 2; i++) draw(t);
+  const bpr = Math.ceil(W * 4 / 256) * 256, rb = device.createBuffer({ size: bpr * H, usage: BU.COPY_DST | BU.MAP_READ });
+  const enc = device.createCommandEncoder();
+  enc.copyTextureToBuffer({ texture: tOut }, { buffer: rb, bytesPerRow: bpr }, [W, H]);
+  device.queue.submit([enc.finish()]);
+  await rb.mapAsync(GPUMapMode.READ);
+  const src = new Uint8Array(rb.getMappedRange()), img = new ImageData(W, H), bgra = FMT.startsWith('bgra');
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+    const i = y * bpr + x * 4, o = (y * W + x) * 4;
+    img.data[o] = src[i + (bgra ? 2 : 0)]; img.data[o + 1] = src[i + 1]; img.data[o + 2] = src[i + (bgra ? 0 : 2)]; img.data[o + 3] = 255;
+  }
+  const c2 = document.createElement('canvas'); c2.width = W; c2.height = H; c2.style.cssText = 'position:fixed;inset:0;width:100%;height:100%';
+  c2.getContext('2d').putImageData(img, 0, 0); document.body.append(c2);
+  document.title = 'READY';
+} else {
+  $('perf').hidden = !Q.has('perf');
+  requestAnimationFrame((n) => { last = n; tick(n); });
+}
+</script>
+</body>
+</html>
