@@ -56,7 +56,7 @@ canvas { position: fixed; inset: 0; width: 100%; height: 100%; display: block; c
 // ============================================================================
 // scene constants (metres). Surface y = 0. The hall wall is the plane z = 0, the hall is z > 0.
 // ============================================================================
-const S = 40, X0 = 13, Z0 = 19;               // leg grid: spacing and the position of one leg
+const S = 40, X0 = 9, Z0 = 15;               // leg grid: spacing and the position of one leg
 const TUN_Y = -80;                              // tunnel axis height, it opens into the hall at z = 0
 const LEVELS = [-16, -34, -62];                 // brace levels above the hall; X panels between -34 and -62
 const Q = new URLSearchParams(location.search);
@@ -633,7 +633,7 @@ const FOV = 72 * Math.PI / 180;
 const KEYS = [
   [0, 0.4, TUN_Y + 0.2, -34, 0.04, 0.03],
   [9, 0.0, TUN_Y + 0.4, -17, 0.0, 0.04],
-  [15, -0.5, TUN_Y + 0.6, -3, -0.06, 0.06],
+  [15, -0.5, TUN_Y + 0.6, -3, -0.2, 0.14],
   [19, -1.2, TUN_Y + 1.0, 5, -0.12, 0.42],
   [24, -1.6, TUN_Y + 1.6, 9, -0.2, 0.92],
   [29, -1.8, TUN_Y + 2.0, 10.5, -0.26, 1.04],
