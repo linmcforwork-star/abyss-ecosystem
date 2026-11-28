@@ -354,6 +354,18 @@ fn surfaceCol(sp: vec3f, rd: vec3f) -> vec3f {
   var sky = vec3f(2.4, 3.3, 3.3) + vec3f(5.0, 5.0, 4.0) * pow(max(dot(rr, normalize(vec3f(0.3, 1.0, 0.2))), 0.0), 12.0);
   let pd = sp + rr * (7.0 / max(rr.y, 0.05));
   sky = mix(sky, vec3f(0.05, 0.08, 0.08), deck(pd.xz) * 0.85);
+  // the legs carry on above the water: dark against the sky, tested along the refracted ray (first 30 m up)
+  let e2 = sp.xz + rr.xz / max(rr.y, 0.08) * 30.0;
+  var leg = 0.0;
+  for (var j = 0; j < 3; j++) {
+    let q = mix(sp.xz, e2, f32(j) * 0.5);
+    let ci = round((q.x - X0) / S); let cj = round((q.y - Z0) / S);
+    if (cj >= 0.0) {
+      let dd = sdSeg2(vec2f(X0 + ci * S, Z0 + cj * S), sp.xz, e2);
+      leg = max(leg, smoothstep(0.3, -0.3, dd - legR(ci, cj)));
+    }
+  }
+  sky = mix(sky, vec3f(0.03, 0.05, 0.055), leg * 0.9);
   let fres = smoothstep(0.66, 0.8, rd.y);
   return sky * fres;
 }
@@ -374,7 +386,8 @@ struct GO { @location(0) c: vec4f, @location(1) d: f32, @builtin(frag_depth) z: 
 const TMAX = 260.0;
 @fragment fn fsMarch(v: VO) -> GO {
   let ro = u.cam.xyz; let rd = rayDir(v.pos.xy);
-  let tmax = TMAX;   // keep marching past the surface: the legs go on up out of the water
+  var tmax = TMAX;
+  if (rd.y > 0.0) { tmax = min(tmax, -ro.y / rd.y + 0.5); }
   var t = 0.05; var mat = 0.0; var hit = false;
   let steps = i32(u.q.x);
   for (var i = 0; i < steps; i++) {
@@ -387,9 +400,10 @@ const TMAX = 260.0;
     if (t > tmax) { break; }
   }
   var o: GO;
-  // a hit above the surface stands for the leg's mirror image in the surface: shaded as if under water,
-  // so the legs never end in view but run on into the haze
-  if (hit) {
+  let ts = select(1e9, -ro.y / rd.y, rd.y > 0.0);
+  if (hit && t > ts) {   // grazed a leg just above the water line: show the surface (the window draws the leg)
+    t = ts; o.c = vec4f(surfaceCol(ro + rd * t, rd), 1.0); o.d = t;
+  } else if (hit) {
     let p = ro + rd * t;
     let det = u.q.w * (1.0 - smoothstep(25.0, 70.0, t));
     let n = calcNormal(p, t, det);
