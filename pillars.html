@@ -362,8 +362,7 @@ struct GO { @location(0) c: vec4f, @location(1) d: f32, @builtin(frag_depth) z: 
 const TMAX = 260.0;
 @fragment fn fsMarch(v: VO) -> GO {
   let ro = u.cam.xyz; let rd = rayDir(v.pos.xy);
-  var tmax = TMAX;
-  if (rd.y > 0.0) { tmax = min(tmax, -ro.y / rd.y); }
+  let tmax = TMAX;   // keep marching past the surface: the legs go on up out of the water
   var t = 0.05; var mat = 0.0; var hit = false;
   let steps = i32(u.q.x);
   for (var i = 0; i < steps; i++) {
@@ -371,10 +370,13 @@ const TMAX = 260.0;
     let det = u.q.w * (1.0 - smoothstep(25.0, 70.0, t));
     let h = map(p, det);
     if (h.x < 0.0015 * t + 0.004) { hit = true; mat = h.y; break; }
+    if (i == steps - 1 && h.x < 0.02 * t + 0.5) { hit = true; mat = h.y; break; }   // out of steps while grazing a leg: call it a hit
     t += h.x * 0.9;
     if (t > tmax) { break; }
   }
   var o: GO;
+  // a hit above the surface stands for the leg's mirror image in the surface: shaded as if under water,
+  // so the legs never end in view but run on into the haze
   if (hit) {
     let p = ro + rd * t;
     let det = u.q.w * (1.0 - smoothstep(25.0, 70.0, t));
@@ -421,7 +423,7 @@ struct RO { @location(0) c: vec4f, @location(1) d: f32 };
   let att = depthAtt(v.wp.y); let vis = latVis(v.wp);
   let back = pow(max(dot(vd, SUN), 0.0), 4.0);
   let alb = vec3f(0.15, 0.13, 0.045) * (0.8 + 0.4 * fract(v.seed * 7.3));
-  let col = alb * (att * (hemi(vec3f(0.0, select(-0.4, 0.5, vd.y > 0.0), 0.0)) * 0.7 + SUNC * 0.3 * vis) + lamp(v.wp, -vd) * 0.7) + vec3f(0.3, 0.26, 0.08) * SUNC * att * back * vis * 0.3;
+  let col = alb * (att * (hemi(vec3f(0.0, select(-0.4, 0.5, vd.y > 0.0), 0.0)) * 0.7 + SUNC * 0.3 * vis * (0.4 + 0.6 * h21(floor(v.uv.yy * 2.0) + v.seed))) + lamp(v.wp, -vd) * 0.7) + vec3f(0.3, 0.26, 0.08) * SUNC * att * back * vis * 0.3;
   var o: RO; o.c = vec4f(col, 1.0); o.d = length(v.wp - u.cam.xyz); return o;
 }
 
@@ -484,7 +486,7 @@ fn dirF(rd: vec3f) -> f32 { return mix(0.05, 0.42, smoothstep(-1.0, 0.05, rd.y))
     let e = encl(x);
     let top = x.xz + SUN.xz / SUN.y * (-x.y);
     let cz = smoothstep(0.5, 0.72, n2(top * 0.2 + vec2f(u.cam.w * 0.03, -u.cam.w * 0.02)));
-    let sh = latVis(x) * (0.02 + 2.6 * cz) * smoothstep(-110.0, -30.0, x.y);
+    let sh = latVis(x) * (0.02 + 2.6 * cz) * smoothstep(-110.0, -30.0, x.y) * (0.3 + 0.7 * smoothstep(-6.0, -40.0, x.y));
     let Ls = wAmb(x.y) * df + SUNC * depthAtt(x.y) * sh * phase * 0.3;
     acc += T * Ls * e * (1.0 - stepT);
     T *= stepT;
@@ -732,7 +734,7 @@ function writeUniforms(time, frame) {
     -dot(rgt, c) * fx, -dot(up, c) * fy, 0.05, -dot(fwd, c)];
   UD.set(M, 16);
   // exposure opens up as you go deeper (the eye adapts), but not all the way: deep stays darker
-  const expo = 1.7 * Math.exp(-0.009 * Math.min(cam.y, 0));
+  const expo = 0.7 * Math.exp(-0.019 * Math.min(cam.y, 0));
   UD.set([W, H, frame, expo], 32);
   const q = QUAL[qi];
   UD.set([q.march, q.fog, q.shadow, q.detail], 36);
