@@ -499,9 +499,9 @@ function makeWorld(D, T, flyPts, POSES) {
         let m = 0; for (let i = 0; i < 4000 && m < n && near.length; i++) { const k = near[(rnd() * near.length) | 0], u = rnd(), sc = rr(lo, hi) * (u < 0.3 ? rr(0.6, 0.8) : u > 0.85 ? rr(1.15, 1.4) : 1); /* sizes 0.6-1.4x: few big, many small, no even row */ if (!free3(k, sc * 0.34)) continue; put(k, sc, kind, col); m++; }
         return m;
       };
-      fn(cluster, wall, foot, sand, fl);
+      fn(cluster, wall, foot, sand, fl, used);
     };
-    if (ARCH) aSite(HOMEP[0], HOMEP[1], 16, (cluster, wall, foot, sand, fl) => { const [hx, hz] = HOMEP;
+    if (ARCH) aSite(HOMEP[0], HOMEP[1], 16, (cluster, wall, foot, sand, fl, used) => { const [hx, hz] = HOMEP;
       // arch: ring in the y-z plane at x=hx, legs near z=hz-10 and z=hz+10, opening faces east (+x, toward spawn) and west
       const seen = (test) => (k) => test(k) && T.wn[k] * (-27 - T.wp[k]) + T.wn[k + 2] * (46 - T.wp[k + 2]) > 0; // faces the visitor coming from spawn
       cluster(14, 0, 2, 1.0, 1.4, seen(wall), 2.8, [hx + 2.6, fl + 3, hz + 9]);  // magnificent clump on the south leg's east face
@@ -534,7 +534,11 @@ function makeWorld(D, T, flyPts, POSES) {
       cluster(10, 0, 5, 1.0, 1.4, seen(wall), 2.4, [hx + 1.5, fl + 9, hz - 8.5]); // (the north leg keeps one big clump up high)
       // the centrepiece in the doorway, a little behind the middle: carpets (cyan-blue, a colour of its own here) ringed by
       // long-tentacles and a tube patch, so the arch frames one rich group instead of an empty floor
-      for (const [dx, dz] of [[0.8, 0], [-0.6, -2], [-0.6, 2]]) cluster(1, 1, 0, 2.0, 2.3, sand, 0.6, [hx + dx, fl, hz + dz]); // (a tight trio, right where the torch lands)
+      // the hero (review 2026-11-28): one big magnificent anemone on a low dark rock in the middle of the doorway, right where
+      // the torch lands from the start view; the nearest clownfish family lives in it (eco.js: HERO). Green-tipped form, so
+      // the orange fish stand out against it. (It replaces a carpet trio that sat on the same spot.)
+      { const x = hx + 0.5, z = hz, y = fl, s = 2.4; solid(0, x, y - 0.3 * s, z, s * 0.45, q(0.5), 1, 0.37, 1, 0); ane(x, y + 0.08 * s, z, s, 0, 4); used.push([x, y + 0.2 * s, z, 2]); }
+      for (const [dx, dz] of [[-0.6, -2.6], [-0.6, 2.6]]) cluster(1, 1, 0, 2.0, 2.3, sand, 0.6, [hx + dx, fl, hz + dz]); // (two carpets flank it)
       cluster(10, 3, 1, 1.4, 1.8, sand, 2.4, [hx - 2.5, fl, hz]);
       cluster(12, 4, 1, 0.8, 1.0, sand, 2.2, [hx + 2.5, fl, hz + 3.5]);
       cluster(8, 4, 1, 0.8, 1.0, sand, 1.8, [hx + 2.5, fl, hz - 3.5]);

@@ -1,3 +1,4 @@
+const TORCHW = typeof location !== 'undefined' && /warmtorch/.test(location.search); // see torch() below
 // ============================================================================
 // WGSL sources
 // ============================================================================
@@ -214,7 +215,13 @@ fn torchI(p: vec3f, n: vec3f) -> f32 {
   let dc = distance(p, g.cam.xyz);
   return g.lmp.w * spot(l) * (.25 + .75 * sat(-dot(n, l))) * exp(-.06 * (d + dc)) / (1. + .05 * d * d);
 }
-fn torch(p: vec3f, n: vec3f) -> vec3f { return mix(vec3f(1.6, 1.05, .6), vec3f(.05, .12, .6), nite()) * torchI(p, n); }
+// TORCHW (dev.html?warmtorch, a trial for the clownfish home, 2026-11-28): at night a dive light's warm-white core, blue only
+// toward the edge, so the clownfish's orange shows where the beam lands
+fn torch(p: vec3f, n: vec3f) -> vec3f {
+  var nc = vec3f(.05, .12, .6);
+  if (${TORCHW}) { let c = dot(normalize(p - g.lmp.xyz), g.lmd.xyz); nc = mix(nc, vec3f(.75, .62, .45), ss(.93, .98, c)); }
+  return mix(vec3f(1.6, 1.05, .6), nc, nite()) * torchI(p, n);
+}
 // the glow a fluorescent surface of colour a gives back under the blue light
 fn fluo(a: vec3f, p: vec3f, n: vec3f) -> vec3f { let m = max(max(a.r, a.g), a.b); return a / max(m, .05) * m * nite() * torchI(p, n); }
 // the light the beam scatters toward you on its way through the water (the visible cone)
@@ -982,7 +989,7 @@ fn spots(p: vec2f, sc: f32, r: f32) -> f32 { let q = p * sc; let c = floor(q); l
   let k = u32(fract(i.sp.x) * 6.) % 6u; let kind = floor(i.sp.x);
   //                              blue                  peach-orange           violet-pink           golden                green                 rose-red
   var CB = array<vec3f, 6>(vec3f(.06, .07, .5), vec3f(.40, .12, .08), vec3f(.40, .15, .55), vec3f(.25, .12, .01), vec3f(.01, .14, .07), vec3f(.30, .02, .07));
-  var CM = array<vec3f, 6>(vec3f(.03, .22, 1.), vec3f(1., .5, .25), vec3f(1., .33, .33), vec3f(1., .48, .05), vec3f(.12, .85, .35), vec3f(1., .15, .3));
+  var CM = array<vec3f, 6>(vec3f(.03, .22, 1.), vec3f(1., .5, .25), vec3f(1., .33, .33), vec3f(1., .48, .05), vec3f(.14, .74, .34), vec3f(1., .15, .3)); // (green a little calmer: review 2026-11-28)
   var CT = array<vec3f, 6>(vec3f(.43, .62, 1.), vec3f(1., .72, .55), vec3f(.7, .55, 1.), vec3f(1., .97, .55), vec3f(.75, 1., .65), vec3f(1., .7, .9));
   var B = CB[k]; var M = CM[k]; var T = CT[k];
     if (kind == 2.) { B = vec3f(.42, .1, .04); M = vec3f(1., .46, .2); T = vec3f(1., .76, .52); }  // bubble-tip: one colour, peach
@@ -1360,7 +1367,7 @@ fn sat3(x: vec3f) -> vec3f { return clamp(x, vec3f(0.), vec3f(1.)); }
   { // the torch beam
     let nd = vec2f(uv.x * 2. - 1., 1. - uv.y * 2.);
     let rv = g.fwd.xyz + g.right.xyz * (nd.x * g.right.w) + g.up.xyz * (nd.y * g.up.w); let rl = length(rv);
-    c += beam(rv / rl, zf * rl);
+    c += beam(rv / rl, zf * rl) * select(1., .6, ${TORCHW}); // (the warm trial also thins the beam's haze)
   }
   let bl = textureSampleLevel(tB, sC, uv, 0.).rgb;
   c = mix(c, bl, .06 * (1. - .6 * nite())) + bl * .03 * (1. - .6 * nite()); // less bloom at night: anemones are lit, they don't glow

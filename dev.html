@@ -446,6 +446,7 @@ function icosphere(sub, fn) {
   return m;
 }
 
+const TORCHW = typeof location !== 'undefined' && /warmtorch/.test(location.search); // see torch() below
 // ============================================================================
 // WGSL sources
 // ============================================================================
@@ -662,7 +663,13 @@ fn torchI(p: vec3f, n: vec3f) -> f32 {
   let dc = distance(p, g.cam.xyz);
   return g.lmp.w * spot(l) * (.25 + .75 * sat(-dot(n, l))) * exp(-.06 * (d + dc)) / (1. + .05 * d * d);
 }
-fn torch(p: vec3f, n: vec3f) -> vec3f { return mix(vec3f(1.6, 1.05, .6), vec3f(.05, .12, .6), nite()) * torchI(p, n); }
+// TORCHW (dev.html?warmtorch, a trial for the clownfish home, 2026-11-28): at night a dive light's warm-white core, blue only
+// toward the edge, so the clownfish's orange shows where the beam lands
+fn torch(p: vec3f, n: vec3f) -> vec3f {
+  var nc = vec3f(.05, .12, .6);
+  if (${TORCHW}) { let c = dot(normalize(p - g.lmp.xyz), g.lmd.xyz); nc = mix(nc, vec3f(.75, .62, .45), ss(.93, .98, c)); }
+  return mix(vec3f(1.6, 1.05, .6), nc, nite()) * torchI(p, n);
+}
 // the glow a fluorescent surface of colour a gives back under the blue light
 fn fluo(a: vec3f, p: vec3f, n: vec3f) -> vec3f { let m = max(max(a.r, a.g), a.b); return a / max(m, .05) * m * nite() * torchI(p, n); }
 // the light the beam scatters toward you on its way through the water (the visible cone)
@@ -1430,7 +1437,7 @@ fn spots(p: vec2f, sc: f32, r: f32) -> f32 { let q = p * sc; let c = floor(q); l
   let k = u32(fract(i.sp.x) * 6.) % 6u; let kind = floor(i.sp.x);
   //                              blue                  peach-orange           violet-pink           golden                green                 rose-red
   var CB = array<vec3f, 6>(vec3f(.06, .07, .5), vec3f(.40, .12, .08), vec3f(.40, .15, .55), vec3f(.25, .12, .01), vec3f(.01, .14, .07), vec3f(.30, .02, .07));
-  var CM = array<vec3f, 6>(vec3f(.03, .22, 1.), vec3f(1., .5, .25), vec3f(1., .33, .33), vec3f(1., .48, .05), vec3f(.12, .85, .35), vec3f(1., .15, .3));
+  var CM = array<vec3f, 6>(vec3f(.03, .22, 1.), vec3f(1., .5, .25), vec3f(1., .33, .33), vec3f(1., .48, .05), vec3f(.14, .74, .34), vec3f(1., .15, .3)); // (green a little calmer: review 2026-11-28)
   var CT = array<vec3f, 6>(vec3f(.43, .62, 1.), vec3f(1., .72, .55), vec3f(.7, .55, 1.), vec3f(1., .97, .55), vec3f(.75, 1., .65), vec3f(1., .7, .9));
   var B = CB[k]; var M = CM[k]; var T = CT[k];
     if (kind == 2.) { B = vec3f(.42, .1, .04); M = vec3f(1., .46, .2); T = vec3f(1., .76, .52); }  // bubble-tip: one colour, peach
@@ -1808,7 +1815,7 @@ fn sat3(x: vec3f) -> vec3f { return clamp(x, vec3f(0.), vec3f(1.)); }
   { // the torch beam
     let nd = vec2f(uv.x * 2. - 1., 1. - uv.y * 2.);
     let rv = g.fwd.xyz + g.right.xyz * (nd.x * g.right.w) + g.up.xyz * (nd.y * g.up.w); let rl = length(rv);
-    c += beam(rv / rl, zf * rl);
+    c += beam(rv / rl, zf * rl) * select(1., .6, ${TORCHW}); // (the warm trial also thins the beam's haze)
   }
   let bl = textureSampleLevel(tB, sC, uv, 0.).rgb;
   c = mix(c, bl, .06 * (1. - .6 * nite())) + bl * .03 * (1. - .6 * nite()); // less bloom at night: anemones are lit, they don't glow
@@ -2331,9 +2338,9 @@ function makeWorld(D, T, flyPts, POSES) {
         let m = 0; for (let i = 0; i < 4000 && m < n && near.length; i++) { const k = near[(rnd() * near.length) | 0], u = rnd(), sc = rr(lo, hi) * (u < 0.3 ? rr(0.6, 0.8) : u > 0.85 ? rr(1.15, 1.4) : 1); /* sizes 0.6-1.4x: few big, many small, no even row */ if (!free3(k, sc * 0.34)) continue; put(k, sc, kind, col); m++; }
         return m;
       };
-      fn(cluster, wall, foot, sand, fl);
+      fn(cluster, wall, foot, sand, fl, used);
     };
-    if (ARCH) aSite(HOMEP[0], HOMEP[1], 16, (cluster, wall, foot, sand, fl) => { const [hx, hz] = HOMEP;
+    if (ARCH) aSite(HOMEP[0], HOMEP[1], 16, (cluster, wall, foot, sand, fl, used) => { const [hx, hz] = HOMEP;
       // arch: ring in the y-z plane at x=hx, legs near z=hz-10 and z=hz+10, opening faces east (+x, toward spawn) and west
       const seen = (test) => (k) => test(k) && T.wn[k] * (-27 - T.wp[k]) + T.wn[k + 2] * (46 - T.wp[k + 2]) > 0; // faces the visitor coming from spawn
       cluster(14, 0, 2, 1.0, 1.4, seen(wall), 2.8, [hx + 2.6, fl + 3, hz + 9]);  // magnificent clump on the south leg's east face
@@ -2366,7 +2373,11 @@ function makeWorld(D, T, flyPts, POSES) {
       cluster(10, 0, 5, 1.0, 1.4, seen(wall), 2.4, [hx + 1.5, fl + 9, hz - 8.5]); // (the north leg keeps one big clump up high)
       // the centrepiece in the doorway, a little behind the middle: carpets (cyan-blue, a colour of its own here) ringed by
       // long-tentacles and a tube patch, so the arch frames one rich group instead of an empty floor
-      for (const [dx, dz] of [[0.8, 0], [-0.6, -2], [-0.6, 2]]) cluster(1, 1, 0, 2.0, 2.3, sand, 0.6, [hx + dx, fl, hz + dz]); // (a tight trio, right where the torch lands)
+      // the hero (review 2026-11-28): one big magnificent anemone on a low dark rock in the middle of the doorway, right where
+      // the torch lands from the start view; the nearest clownfish family lives in it (eco.js: HERO). Green-tipped form, so
+      // the orange fish stand out against it. (It replaces a carpet trio that sat on the same spot.)
+      { const x = hx + 0.5, z = hz, y = fl, s = 2.4; solid(0, x, y - 0.3 * s, z, s * 0.45, q(0.5), 1, 0.37, 1, 0); ane(x, y + 0.08 * s, z, s, 0, 4); used.push([x, y + 0.2 * s, z, 2]); }
+      for (const [dx, dz] of [[-0.6, -2.6], [-0.6, 2.6]]) cluster(1, 1, 0, 2.0, 2.3, sand, 0.6, [hx + dx, fl, hz + dz]); // (two carpets flank it)
       cluster(10, 3, 1, 1.4, 1.8, sand, 2.4, [hx - 2.5, fl, hz]);
       cluster(12, 4, 1, 0.8, 1.0, sand, 2.2, [hx + 2.5, fl, hz + 3.5]);
       cluster(8, 4, 1, 0.8, 1.0, sand, 1.8, [hx + 2.5, fl, hz - 3.5]);
@@ -4160,9 +4171,9 @@ let nG = 0;
   for (const h of all) if (HEADS.length < 16 && !HEADS.some((q) => hypot(q[0] - h[0], q[2] - h[2]) < 9)) HEADS.push(h);
   if (!HEADS.length) HEADS.push([0, floorAt(0, 0) + 1, 0, 1]);
   // clownfish: a big female, a smaller male, sometimes a juvenile, in every anemone
-  const HERO = 1.5; // the four families nearest the arch's middle are larger still: the scene's focal point (review 2026-11-28; owner: try it)
+  const HERO = 1.5; // the family in the hero anemone (the nearest to the arch's middle) is larger still: the scene's focal point (review 2026-11-28; owner: try it)
   let fams = 0; // at most 22 clownfish families: a dense clump has many anemones but only some hold fish, and the fish budget (NA) must leave room for sharks and eels
-  ANE.map((a, k) => k).sort((p, q) => hypot(ANE[p][0] - HOMEP[0], ANE[p][2] - HOMEP[1]) - hypot(ANE[q][0] - HOMEP[0], ANE[q][2] - HOMEP[1])).forEach((k, r) => { const a = ANE[k]; if ((a[4] | 0) > 3 || (r > 3 && rnd() > 0.35) || fams >= 28) return; fams++; const n = 2 + (rnd() < 0.5); /* clownfish in about half the anemones */ for (let j = 0; j < n; j++) { const i = add(0, a[0] + rr(-0.3, 0.3), a[1] + 0.35, a[2] + rr(-0.3, 0.3), k); if (i >= 0) { LEN[i] = [0.3, 0.27, 0.24][j] * (r < 4 ? HERO : 1); setClown(i, a, j); } } }); // ~3.5x life size (the hosts are big too), so you can see them
+  ANE.map((a, k) => k).sort((p, q) => hypot(ANE[p][0] - HOMEP[0], ANE[p][2] - HOMEP[1]) - hypot(ANE[q][0] - HOMEP[0], ANE[q][2] - HOMEP[1])).forEach((k, r) => { const a = ANE[k]; if ((a[4] | 0) > 3 || (r > 3 && rnd() > 0.35) || fams >= 28) return; fams++; const n = r === 0 ? 4 : 2 + (rnd() < 0.5); /* clownfish in about half the anemones */ for (let j = 0; j < n; j++) { const i = add(0, a[0] + rr(-0.3, 0.3), a[1] + 0.35, a[2] + rr(-0.3, 0.3), k); if (i >= 0) { LEN[i] = [0.3, 0.27, 0.24, 0.2][j] * (r === 0 ? HERO : 1); setClown(i, a, j); } } }); // ~3.5x life size (the hosts are big too), so you can see them
   // three-spot dascyllus: 4-6 juveniles over the bigger magnificent anemones (at most 7 anemones)
   { let m = 0; ANE.forEach((a, k) => { if ((a[4] | 0) !== 0 || a[3] < 1.3 || m >= 7) return; m++; const n = 4 + (rnd() * 3 | 0); for (let j = 0; j < n; j++) { const i = add(0, a[0] + rr(-0.4, 0.4), a[1] + 0.6, a[2] + rr(-0.4, 0.4), k); if (i >= 0) setDasc(i); } }); }
   // chromis: a cloud over each coral head
