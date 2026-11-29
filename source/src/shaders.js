@@ -720,7 +720,7 @@ struct VO { @builtin(position) cp: vec4f, @location(0) wp: vec3f, @location(1) n
 @vertex fn vsReef(i: VI) -> VO {
   var o: VO;
   let t = g.cam.w; let sz = i.a.w; let bw = floor(i.b.w); let ph = fract(i.b.w) * TAU;
-  let kv = i32(bw); let k = kv % 16; let asleep = (kv / 16) % 2 == 1; let vr = kv / 32; // vr: clownfish species (0 ocellaris, 1 pink, 2/3 Clark's), 4 three-spot dascyllus
+  let kv = i32(bw); let k = kv % 16; let asleep = (kv / 16) % 2 == 1; let vr = (kv / 32) % 8; let npcF = kv >= 256; // vr: clownfish species (0 ocellaris, 1 pink, 2/3 Clark's), 4 three-spot dascyllus
   let bl = length(i.b.xyz); let T = i.b.xyz / max(bl, 1e-4);
   let c = cross(vec3f(0., 1., 0.), T); let S = select(vec3f(0., 0., 1.), normalize(c), length(c) > 1e-3); let Up = cross(T, S);
   var l = i.p; let aux = i.n.w;
@@ -756,7 +756,7 @@ struct VO { @builtin(position) cp: vec4f, @location(0) wp: vec3f, @location(1) n
   // pectoral fins flutter
   if (aux > .75 && aux < .85) { l.y += sin(t * 7. + ph) * .02 * abs(l.z) * 10.; }
   let w = i.a.xyz + (T * l.x + Up * l.y + S * l.z) * sz;
-  o.cp = g.vp * vec4f(w, 1.); o.wp = w; o.n = T * i.n.x + Up * i.n.y + S * i.n.z; o.op = l; o.sp = vec2f(f32(k), select(0., 1., asleep) + 2. * f32(vr)); o.aux = aux;
+  o.cp = g.vp * vec4f(w, 1.); o.wp = w; o.n = T * i.n.x + Up * i.n.y + S * i.n.z; o.op = l; o.sp = vec2f(f32(k), select(0., 1., asleep) + 2. * f32(vr) + select(0., 16., npcF)); o.aux = aux;
   o.lt = shadow1(w);
   return o;
 }
@@ -772,7 +772,7 @@ fn spots(p: vec2f, sc: f32, r: f32) -> f32 { let q = p * sc; let c = floor(q); l
   var alb = vec3f(.5); var spec = .5; var iri = 0.; var dsc = false;
   switch k {
     case 0 { // clownfish (refs: clownfish/LOOKS.md)
-      let vr = i32(floor(i.sp.y * .5 + .01));
+      let vr = i32(floor(i.sp.y * .5 + .01)) % 8;
       if (vr == 0) { // ocellaris: orange, three white bands edged in black (the middle one bulging toward the head), black-rimmed fins
         alb = vec3f(1., .25, .0);
         let b1 = abs(x - .29 + .04 * (1. - pow(y / .19, 2.))); let b2 = abs(x - .03 - .06 * (1. - ss(0., .17, abs(y)))); let b3 = abs(x + .3); // head bar bowed back behind the eye; one middle bar with a smooth point toward the head
@@ -897,6 +897,7 @@ fn spots(p: vec2f, sc: f32, r: f32) -> f32 { let q = p * sc; let c = floor(q); l
     { let lm = dot(c, vec3f(.3, .59, .11)); let cc = max((c - lm) * 1.15 + lm, vec3f(0.)); c = mix(c, max(cc - .02, vec3f(0.)) * 1.12, nite()); } // night: more saturation and contrast (owner: livelier, not a new colour)
   }                                  // clownfish: keep their orange at depth (the showpiece)
   // asleep in a mucus cocoon (parrotfish): a milky film over the body
+  if (i.sp.y > 15.5) { c = c * 1.25 + (E * 1.1 + amb(i.wp, n, vv.g, z) * 1.5 + vec3f(.05, .07, .08)) * pow(1. - ndv, 2.2); } // the NPC fish: a bright rim, so it is found at a glance
   if (i.sp.y - 2. * floor(i.sp.y * .5) > .5) { c = mix(c, amb(i.wp, n, vv.g, z) * vec3f(1.6, 1.8, 1.9) + E * .1, .25 + .45 * pow(1. - ndv, 2.)); }
   return fin(fog(c, i.wp, z));
 }
