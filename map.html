@@ -1,0 +1,528 @@
+<!doctype html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no">
+<title>整体地图白模</title>
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #0b1622; color: #e8f1f7; font-family: system-ui, "PingFang SC", "Microsoft YaHei", sans-serif; }
+  canvas#c { position: fixed; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; }
+  #hud { position: fixed; left: 14px; top: 12px; font-size: 14px; line-height: 1.5; text-shadow: 0 1px 3px #000a; pointer-events: none; }
+  #hud b { font-size: 17px; }
+  #keys { position: fixed; left: 14px; bottom: 10px; font-size: 12px; opacity: .75; text-shadow: 0 1px 3px #000a; pointer-events: none; }
+  #title { position: fixed; left: 0; right: 0; top: 30%; text-align: center; pointer-events: none; opacity: 0; transition: opacity 1.2s; text-shadow: 0 2px 14px #000c; }
+  #title.on { opacity: 1; }
+  #title .n { font-size: 46px; letter-spacing: .35em; margin-right: -.35em; font-weight: 300; }
+  #title .s { font-size: 15px; margin-top: 10px; opacity: .85; letter-spacing: .1em; }
+  #title hr { width: 220px; border: 0; border-top: 1px solid #fff8; margin: 12px auto 0; }
+  .tag { position: fixed; transform: translate(-50%, -100%); font-size: 12px; white-space: nowrap; pointer-events: none; padding: 2px 7px; border: 1px solid #fff6; border-radius: 10px; background: #0006; }
+  #mini { position: fixed; right: 12px; bottom: 12px; width: 300px; border: 1px solid #fff4; border-radius: 6px; background: #0008; pointer-events: none; }
+  #panel { position: fixed; inset: 0; background: #06101acc; display: flex; align-items: center; justify-content: center; }
+  #panel.hide { display: none; }
+  #box { width: min(1180px, 96vw); max-height: 96vh; overflow: auto; }
+  #box h1 { font-size: 20px; margin: 0 0 4px; font-weight: 600; }
+  #box p { margin: 2px 0 8px; font-size: 13px; opacity: .85; }
+  #maps { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  #maps figure { margin: 0; }
+  #maps figcaption { font-size: 12px; opacity: .8; margin-bottom: 3px; }
+  #maps canvas { width: 100%; display: block; border: 1px solid #fff3; border-radius: 6px; background: #0b1622; }
+  #spots { display: flex; flex-wrap: wrap; gap: 6px; margin: 10px 0 6px; }
+  #spots button, #go, #touch button { font: inherit; font-size: 13px; color: #e8f1f7; background: #1c3347; border: 1px solid #5d8fb0; border-radius: 6px; padding: 6px 10px; cursor: pointer; }
+  #spots button:hover, #go:hover { background: #2a4c69; }
+  #go { font-size: 16px; padding: 9px 22px; background: #2a6a8f; margin-right: 12px; }
+  #load { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; background: #0b1622; font-size: 18px; }
+  #touch { position: fixed; right: 12px; top: 12px; display: none; gap: 8px; }
+  #touch button { padding: 12px 16px; font-size: 15px; user-select: none; -webkit-user-select: none; }
+  @media (max-width: 800px) { #maps { grid-template-columns: 1fr; } #mini { width: 180px; } #keys { display: none; } #title .n { font-size: 30px; } }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="hud"></div>
+<div id="keys">W A S D 游动 · E 上浮 · Q 下潜 · Shift 加速 · 数字键 1–9、0 传送 · M 地图 · F 雾 · N 路标 · Esc 暂停</div>
+<div id="title"><div class="n"></div><hr><div class="s"></div></div>
+<div id="tags"></div>
+<canvas id="mini" width="600" height="288"></canvas>
+<div id="touch"><button id="tFwd">前进</button><button id="tMap">地图</button></div>
+<div id="panel" class="hide"><div id="box">
+  <h1>整体地图白模（第 1 版）</h1>
+  <p>只有地形的大形状，没有贴图和生物。网格线细线 10 米一格，粗线 50 米一格。游进每个区域时屏幕中间会浮出区名。</p>
+  <div id="maps">
+    <figure><figcaption>侧面剖视（左右是东西方向，上下是深度）</figcaption><canvas id="side" width="900" height="432"></canvas></figure>
+    <figure><figcaption>俯视（颜色越深水越深；虚线是地下的洞和隧道）</figcaption><canvas id="top" width="900" height="480"></canvas></figure>
+  </div>
+  <div id="spots"></div>
+  <p><button id="go">进入（点这里）</button>电脑：点一下后用鼠标转视角，W A S D 游动，E 上浮，Q 下潜，按住 Shift 加速。按数字键或上面的按钮可以直接传送到各区。Esc 暂停，空格或回车继续。</p>
+</div></div>
+<div id="load">正在生成地形…</div>
+<script>
+'use strict';
+// ============================================================================
+// 整体地图白模：一页自带全部代码，不依赖主游戏。地形 = 一个密度网格（3 米一格）+ 柱子和管道的简单圆柱。
+// 浅水区的地形轮廓取自主游戏真实地形的高度图（128x128，3 米一格）。
+// ============================================================================
+const HM64 = 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5AAD5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fkAAPn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+QAA+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5AAD5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fkAAPn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+QAA+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5AAD5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn539ncyba2z8/i4u/v9fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fkAAPn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fnfzJ+WiYyMjIyJiXaco6apn5yJgHxwfJbm4u/1+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+QAA+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+e+flpaWcGBcXFBQPUk5OTk2NjY2M0lJWVxgYGaJo6/J7/X5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5AAD5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+eKZcEM9OTk5PTkzMzMwMzM2NjM2NjMzMzY2MzY2SVBsiZ+mpqyvtu/5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fkAAPn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5woY2MDAwMzAwMDMwMzMzMDMzMzMzMzMwMDAzMzMwMzBAeY+WmZmZn6zW6fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+QAA+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+d/MiTYwMDAzMzMzMDAzMDAwMDMzMzMwMzAwMDMzMzMzMDAwMC0tMDaWprzW5vn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5AAD5+fn5+fn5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LSlGaXmmtraGcC0pKS0pLS0wLTA9QEZQVmOP3Pn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5AAD5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fnyY1xTU2azo4x8LS0tLS0pKSkmJikmJiYpKSlgj6m5ubmfcyYpKS0wNj1DUFBWY2Z26fX5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fkAAPn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn1c3N2ZlxcVlBNLS0tLSkpKSkmKSYmKSYpKVx5o7y/uZyfeTA5PUBJU1xgZnDM7Pn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+QAA+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5v5ycj3xpZlxWUC0tLS0tLTApKSkwLSlNY4mvtrm5lqPJvIxQU2NscHaA4vn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5AAD5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn53Mmso5aPj4+JeXZTUEBARlBQU1BNSWaPqbm5ub+m39zZr4lweYO2zOz5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fkAAPn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+ebWvLm2uaymn5+cj4x5eXZscHaPn7nMydnZz9/57++2r8LJz9z5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+QAA+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn15tzZz8K/ubm5tramo6ass7O84uzp7+by7/n5+fLS1tzp+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5AAD5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn59e/f4uLfycK/v8zf+fn5+fn5+fn5+fn5+eb5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fkAAPn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+enm5vn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+QAA+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5AAD5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fkAAPn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+QAA+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5AAD5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fkAAPn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+fn5+QAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA==';
+const { sin, cos, sqrt, min, max, abs, floor, PI, hypot, exp, round, atan2 } = Math;
+const clamp = (x, a, b) => (x < a ? a : x > b ? b : x);
+const mix = (a, b, t) => a + (b - a) * t;
+const ss = (a, b, x) => { x = clamp((x - a) / (b - a), 0, 1); return x * x * (3 - 2 * x); };
+const ih = (x, y, z) => { let h = (Math.imul(x, 374761393) + Math.imul(y, 668265263) + Math.imul(z, 1274126177)) | 0; h = Math.imul(h ^ (h >>> 13), 1274126177); return ((h ^ (h >>> 16)) >>> 0) / 4294967296; };
+const vn = (x, y, z) => {
+  const ix = floor(x), iy = floor(y), iz = floor(z); let fx = x - ix, fy = y - iy, fz = z - iz;
+  fx = fx * fx * (3 - 2 * fx); fy = fy * fy * (3 - 2 * fy); fz = fz * fz * (3 - 2 * fz);
+  const a = mix(mix(ih(ix, iy, iz), ih(ix + 1, iy, iz), fx), mix(ih(ix, iy + 1, iz), ih(ix + 1, iy + 1, iz), fx), fy);
+  const b = mix(mix(ih(ix, iy, iz + 1), ih(ix + 1, iy, iz + 1), fx), mix(ih(ix, iy + 1, iz + 1), ih(ix + 1, iy + 1, iz + 1), fx), fy);
+  return mix(a, b, fz);
+};
+const fbm = (x, y, z) => (vn(x, y, z) * 0.5 + vn(x * 2.03 + 17.1, y * 2.03 + 31.7, z * 2.03 + 5.3) * 0.25 + vn(x * 4.1 + 3.3, y * 4.1 + 9.1, z * 4.1 + 7.7) * 0.125) / 0.875;
+const Qs = new URLSearchParams(location.search);
+
+// ---------------------------------------------------------------- layout (metres; x east, z south, y up, water surface y = 0)
+const GX0 = -700, GY0 = -423, GZ0 = -246, VS = 3, NX = 300, NY = 144, NZ = 160;
+const LAND = 4;
+const HC = [-236, 60];                 // 大蓝洞中心（洞口直径 60 米，洞沿水深 25 米）
+const PASS = [-138, 48, -192, 58];     // 从浅水区西墙通到蓝洞的山口
+const PC = [-510, 60], PH = 150, PR = 60, PFLOOR = -400; // 巨柱区：300 米见方的深井
+const DECKS = [[-125, -600, -20], [-180, -430, 140], [-235, -590, 150]]; // 管网层：深度、破洞中心 x z
+const DECKR = 26;
+const HOME = [-265, -392, 50, 75, 20, 50];   // 发光的家：洞厅中心和半长宽高
+const WRECK = [-560, -288, -205, 33, 20, 30]; // 沉船洞厅
+const EGG = [[-195, -382, 50], [-150, -250, 50], [-70, -120, 50], [-14, -62, 54], [-21, -38, 50]]; // 鱼卵隧道（从家往上到出生的小洞）
+// 隧道：ax ay az bx by bz 半径
+const TUBES = [
+  [-248, -68, 60, -300, -86, 60, 6], [-300, -86, 60, -370, -80, 60, 6],   // 蓝洞底的吸入通道，通到巨柱大厅
+  [-374, -393, 50, -335, -393, 50, 6],                                    // 家的门
+  [-560, -290, -80, -560, -290, -182, 7],                                 // 沉船支路
+  [-450, -80, -80, -450, -84, -128, 7],                                   // 其他支路（以后再做）
+];
+for (let i = 0; i + 1 < EGG.length; i++) TUBES.push([...EGG[i], ...EGG[i + 1], 5]);
+
+const HMN = 128, HM = Uint8Array.from(atob(HM64), (c) => c.charCodeAt(0));
+const hmAt = (x, z) => {
+  const fx = clamp((x + 192) / 3 - 0.5, 0, HMN - 1.001), fz = clamp((z + 192) / 3 - 0.5, 0, HMN - 1.001);
+  const i = floor(fx), j = floor(fz), u = fx - i, v = fz - j, o = i + HMN * j;
+  return mix(mix(HM[o], HM[o + 1], u), mix(HM[o + HMN], HM[o + HMN + 1], u), v) / 255 * 60 - 56;
+};
+const seg2 = (px, pz, ax, az, bx, bz) => { const dx = bx - ax, dz = bz - az, t = clamp(((px - ax) * dx + (pz - az) * dz) / (dx * dx + dz * dz), 0, 1); return [hypot(px - ax - dx * t, pz - az - dz * t), t]; };
+const seg3 = (px, py, pz, a) => { const dx = a[3] - a[0], dy = a[4] - a[1], dz = a[5] - a[2], t = clamp(((px - a[0]) * dx + (py - a[1]) * dy + (pz - a[2]) * dz) / (dx * dx + dy * dy + dz * dz), 0, 1); return hypot(px - a[0] - dx * t, py - a[1] - dy * t, pz - a[2] - dz * t); };
+const pit2 = (x, z) => { const qx = abs(x - PC[0]) - PH + PR, qz = abs(z - PC[1]) - PH + PR; return hypot(max(qx, 0), max(qz, 0)) + min(max(qx, qz), 0) - PR; };
+// sea floor / land height outside the carved spaces
+function Hxz(x, z) {
+  let h = LAND;
+  if (abs(x) < 186 && abs(z) < 186) h = min(h, hmAt(x, z));
+  const [dp, t] = seg2(x, z, PASS[0], PASS[1], PASS[2], PASS[3]);
+  if (dp < 30) h = min(h, mix(-44, -26, ss(0.15, 0.9, t)) + ss(9, 19, dp) * 45 + (fbm(x * 0.08, 1, z * 0.08) - 0.5) * 3);
+  const db = hypot(x - HC[0], z - HC[1]);
+  if (db < 80) h = min(h, -25 + ss(50, 70, db) * 30 + (fbm(x * 0.06, 5, z * 0.06) - 0.5) * 4);
+  h = min(h, LAND - 154 * ss(-632, -652, x) * ss(140, 112, abs(z - PC[1]))); // 巨柱区西侧是外海：岩壁只到 150 米深
+  return h;
+}
+// 污染区底部的垃圾堆：一格一格的方块，留出窄道
+function trashH(x, z) {
+  const C = 22, cx = floor(x / C), cz = floor(z / C), r = ih(cx, 7, cz), lx = x - (cx + 0.5) * C, lz = z - (cz + 0.5) * C;
+  if (r > 0.6) return 0;
+  const wall = r < 0.22 ? (ih(cx, 9, cz) < 0.5 ? 1 : 2) : 0;
+  const inx = wall === 1 || abs(lx) < 7.5, inz = wall === 2 || abs(lz) < 7.5;
+  return inx && inz ? 7 + r / 0.6 * 24 : 0;
+}
+const LEDGES = [[-38, 0.3, 1.75], [-50, 3.3, 1.75], [-62, 1.5, 1.6]]; // 蓝洞里的钟乳石层：深度、朝向、半张角
+
+const D = new Float32Array(NX * NY * NZ);
+async function fillDensity(say) {
+  const t2 = new Float32Array(TUBES.length);
+  for (let iz = 0; iz < NZ; iz++) {
+    const z = GZ0 + iz * VS;
+    for (let ix = 0; ix < NX; ix++) {
+      const x = GX0 + ix * VS, h = Hxz(x, z);
+      const rH = hypot(x - HC[0], z - HC[1]), aH = atan2(z - HC[1], x - HC[0]);
+      const p2 = pit2(x, z), tr = p2 < 12 ? trashH(x, z) : 0;
+      let anyT = false;
+      for (let k = 0; k < TUBES.length; k++) { const a = TUBES[k]; t2[k] = seg2(x, z, a[0], a[2], a[3], a[5])[0] - a[6]; if (t2[k] < 6) anyT = true; }
+      const hx = abs(x - HOME[0]) - HOME[3], hz = abs(z - HOME[2]) - HOME[5], nearHome = hx < 12 && hz < 12;
+      const nearWreck = abs(x - WRECK[0]) < WRECK[3] + 8 && abs(z - WRECK[2]) < WRECK[5] + 8;
+      let o = ix + NX * NY * iz;
+      for (let iy = 0; iy < NY; iy++, o += NX) {
+        const y = GY0 + iy * VS;
+        let d = h - y;
+        if (rH < 62 && y < -14) {
+          const R = 30 + 9 * ss(-28, -55, y) + (fbm(aH * 2.5, y * 0.08, 3) - 0.5) * 5;
+          d = min(d, max(rH - R, -73 - y));
+          for (const L of LEDGES) {
+            let da = abs(aH - L[1]); if (da > PI) da = 2 * PI - da;
+            const a = max(abs(y - L[0]) - 2.6, 13 - rH, (da - L[2]) * rH);
+            d = max(d, -a);
+          }
+        }
+        if (p2 < 26) {
+          const n = (fbm(x * 0.03, y * 0.03, z * 0.03) - 0.5) * 18;
+          d = min(d, max(p2 + n, PFLOOR + tr + (fbm(x * 0.05, 2, z * 0.05) - 0.5) * 5 - y));
+        }
+        if (anyT) for (let k = 0; k < TUBES.length; k++) if (t2[k] < 6) { const a = TUBES[k]; d = min(d, seg3(x, y, z, a) - a[6] + (fbm(x * 0.15, y * 0.15, z * 0.15) - 0.5) * 2); }
+        if (nearHome && abs(y - HOME[1]) < HOME[4] + 12) {
+          const qy = abs(y - HOME[1]) - HOME[4], r = 16;
+          const c = hypot(max(hx + r, 0), max(qy + r, 0), max(hz + r, 0)) + min(max(hx + r, qy + r, hz + r), 0) - r;
+          d = min(d, c + (fbm(x * 0.05, y * 0.05, z * 0.05) - 0.5) * 10);
+        }
+        if (nearWreck && abs(y - WRECK[1]) < WRECK[4] + 8) {
+          const e = hypot((x - WRECK[0]) / WRECK[3], (y - WRECK[1]) / WRECK[4], (z - WRECK[2]) / WRECK[5]);
+          d = min(d, (e - 1) * WRECK[4] + (fbm(x * 0.06, y * 0.06, z * 0.06) - 0.5) * 8);
+          // the wreck: a 40 m hull lying heeled over on the floor
+          let lx = x - WRECK[0], ly = y - (WRECK[1] - 13), lz = z - WRECK[2];
+          const cy = cos(0.55), sy = sin(0.55); [lx, lz] = [cy * lx + sy * lz, -sy * lx + cy * lz];
+          const cr = cos(0.3), sr = sin(0.3); [ly, lz] = [cr * ly + sr * lz, -sr * ly + cr * lz];
+          const w = 5 * min(1, (20 - lx) / 9 + 0.12), hull = max(abs(lx) - 20, abs(ly) - 5, abs(lz) - w);
+          const mast = max(hypot(lx + 4, lz) - 1.6, abs(ly - 10) - 9);
+          d = max(d, -min(hull, mast));
+        }
+        D[o] = clamp(d, -8, 8);
+      }
+    }
+    if (iz % 16 === 15) await say('正在生成地形… ' + round(iz / NZ * 80) + '%');
+  }
+}
+
+// ---------------------------------------------------------------- naive surface nets (same method as the main game)
+function surfaceNets(nx, ny, nz) {
+  let pos = new Float32Array(1 << 20), nv = 0, idx = new Uint32Array(1 << 21), ni = 0;
+  const sl = nx * ny; let cur = new Int32Array(sl), prev = new Int32Array(sl);
+  const E = [[0, 1, 0], [2, 3, 0], [4, 5, 0], [6, 7, 0], [0, 2, 1], [1, 3, 1], [4, 6, 1], [5, 7, 1], [0, 4, 2], [1, 5, 2], [2, 6, 2], [3, 7, 2]];
+  const C = [[0, 0, 0], [1, 0, 0], [0, 1, 0], [1, 1, 0], [0, 0, 1], [1, 0, 1], [0, 1, 1], [1, 1, 1]], d = new Float32Array(8);
+  for (let z = 0; z < nz - 1; z++) {
+    for (let y = 0; y < ny - 1; y++) {
+      let i0 = nx * (y + ny * z);
+      for (let x = 0; x < nx - 1; x++, i0++) {
+        d[0] = D[i0]; d[1] = D[i0 + 1]; d[2] = D[i0 + nx]; d[3] = D[i0 + nx + 1]; d[4] = D[i0 + sl]; d[5] = D[i0 + sl + 1]; d[6] = D[i0 + sl + nx]; d[7] = D[i0 + sl + nx + 1];
+        let m = 0; for (let k = 0; k < 8; k++) if (d[k] > 0) m |= 1 << k;
+        if (m === 0 || m === 255) continue;
+        let sx = 0, sy = 0, sz = 0, n = 0;
+        for (const e of E) { const a = d[e[0]], b = d[e[1]]; if ((a > 0) !== (b > 0)) { const t = a / (a - b), ca = C[e[0]]; sx += ca[0] + (e[2] === 0 ? t : 0); sy += ca[1] + (e[2] === 1 ? t : 0); sz += ca[2] + (e[2] === 2 ? t : 0); n++; } }
+        if (nv * 3 + 3 > pos.length) { const p2 = new Float32Array(pos.length * 2); p2.set(pos); pos = p2; }
+        const vi = nv++; pos[vi * 3] = GX0 + (x + sx / n) * VS; pos[vi * 3 + 1] = GY0 + (y + sy / n) * VS; pos[vi * 3 + 2] = GZ0 + (z + sz / n) * VS;
+        const ci = x + nx * y; cur[ci] = vi;
+        if (ni + 18 > idx.length) { const i2 = new Uint32Array(idx.length * 2); i2.set(idx); idx = i2; }
+        const s0 = d[0] > 0;
+        if ((d[1] > 0) !== s0 && y > 0 && z > 0) { idx[ni++] = vi; idx[ni++] = cur[ci - nx]; idx[ni++] = prev[ci - nx]; idx[ni++] = vi; idx[ni++] = prev[ci - nx]; idx[ni++] = prev[ci]; }
+        if ((d[2] > 0) !== s0 && x > 0 && z > 0) { idx[ni++] = vi; idx[ni++] = prev[ci]; idx[ni++] = prev[ci - 1]; idx[ni++] = vi; idx[ni++] = prev[ci - 1]; idx[ni++] = cur[ci - 1]; }
+        if ((d[4] > 0) !== s0 && x > 0 && y > 0) { idx[ni++] = vi; idx[ni++] = cur[ci - 1]; idx[ni++] = cur[ci - 1 - nx]; idx[ni++] = vi; idx[ni++] = cur[ci - 1 - nx]; idx[ni++] = cur[ci - nx]; }
+      }
+    }
+    const t = cur; cur = prev; prev = t;
+  }
+  return { pos, nv, idx, ni };
+}
+
+// ---------------------------------------------------------------- pillars, pipe lattice, pipe-net decks (simple cylinders)
+const PILLARS = [];   // x z r
+const PGRID = [];
+for (let j = 0; j < 6; j++) for (let i = 0; i < 6; i++) {
+  const x = PC[0] - 125 + i * 50 + (ih(i, 1, j) - 0.5) * 18, z = PC[1] - 125 + j * 50 + (ih(i, 2, j) - 0.5) * 18, r = 4 + ih(i, 3, j) * 2.2;
+  let ok = pit2(x, z) < -16;
+  for (const dk of DECKS) if (hypot(x - dk[1], z - dk[2]) < DECKR + 4) ok = false;
+  if (hypot(x + 372, z - 60) < 22) ok = false;
+  PGRID.push(ok ? [x, z, r] : null); if (ok) PILLARS.push([x, z, r]);
+}
+const CYL = [];       // ax ay az bx by bz r sides shade
+for (const p of PILLARS) CYL.push([p[0], PFLOOR - 6, p[1], p[0], 3, p[1], p[2], 14, 0.82]);
+{ // 管网：柱子之间的横管和斜撑（水深 30 到 70 米）
+  const LV = [-30, -50, -70];
+  const link = (a, b) => {
+    if (!a || !b) return;
+    for (const y of LV) CYL.push([a[0], y, a[1], b[0], y, b[1], 1.3, 6, 0.6]);
+    for (let k = 0; k < 2; k++) { CYL.push([a[0], LV[k], a[1], b[0], LV[k + 1], b[1], 1, 6, 0.6]); CYL.push([a[0], LV[k + 1], a[1], b[0], LV[k], b[1], 1, 6, 0.6]); }
+  };
+  for (let j = 0; j < 6; j++) for (let i = 0; i < 6; i++) { if (i < 5) link(PGRID[i + 6 * j], PGRID[i + 1 + 6 * j]); if (j < 5) link(PGRID[i + 6 * j], PGRID[i + 6 * j + 6]); }
+}
+{ // 管网层：一整层密管，只有一个被撞开的大洞能过
+  const ok = (x, z, dk) => pit2(x, z) < 4 && hypot(x - dk[1], z - dk[2]) > DECKR;
+  for (const dk of DECKS) for (let ax = 0; ax < 2; ax++) for (let u = -147; u <= 147; u += 7) {
+    let s = null;
+    for (let v = -156; v <= 156; v += 4) {
+      const x = PC[0] + (ax ? u : v), z = PC[1] + (ax ? v : u), good = v < 156 && ok(x, z, dk);
+      if (good && s === null) s = v;
+      if (!good && s !== null) { const e = v - 4; if (e > s) CYL.push(ax ? [PC[0] + u, dk[0], PC[1] + s, PC[0] + u, dk[0], PC[1] + e, 0.9, 5, 0.55] : [PC[0] + s, dk[0], PC[1] + u, PC[0] + e, dk[0], PC[1] + u, 0.9, 5, 0.55]); s = null; }
+    }
+  }
+}
+
+function buildMesh() {
+  const sn = surfaceNets(NX, NY, NZ);
+  let nvC = 0, niC = 0; for (const c of CYL) { nvC += c[7] * 2; niC += c[7] * 6; }
+  const pos = new Float32Array((sn.nv + nvC) * 4), idx = new Uint32Array(sn.ni + niC);
+  for (let i = 0; i < sn.nv; i++) { pos[i * 4] = sn.pos[i * 3]; pos[i * 4 + 1] = sn.pos[i * 3 + 1]; pos[i * 4 + 2] = sn.pos[i * 3 + 2]; pos[i * 4 + 3] = 1; }
+  idx.set(sn.idx.subarray(0, sn.ni));
+  let v = sn.nv, n = sn.ni;
+  for (const c of CYL) {
+    let dx = c[3] - c[0], dy = c[4] - c[1], dz = c[5] - c[2]; const l = hypot(dx, dy, dz); dx /= l; dy /= l; dz /= l;
+    let ux = abs(dy) < 0.9 ? -dz : 1, uy = 0, uz = abs(dy) < 0.9 ? dx : 0; const ul = hypot(ux, uz); ux /= ul; uz /= ul;
+    const wx = dy * uz - dz * uy, wy = dz * ux - dx * uz, wz = dx * uy - dy * ux, S = c[7], v0 = v;
+    for (let k = 0; k < S; k++) {
+      const a = k / S * 2 * PI, ox = (cos(a) * ux + sin(a) * wx) * c[6], oy = (cos(a) * uy + sin(a) * wy) * c[6], oz = (cos(a) * uz + sin(a) * wz) * c[6];
+      pos[v * 4] = c[0] + ox; pos[v * 4 + 1] = c[1] + oy; pos[v * 4 + 2] = c[2] + oz; pos[v * 4 + 3] = c[8]; v++;
+      pos[v * 4] = c[3] + ox; pos[v * 4 + 1] = c[4] + oy; pos[v * 4 + 2] = c[5] + oz; pos[v * 4 + 3] = c[8]; v++;
+      const a0 = v0 + k * 2, a1 = v0 + ((k + 1) % S) * 2;
+      idx[n++] = a0; idx[n++] = a1; idx[n++] = a0 + 1; idx[n++] = a1; idx[n++] = a1 + 1; idx[n++] = a0 + 1;
+    }
+  }
+  return { pos, idx };
+}
+
+// ---------------------------------------------------------------- zones
+const ZONES = [
+  { n: '浅水礁区', s: '现有的后花园 · 水深 0 到 45 米', fog: [0.24, 0.6, 0.76], vis: 170, up: 0.7, at: null },
+  { n: '小丑鱼之家', s: '起点 · 石拱门边的海葵', fog: [0.24, 0.6, 0.76], vis: 170, up: 0.7, at: [-40, -36, 44] },
+  { n: '海藻森林', s: '浅水区里的另一处景点', fog: [0.2, 0.55, 0.6], vis: 160, up: 0.7, at: [-5, -30, -80] },
+  { n: '大蓝洞', s: '会呼吸的洞 · 洞口直径 60 米 · 洞沿水深 25 米', fog: [0.1, 0.34, 0.6], vis: 150, up: 0.9, at: [HC[0], -22, HC[1]] },
+  { n: '吸入通道', s: '正式游戏里这一段是被吸下去、眼前一黑', fog: [0.03, 0.09, 0.17], vis: 90, up: 0, at: null },
+  { n: '潜水员区', s: '巨柱区最上层 · 水深 0 到 30 米 · 能看到人类潜水员', fog: [0.2, 0.5, 0.74], vis: 240, up: 0.8, at: [-470, -14, 60] },
+  { n: '管网', s: '交错的管道 · 水深 30 到 70 米', fog: [0.13, 0.38, 0.62], vis: 240, up: 1.0, at: [-470, -50, 60] },
+  { n: '巨柱区', s: '巨柱大厅 · 岔路口 · 水深 80 米', fog: [0.08, 0.26, 0.44], vis: 240, up: 1.4, at: [-385, -80, 60] },
+  { n: '巨柱深处', s: '往下没有提示 · 三层管网各有一个破洞 · 水深 110 到 260 米', fog: [0.05, 0.15, 0.27], vis: 200, up: 1.2, at: [-500, -180, 60] },
+  { n: '大梭鱼层', s: '病态大梭鱼出没 · 水深 260 到 320 米', fog: [0.07, 0.11, 0.14], vis: 150, up: 0.6, at: [-500, -290, 60] },
+  { n: '沉船', s: '侧面支路尽头 · 破镜子在这里', fog: [0.07, 0.1, 0.11], vis: 110, up: 0, at: [WRECK[0], WRECK[1], WRECK[2]] },
+  { n: '污染区', s: '巨柱区最底端 · 垃圾堆成迷宫 · 水深 320 到 400 米', fog: [0.17, 0.18, 0.07], vis: 90, up: 0.3, at: [-480, -370, 60] },
+  { n: '荧光区', s: '发光的家 · 同类被困在这里 · 水深 390 米', fog: [0.02, 0.06, 0.17], vis: 140, up: 0, at: [HOME[0], HOME[1], HOME[2]] },
+  { n: '鱼卵隧道', s: '只能往上 · 一路冲回出生的小洞', fog: [0.03, 0.09, 0.13], vis: 70, up: 0, at: [-120, -200, 50] },
+  { n: '其他支路', s: '以后再做', fog: [0.05, 0.12, 0.2], vis: 90, up: 0, at: [-450, -82, -100] },
+];
+const Z = { reef: 0, clown: 1, kelp: 2, hole: 3, throat: 4, divers: 5, lattice: 6, hall: 7, mid: 8, barra: 9, wreck: 10, poll: 11, home: 12, egg: 13, stub: 14 };
+function zoneAt(x, y, z, prev) {
+  if (y < -48) for (let i = 0; i + 1 < EGG.length; i++) if (seg3(x, y, z, [...EGG[i], ...EGG[i + 1]]) < 9 && !(x < -196 && y < -360)) return Z.egg;
+  if (x > -347 && x < -180 && y < -360 && abs(z - 50) < 60) return Z.home;
+  if (z < PC[1] - PH + 6 && abs(x + 560) < 45 && y < -255) return Z.wreck;
+  if (z < PC[1] - PH + 6 && abs(x + 450) < 14 && y < -60 && y > -100) return Z.stub;
+  if (pit2(x, z) < 14 && x < -350) return y > -30 ? Z.divers : y > -72 ? Z.lattice : y > -110 ? Z.hall : y > -260 ? Z.mid : y > -320 ? Z.barra : Z.poll;
+  if (x < -262 && x > -372 && y < -60 && abs(z - 60) < 14) return Z.throat;
+  if (hypot(x - HC[0], z - HC[1]) < 62) return Z.hole;
+  if (x < -196) return prev;
+  if (hypot(x + 40, z - 44) < 24) return Z.clown;
+  if (hypot(x + 5, z + 80) < 42) return Z.kelp;
+  return Z.reef;
+}
+// teleport spots: name, x y z, look-at x y z
+const SPOTS = [
+  ['1 小丑鱼之家', -28, -37, 47, -46, -39, 46],
+  ['2 大蓝洞', -186, -17, 57, HC[0], -45, HC[1]],
+  ['3 巨柱大厅', -366, -80, 60, -500, -78, 60],
+  ['4 抬头看管网', -470, -84, 85, -500, -30, 40],
+  ['5 潜水员区', -400, -14, 60, -520, -20, 60],
+  ['6 巨柱深处', -520, -150, 20, -590, -235, 150],
+  ['7 大梭鱼层', -470, -285, 110, -560, -292, -90],
+  ['8 沉船', -560, -287, -176, -560, -296, -205],
+  ['9 污染区', -470, -366, 60, -362, -392, 50],
+  ['0 荧光区', -330, -393, 50, -200, -385, 50],
+];
+
+// ---------------------------------------------------------------- WebGL
+const cv = document.getElementById('c'), gl = cv.getContext('webgl2', { antialias: true });
+const prog = (vs, fs) => { const p = gl.createProgram(); for (const [t, s] of [[gl.VERTEX_SHADER, vs], [gl.FRAGMENT_SHADER, fs]]) { const sh = gl.createShader(t); gl.shaderSource(sh, s); gl.compileShader(sh); if (!gl.getShaderParameter(sh, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(sh)); gl.attachShader(p, sh); } gl.linkProgram(p); return p; };
+const BG = `vec3 bg(vec3 dir){ float u=max(dir.y,0.); vec3 c=fogC*(1.+upB*u*u); if(dir.y>.001){ float t=-cam.y/dir.y; c=mix(c, vec3(.82,.95,1.), exp(-t*fogD)*.85*min(upB*2.,1.)); } return c; }`;
+const P1 = gl && prog(`#version 300 es
+in vec4 p; uniform mat4 vp; out vec3 w; out float sh;
+void main(){ w=p.xyz; sh=p.w; gl_Position=vp*vec4(p.xyz,1.); }`, `#version 300 es
+precision highp float;
+in vec3 w; in float sh; uniform vec3 cam, fogC; uniform vec4 lineC; uniform float fogD, upB, sunK; out vec4 o;
+${BG}
+float grid(vec2 q, float st){ vec2 c=q/st; vec2 fw=fwidth(c); vec2 g=abs(fract(c-.5)-.5)/max(fw,vec2(1e-5)); return (1.-min(min(g.x,g.y),1.))*(1.-smoothstep(.15,.5,max(fw.x,fw.y))); }
+void main(){
+  vec3 n=normalize(cross(dFdx(w),dFdy(w))); vec3 v=normalize(cam-w); if(dot(n,v)<0.) n=-n;
+  vec3 an=abs(n); vec2 q = an.y>an.x&&an.y>an.z ? w.xz : (an.x>an.z ? w.zy : w.xy);
+  float hemi=n.y*.5+.5, head=max(dot(n,v),0.);
+  vec3 c=vec3(.82)*sh*(.1+.75*hemi*hemi*sunK+.3*head*head);
+  c*=mix(vec3(1.), normalize(fogC+.02)*1.75, .3);
+  float l=max(grid(q,10.)*.45, grid(q,50.));
+  c=mix(c, lineC.rgb, l*lineC.a);
+  float dist=length(cam-w);
+  o=vec4(mix(bg(-v), c, exp(-dist*fogD)),1.);
+}`);
+const P0 = gl && prog(`#version 300 es
+out vec2 q; void main(){ q=vec2(gl_VertexID==1?3.:-1., gl_VertexID==2?3.:-1.); gl_Position=vec4(q,1.,1.); }`, `#version 300 es
+precision highp float;
+in vec2 q; uniform vec3 cam, fogC, R, U, F; uniform float fogD, upB; out vec4 o;
+${BG}
+void main(){ o=vec4(bg(normalize(F+q.x*R+q.y*U)),1.); }`);
+const UL = (p, n) => gl.getUniformLocation(p, n);
+let nIdx = 0, vao;
+function upload(m) {
+  vao = gl.createVertexArray(); gl.bindVertexArray(vao);
+  gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer()); gl.bufferData(gl.ARRAY_BUFFER, m.pos, gl.STATIC_DRAW);
+  const loc = gl.getAttribLocation(P1, 'p'); gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc, 4, gl.FLOAT, false, 0, 0);
+  gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, gl.createBuffer()); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, m.idx, gl.STATIC_DRAW);
+  nIdx = m.idx.length;
+}
+
+// ---------------------------------------------------------------- player
+const cam = { x: -28, y: -37, z: 47, yaw: -PI / 2, pitch: 0 };
+const vel = [0, 0, 0], keys = {};
+let playing = false, mapOn = false, fogOn = true, tagsOn = true, zone = Z.clown, zoneShown = -1, zoneT = 0, touchFwd = false;
+const SHOT = Qs.get('shot') === '1', IS_TOUCH = 'ontouchstart' in window && !SHOT;
+const sampleD = (x, y, z) => {
+  const fx = (x - GX0) / VS, fy = (y - GY0) / VS, fz = (z - GZ0) / VS;
+  if (fx < 0 || fy < 0 || fz < 0 || fx >= NX - 1 || fy >= NY - 1 || fz >= NZ - 1) return fy >= NY - 1 ? -8 : 8;
+  const i = floor(fx), j = floor(fy), k = floor(fz), u = fx - i, v = fy - j, w = fz - k, o = i + NX * (j + NY * k), S = NX * NY;
+  return mix(mix(mix(D[o], D[o + 1], u), mix(D[o + NX], D[o + NX + 1], u), v), mix(mix(D[o + S], D[o + S + 1], u), mix(D[o + S + NX], D[o + S + NX + 1], u), v), w);
+};
+function blocked(x, y, z, y0) {
+  if (y > -0.8 || x < -668 || sampleD(x, y, z) > -0.9) return true;
+  if (pit2(x, z) < 0) {
+    for (const p of PILLARS) if (hypot(x - p[0], z - p[1]) < p[2] + 1) return true;
+    for (const dk of DECKS) if ((y - dk[0]) * (y0 - dk[0]) <= 0 || abs(y - dk[0]) < 1.6) { if (hypot(x - dk[1], z - dk[2]) > DECKR - 2) return true; }
+  }
+  return false;
+}
+function lookAt(tx, ty, tz) { const dx = tx - cam.x, dy = ty - cam.y, dz = tz - cam.z; cam.yaw = atan2(dx, -dz); cam.pitch = atan2(dy, hypot(dx, dz)); }
+function teleport(i) { const s = SPOTS[i]; cam.x = s[1]; cam.y = s[2]; cam.z = s[3]; lookAt(s[4], s[5], s[6]); vel.fill(0); zoneShown = -1; }
+function step(dt) {
+  const f = [sin(cam.yaw) * cos(cam.pitch), sin(cam.pitch), -cos(cam.yaw) * cos(cam.pitch)], r = [cos(cam.yaw), 0, sin(cam.yaw)];
+  let mf = (keys.KeyW || keys.ArrowUp || touchFwd ? 1 : 0) - (keys.KeyS || keys.ArrowDown ? 1 : 0), mr = (keys.KeyD || keys.ArrowRight ? 1 : 0) - (keys.KeyA || keys.ArrowLeft ? 1 : 0), mu = (keys.KeyE ? 1 : 0) - (keys.KeyQ ? 1 : 0);
+  const sp = keys.ShiftLeft || keys.ShiftRight ? 30 : IS_TOUCH ? 14 : 5;
+  const t = [(f[0] * mf + r[0] * mr) * sp, (f[1] * mf + mu) * sp, (f[2] * mf + r[2] * mr) * sp], k = 1 - exp(-dt * 6);
+  for (let i = 0; i < 3; i++) vel[i] += (t[i] - vel[i]) * k;
+  const n = max(1, Math.ceil(hypot(...vel) * dt / 0.8)), h = dt / n;
+  for (let i = 0; i < n; i++) {
+    const nx = cam.x + vel[0] * h, ny = cam.y + vel[1] * h, nz = cam.z + vel[2] * h;
+    if (!blocked(nx, ny, nz, cam.y)) { cam.x = nx; cam.y = ny; cam.z = nz; continue; }
+    if (!blocked(nx, cam.y, cam.z, cam.y)) cam.x = nx; else vel[0] = 0;
+    if (!blocked(cam.x, ny, cam.z, cam.y)) cam.y = ny; else vel[1] = 0;
+    if (!blocked(cam.x, cam.y, nz, cam.y)) cam.z = nz; else vel[2] = 0;
+  }
+}
+
+// ---------------------------------------------------------------- overview maps
+const sideC = document.getElementById('side'), topC = document.getElementById('top'), miniC = document.getElementById('mini');
+const sideImg = document.createElement('canvas'), topImg = document.createElement('canvas');
+function buildMaps() {
+  sideImg.width = NX; sideImg.height = NY; topImg.width = NX; topImg.height = NZ;
+  let c = sideImg.getContext('2d'), im = c.createImageData(NX, NY);
+  for (let iy = 0; iy < NY; iy++) for (let ix = 0; ix < NX; ix++) {
+    let w = 0; for (let iz = 1; iz < NZ - 1; iz++) if (D[ix + NX * (iy + NY * iz)] <= 0) w++;
+    const o = (ix + NX * (NY - 1 - iy)) * 4, y = GY0 + iy * VS, f = w ? 0.3 + 0.7 * sqrt(w / NZ) : 0, dk = exp(y / 260);
+    if (y > 0) { im.data[o] = w ? 196 : 70; im.data[o + 1] = w ? 222 : 76; im.data[o + 2] = w ? 238 : 82; }
+    else { im.data[o] = mix(24, mix(20, 110, dk), f); im.data[o + 1] = mix(30, mix(70, 200, dk), f); im.data[o + 2] = mix(38, mix(120, 232, dk), f); }
+    im.data[o + 3] = 255;
+  }
+  c.putImageData(im, 0, 0);
+  c = topImg.getContext('2d'); im = c.createImageData(NX, NZ);
+  for (let iz = 0; iz < NZ; iz++) for (let ix = 0; ix < NX; ix++) {
+    let iy = NY - 1; for (; iy >= 0; iy--) if (D[ix + NX * (iy + NY * iz)] > 0) break;
+    const y = GY0 + iy * VS, o = (ix + NX * iz) * 4, dk = exp(y / 150);
+    if (y >= -1) { im.data[o] = 70; im.data[o + 1] = 76; im.data[o + 2] = 82; } else { im.data[o] = mix(8, 120, dk); im.data[o + 1] = mix(28, 208, dk); im.data[o + 2] = mix(70, 235, dk); }
+    im.data[o + 3] = 255;
+  }
+  c.putImageData(im, 0, 0);
+}
+const SIDE_LAB = [['浅水礁区', 0, -22], ['小丑鱼之家', -40, -52], ['大蓝洞', HC[0], -8], ['潜水员区', -510, -14], ['管网', -510, -50], ['巨柱大厅', -510, -88], ['巨柱深处', -510, -180], ['大梭鱼层', -510, -290], ['沉船', -600, -262], ['污染区', -510, -372], ['荧光区', -265, -392], ['鱼卵隧道', -95, -200]];
+const TOP_LAB = [['浅水礁区', 60, -20], ['小丑鱼之家', -40, 44], ['海藻森林', -5, -80], ['大蓝洞', HC[0], HC[1]], ['巨柱区', -510, 60], ['沉船（地下）', WRECK[0], WRECK[2]], ['荧光区（地下）', HOME[0], HOME[2] + 62], ['鱼卵隧道（地下）', -105, 34], ['外海', -676, 60]];
+function drawMap(cvs, side, small) {
+  const c = cvs.getContext('2d'), W = cvs.width, Hh = cvs.height, sx = W / NX, sy = Hh / (side ? NY : NZ);
+  c.imageSmoothingEnabled = false; c.drawImage(side ? sideImg : topImg, 0, 0, W, Hh);
+  const X = (x) => (x - GX0) / VS * sx, Y = (v) => side ? (NY - 1 - (v - GY0) / VS) * sy : (v - GZ0) / VS * sy;
+  if (!side) { // underground spaces, dashed
+    c.strokeStyle = '#ffffffb0'; c.lineWidth = 1.2; c.setLineDash([5, 4]);
+    c.strokeRect(X(HOME[0] - HOME[3]), Y(HOME[2] - HOME[5]), HOME[3] * 2 / VS * sx, HOME[5] * 2 / VS * sy);
+    c.beginPath(); c.ellipse(X(WRECK[0]), Y(WRECK[2]), WRECK[3] / VS * sx, WRECK[5] / VS * sy, 0, 0, 2 * PI); c.stroke();
+    c.beginPath(); for (const t of TUBES) { c.moveTo(X(t[0]), Y(t[2])); c.lineTo(X(t[3]), Y(t[5])); } c.stroke(); c.setLineDash([]);
+  }
+  if (!small) {
+    c.font = '600 15px system-ui, "PingFang SC", "Microsoft YaHei", sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle';
+    for (const l of side ? SIDE_LAB : TOP_LAB) { c.lineWidth = 3.5; c.strokeStyle = '#06101acc'; c.strokeText(l[0], X(l[1]), Y(l[2])); c.fillStyle = '#fff'; c.fillText(l[0], X(l[1]), Y(l[2])); }
+    if (side) { c.font = '12px system-ui, sans-serif'; c.textAlign = 'left'; c.fillStyle = '#ffffffb0'; for (const d of [0, 100, 200, 300, 400]) { c.fillRect(0, Y(-d), 10, 1); c.fillText(d + ' 米', 13, Y(-d) + (d ? 0 : 8)); } }
+  }
+  const px = X(cam.x), py = Y(side ? cam.y : cam.z), r = small ? 7 : 6;
+  c.fillStyle = '#ff4433'; c.strokeStyle = '#fff'; c.lineWidth = 2;
+  if (side) { c.beginPath(); c.arc(px, py, r, 0, 2 * PI); c.fill(); c.stroke(); }
+  else { c.save(); c.translate(px, py); c.rotate(cam.yaw); c.beginPath(); c.moveTo(0, -r * 1.8); c.lineTo(r, r); c.lineTo(-r, r); c.closePath(); c.fill(); c.stroke(); c.restore(); }
+}
+
+// ---------------------------------------------------------------- UI
+const $ = (id) => document.getElementById(id), panel = $('panel'), hud = $('hud'), titleEl = $('title');
+const tags = ZONES.map((z) => { if (!z.at) return null; const d = document.createElement('div'); d.className = 'tag'; $('tags').appendChild(d); return d; });
+SPOTS.forEach((s, i) => { const b = document.createElement('button'); b.textContent = s[0]; b.onclick = () => { teleport(i); resume(); }; $('spots').appendChild(b); });
+function showPanel(on) { panel.classList.toggle('hide', !on); if (on) { drawMap(sideC, true); drawMap(topC, false); } }
+function resume() { if (IS_TOUCH) { playing = true; showPanel(false); } else cv.requestPointerLock(); }
+$('go').onclick = resume;
+document.addEventListener('pointerlockchange', () => { playing = document.pointerLockElement === cv; mapOn = false; showPanel(!playing); for (const k in keys) keys[k] = false; });
+addEventListener('mousemove', (e) => { if (!playing || IS_TOUCH) return; cam.yaw += e.movementX * 0.0022; cam.pitch = clamp(cam.pitch - e.movementY * 0.0022, -1.55, 1.55); });
+addEventListener('keydown', (e) => {
+  if (!playing) { if (e.code === 'Space' || e.code === 'Enter') { e.preventDefault(); resume(); } return; }
+  keys[e.code] = true;
+  if (e.code === 'KeyM') { mapOn = !mapOn; showPanel(mapOn); }
+  else if (e.code === 'KeyF') fogOn = !fogOn;
+  else if (e.code === 'KeyN') tagsOn = !tagsOn;
+  else if (/^Digit\d$/.test(e.code)) teleport((+e.code[5] + 9) % 10);
+  if (e.code === 'Space' || e.code.startsWith('Arrow')) e.preventDefault();
+});
+addEventListener('keyup', (e) => { keys[e.code] = false; });
+if (IS_TOUCH) {
+  $('touch').style.display = 'flex'; let lx = 0, ly = 0;
+  cv.addEventListener('touchstart', (e) => { lx = e.touches[0].clientX; ly = e.touches[0].clientY; });
+  cv.addEventListener('touchmove', (e) => { const t = e.touches[0]; cam.yaw -= (t.clientX - lx) * 0.005; cam.pitch = clamp(cam.pitch + (t.clientY - ly) * 0.005, -1.55, 1.55); lx = t.clientX; ly = t.clientY; e.preventDefault(); }, { passive: false });
+  const fw = $('tFwd'); fw.addEventListener('touchstart', (e) => { touchFwd = true; e.preventDefault(); }); fw.addEventListener('touchend', () => { touchFwd = false; });
+  $('tMap').onclick = () => { playing = false; showPanel(true); };
+}
+
+// ---------------------------------------------------------------- frame
+const fogNow = { c: [0.24, 0.6, 0.76], d: 1 / 170, up: 0.7, line: 0 };
+const VP = new Float32Array(16);
+function frame(dt) {
+  if (playing) step(dt);
+  const zn = zoneAt(cam.x, cam.y, cam.z, zone);
+  if (zn !== zone) { zone = zn; zoneT = 0; } else zoneT += dt;
+  if (zone !== zoneShown && (zoneT > 0.35 || zoneShown < 0)) {
+    zoneShown = zone; titleEl.querySelector('.n').textContent = ZONES[zone].n; titleEl.querySelector('.s').textContent = ZONES[zone].s;
+    titleEl.classList.add('on'); clearTimeout(frame.tm); frame.tm = setTimeout(() => titleEl.classList.remove('on'), 3800);
+  }
+  const zt = ZONES[zone], k = SHOT ? 1 : 1 - exp(-dt * 1.5);
+  for (let i = 0; i < 3; i++) fogNow.c[i] += (zt.fog[i] - fogNow.c[i]) * k;
+  fogNow.d += (1 / zt.vis - fogNow.d) * k; fogNow.up += (zt.up - fogNow.up) * k; fogNow.line += ((zone === Z.home ? 1 : 0) - fogNow.line) * k;
+  const W = cv.clientWidth, Hh = cv.clientHeight, dpr = min(devicePixelRatio || 1, 2);
+  if (cv.width !== round(W * dpr) || cv.height !== round(Hh * dpr)) { cv.width = round(W * dpr); cv.height = round(Hh * dpr); }
+  gl.viewport(0, 0, cv.width, cv.height);
+  const cp = cos(cam.pitch), sp = sin(cam.pitch), cy = cos(cam.yaw), sy = sin(cam.yaw);
+  const f = [sy * cp, sp, -cy * cp], r = [cy, 0, sy], u = [-sy * sp, cp, cy * sp], asp = W / Hh, th = Math.tan(35 * PI / 180), fl = 1 / th, near = 0.4, far = 1600;
+  const V = [r[0], u[0], -f[0], 0, r[1], u[1], -f[1], 0, r[2], u[2], -f[2], 0, -(r[0] * cam.x + r[1] * cam.y + r[2] * cam.z), -(u[0] * cam.x + u[1] * cam.y + u[2] * cam.z), f[0] * cam.x + f[1] * cam.y + f[2] * cam.z, 1];
+  const P = [fl / asp, 0, 0, 0, 0, fl, 0, 0, 0, 0, (far + near) / (near - far), -1, 0, 0, 2 * far * near / (near - far), 0];
+  for (let c = 0; c < 4; c++) for (let rr = 0; rr < 4; rr++) { let s = 0; for (let i = 0; i < 4; i++) s += P[i * 4 + rr] * V[c * 4 + i]; VP[c * 4 + rr] = s; }
+  const fd = fogOn ? fogNow.d * 2.2 : 0.0006;
+  gl.disable(gl.DEPTH_TEST); gl.useProgram(P0);
+  gl.uniform3f(UL(P0, 'cam'), cam.x, cam.y, cam.z); gl.uniform3fv(UL(P0, 'fogC'), fogNow.c); gl.uniform1f(UL(P0, 'fogD'), fd); gl.uniform1f(UL(P0, 'upB'), fogNow.up);
+  gl.uniform3f(UL(P0, 'R'), r[0] * th * asp, r[1] * th * asp, r[2] * th * asp); gl.uniform3f(UL(P0, 'U'), u[0] * th, u[1] * th, u[2] * th); gl.uniform3fv(UL(P0, 'F'), f);
+  gl.drawArrays(gl.TRIANGLES, 0, 3);
+  gl.enable(gl.DEPTH_TEST); gl.clear(gl.DEPTH_BUFFER_BIT); gl.useProgram(P1); gl.bindVertexArray(vao);
+  gl.uniformMatrix4fv(UL(P1, 'vp'), false, VP); gl.uniform3f(UL(P1, 'cam'), cam.x, cam.y, cam.z); gl.uniform3fv(UL(P1, 'fogC'), fogNow.c); gl.uniform1f(UL(P1, 'fogD'), fd); gl.uniform1f(UL(P1, 'upB'), fogNow.up);
+  gl.uniform1f(UL(P1, 'sunK'), max(0.35, exp(cam.y / 220)));
+  gl.uniform4f(UL(P1, 'lineC'), mix(0.05, 0.75, fogNow.line), mix(0.07, 0.92, fogNow.line), mix(0.09, 1, fogNow.line), mix(0.55, 0.95, fogNow.line));
+  gl.drawElements(gl.TRIANGLES, nIdx, gl.UNSIGNED_INT, 0);
+  // HUD
+  hud.innerHTML = '<b>' + zt.n + '</b><br>水深 ' + round(-cam.y) + ' 米' + (fogOn ? '' : ' · 雾已关');
+  ZONES.forEach((z, i) => {
+    const t = tags[i]; if (!t) return;
+    const x = z.at[0], y = z.at[1], zz = z.at[2], cw = VP[3] * x + VP[7] * y + VP[11] * zz + VP[15], dist = hypot(x - cam.x, y - cam.y, zz - cam.z);
+    if (!tagsOn || cw < 1 || dist < 30 || dist > 420 || i === zone || !panel.classList.contains('hide')) { t.style.display = 'none'; return; }
+    const cx = (VP[0] * x + VP[4] * y + VP[8] * zz + VP[12]) / cw, cyy = (VP[1] * x + VP[5] * y + VP[9] * zz + VP[13]) / cw;
+    if (abs(cx) > 0.95 || abs(cyy) > 0.92) { t.style.display = 'none'; return; }
+    t.style.display = ''; t.style.left = (cx * 0.5 + 0.5) * W + 'px'; t.style.top = (0.5 - cyy * 0.5) * Hh + 'px'; t.style.opacity = clamp(1.25 - dist / 700, 0.35, 1); t.textContent = z.n + ' · ' + round(dist) + ' 米';
+  });
+  if ((frame.n = (frame.n || 0) + 1) % 6 === 0 || SHOT) { drawMap(miniC, true, true); if (mapOn) { drawMap(sideC, true); drawMap(topC, false); } }
+}
+
+(async () => {
+  const load = $('load'), say = (t) => { load.textContent = t; return new Promise((r) => setTimeout(r, 0)); };
+  if (!gl) { load.textContent = '这个浏览器不支持 WebGL2，请用电脑上的 Chrome 打开。'; return; }
+  await say('正在生成地形…');
+  await fillDensity(say);
+  await say('正在生成网格…');
+  upload(buildMesh());
+  buildMaps();
+  load.remove();
+  if (Qs.get('cam')) { const c = Qs.get('cam').split(',').map(Number); cam.x = c[0]; cam.y = c[1]; cam.z = c[2]; cam.yaw = c[3] || 0; cam.pitch = c[4] || 0; }
+  else if (Qs.get('spot')) teleport((+Qs.get('spot') + 9) % 10);
+  if (Qs.get('fog') === '0') fogOn = false;
+  if (SHOT) { $('keys').style.display = 'none'; zone = zoneAt(cam.x, cam.y, cam.z, Z.reef); if (Qs.get('map') === '1') { mapOn = true; showPanel(true); $('go').parentElement.style.display = 'none'; } }
+  else showPanel(true);
+  let last = performance.now();
+  const loop = (t) => { frame(min(0.05, (t - last) / 1000)); last = t; window.READY = (window.READY || 0) + 1; requestAnimationFrame(loop); };
+  requestAnimationFrame(loop);
+})();
+</script>
+</body>
+</html>
