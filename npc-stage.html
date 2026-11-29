@@ -1,0 +1,316 @@
+<!doctype html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>NPC 分镜编辑器</title>
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #18222c; color: #dfe8ee; font: 14px/1.5 system-ui, "PingFang SC", "Microsoft YaHei", sans-serif; }
+  #view { position: fixed; left: 0; top: 0; bottom: 0; right: 330px; }
+  #view canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+  #o { cursor: default; }
+  #sym { position: absolute; transform: translate(-50%, -100%); font-weight: 900; color: #fff; -webkit-text-stroke: 2px #111; paint-order: stroke fill; text-shadow: 0 2px 0 #111; pointer-events: none; white-space: nowrap; display: none; }
+  #hint { position: absolute; left: 14px; top: 10px; opacity: 0.8; text-shadow: 0 1px 3px #000; pointer-events: none; white-space: pre; font-size: 13px; }
+  #panel { position: fixed; right: 0; top: 0; bottom: 0; width: 330px; box-sizing: border-box; padding: 10px 12px; background: #101820; border-left: 1px solid #2c3a47; overflow-y: auto; }
+  #panel h3 { margin: 12px 0 4px; font-size: 13px; color: #8fb3cc; font-weight: 600; }
+  #panel h3:first-child { margin-top: 0; }
+  button, select, input[type=text], textarea { font: inherit; color: #dfe8ee; background: #1d2a36; border: 1px solid #3a4c5d; border-radius: 6px; padding: 4px 8px; }
+  button { cursor: pointer; } button:hover { background: #28394a; }
+  button.big { background: #e8862a; border-color: #e8862a; color: #111; font-weight: 700; padding: 6px 14px; }
+  textarea, input[type=text] { width: 100%; box-sizing: border-box; }
+  .row { display: flex; gap: 6px; align-items: center; margin: 4px 0; flex-wrap: wrap; }
+  .row label { flex: 0 0 76px; opacity: 0.85; }
+  .row input[type=range] { flex: 1; min-width: 80px; }
+  .row span.v { flex: 0 0 52px; text-align: right; opacity: 0.8; font-variant-numeric: tabular-nums; }
+  .seg { display: flex; gap: 4px; flex-wrap: wrap; }
+  .seg button { padding: 2px 8px; } .seg button.on { background: #3d6f96; border-color: #6fa8d0; }
+  #map { width: 100%; height: 270px; background: #0b1218; border-radius: 6px; display: block; cursor: crosshair; }
+  #props { min-height: 150px; } .dim { opacity: 0.6; font-size: 13px; }
+</style>
+</head>
+<body>
+<div id="view"><canvas id="c"></canvas><canvas id="o"></canvas><div id="sym"></div>
+<div id="hint">拖动圆点 = 移动（左右上下） · 滚轮 = 调远近 · 双击空白处 = 加一个点
+空格 = 播放 / 停止 · Delete = 删除选中的</div></div>
+<div id="panel">
+  <h3>分镜（一场戏）</h3>
+  <div class="row"><select id="scene" style="flex:1"></select><button id="newScene">新分镜</button><button id="delScene">删除</button></div>
+  <input type="text" id="name" placeholder="这场戏的名字">
+  <textarea id="note" rows="3" placeholder="这场戏想表达什么？（写给 Claude 看）" style="margin-top:4px"></textarea>
+  <div class="row"><button class="big" id="play">▶ 播放</button><label style="flex:1"><input type="checkbox" id="track"> 镜头跟着鱼转</label></div>
+  <h3>从上往下看（你在下方，往上看；点空白处加点，拖动移点）</h3>
+  <canvas id="map"></canvas>
+  <div class="row"><button id="addPt">＋ 加一个点</button><button id="addRock">＋ 加一块石头</button><button id="del">删除选中的</button></div>
+  <h3 id="propsT">选中的点</h3>
+  <div id="props"></div>
+  <h3>交给 Claude</h3>
+  <div class="row"><button class="big" id="copy">复制全部分镜</button><button id="imp">粘贴导入</button><span id="copied" class="dim"></span></div>
+  <textarea id="json" rows="4" class="dim" placeholder="点“复制全部分镜”后，这里会出现文字。贴到对话里发给 Claude 就行。要导入别人的分镜，把文字贴在这里再点“粘贴导入”。"></textarea>
+  <p class="dim">你的修改会自动保存在这个浏览器里。鱼长 1 米，地板一格 1 米。</p>
+</div>
+<script>
+'use strict';
+// ============================================================================
+// Storyboard editor for the NPC fish. The viewer is the player's eyes (first person, fixed at the origin, looking "ahead").
+// A scene is a list of key points the fish visits in order. Every point is stored the way the player sees it:
+//   r = metres to the right of the view centre, u = metres above eye level, d = metres ahead
+//   face = which way it turns once it has arrived (auto / me / side / away), spd = how it swims there (0 slow .. 3 dart),
+//   pause = seconds it stays, sym = the manga mark that pops over its head on arrival
+// Rocks (stand-ins for coral) sit on the floor: r, d and size s. play() strings the points together; nothing here knows about the game.
+// ============================================================================
+const { max, min, abs, sin, cos, hypot, PI, atan2, round } = Math;
+const clamp = (x, a, b) => (x < a ? a : x > b ? b : x);
+const $ = (id) => document.getElementById(id);
+const EYE = 2, FOV = 1.05, TAN = Math.tan(FOV / 2); // the floor is 2 m under the eyes
+const SPD = [0.8, 2, 4, 8], SPDN = ['慢', '中', '快', '窜'], FACE = { auto: '顺着游', me: '脸朝我', side: '侧身对我', away: '背对我' }, SYMS = ['', '!', '‼', '?', '♪', '💡', '…', '💦', '❤'];
+const DEMO = { name: '示例：第一次相遇（它怕你）', note: '它看见我们（带灯、大嘴的鱼）吓了一跳，窜了两下，逃到远处，躲到珊瑚后面偷看，然后跑掉。想表达：它觉得我们危险。', track: false,
+  pts: [{ r: 0.5, u: -0.3, d: 5, face: 'me', spd: 1, pause: 0.8, sym: '!' }, { r: -2.5, u: 0.2, d: 6, face: 'side', spd: 3, pause: 0.4, sym: '' }, { r: 2.8, u: -0.2, d: 7.5, face: 'side', spd: 3, pause: 0.5, sym: '' },
+    { r: 1, u: -0.6, d: 16, face: 'auto', spd: 2, pause: 0, sym: '' }, { r: -4.2, u: -1.1, d: 14.6, face: 'me', spd: 1, pause: 2, sym: '💦' }, { r: -14, u: -0.5, d: 40, face: 'auto', spd: 3, pause: 0, sym: '' }],
+  rocks: [{ r: -3.4, d: 12, s: 1.8 }] };
+let scenes, cur = 0, sel = null, playing = false;
+try { scenes = JSON.parse(localStorage.getItem('npcStage') || 'null'); } catch (e) { scenes = null; }
+if (!Array.isArray(scenes) || !scenes.length) scenes = [JSON.parse(JSON.stringify(DEMO))];
+const S = () => scenes[cur];
+const save = () => { try { localStorage.setItem('npcStage', JSON.stringify(scenes)); } catch (e) { /* private window: nothing is kept */ } };
+
+// ---- drawing (plain WebGL: coloured lines and triangles that fade with distance) ----
+const canvas = $('c'), ov = $('o'), gl = canvas.getContext('webgl', { antialias: true }), o2 = ov.getContext('2d');
+const BG = [0.094, 0.133, 0.172];
+const sh = (t, s) => { const o = gl.createShader(t); gl.shaderSource(o, s); gl.compileShader(o); return o; };
+const prog = gl.createProgram();
+gl.attachShader(prog, sh(gl.VERTEX_SHADER, 'attribute vec3 p;attribute vec4 c;uniform mat4 m;varying vec4 v;varying vec3 q;void main(){gl_Position=m*vec4(p,1.);v=c;q=p;}'));
+gl.attachShader(prog, sh(gl.FRAGMENT_SHADER, 'precision highp float;varying vec4 v;varying vec3 q;uniform vec3 b;void main(){float d=length(q);float f=clamp(exp(-d*d/(v.a>1.5?900.:3600.)),0.,1.);gl_FragColor=vec4(mix(b,v.rgb,f*min(v.a,1.)),1.);}'));
+gl.linkProgram(prog); gl.useProgram(prog);
+const aP = gl.getAttribLocation(prog, 'p'), aC = gl.getAttribLocation(prog, 'c'), uM = gl.getUniformLocation(prog, 'm');
+gl.uniform3fv(gl.getUniformLocation(prog, 'b'), BG);
+gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
+gl.enableVertexAttribArray(aP); gl.enableVertexAttribArray(aC); gl.vertexAttribPointer(aP, 3, gl.FLOAT, false, 28, 0); gl.vertexAttribPointer(aC, 4, gl.FLOAT, false, 28, 12);
+gl.enable(gl.DEPTH_TEST);
+let L = [], T = [];
+const line = (a, b, c, al = 1) => { L.push(a[0], a[1], a[2], c[0], c[1], c[2], al, b[0], b[1], b[2], c[0], c[1], c[2], al); };
+const tri = (a, b, c, col) => { T.push(a[0], a[1], a[2], col[0], col[1], col[2], 1, b[0], b[1], b[2], col[0], col[1], col[2], 1, c[0], c[1], c[2], col[0], col[1], col[2], 1); };
+const quad = (a, b, c, d, col) => { tri(a, b, c, col); tri(a, c, d, col); };
+const shade = (c, k) => [c[0] * k, c[1] * k, c[2] * k];
+const mul = (a, b) => { const o = new Float32Array(16); for (let i = 0; i < 4; i++) for (let j = 0; j < 4; j++) o[j * 4 + i] = a[i] * b[j * 4] + a[4 + i] * b[j * 4 + 1] + a[8 + i] * b[j * 4 + 2] + a[12 + i] * b[j * 4 + 3]; return o; };
+// the world: the eyes are at the origin; a point (r, u, d) is at x = r, y = u, z = -d
+const W = (p) => [p.r, p.u, -p.d];
+let camYaw = 0, camPit = 0, vp = null, vw = 1, vh = 1; // the view turns only while a scene plays with "镜头跟着鱼转"
+function viewProj() {
+  const asp = vw / vh, n = 0.05, f = 300, P = [1 / TAN / asp, 0, 0, 0, 0, 1 / TAN, 0, 0, 0, 0, (f + n) / (n - f), -1, 0, 0, 2 * f * n / (n - f), 0];
+  const cy = cos(camYaw), sy = sin(camYaw), cp = cos(camPit), sp = sin(camPit); // yaw to the right, pitch up
+  const fx = sy * cp, fy = sp, fz = -cy * cp, rx = cy, rz = sy, ux = -rz * fy, uy = rz * fx - rx * fz, uz = rx * fy;
+  return mul(P, [rx, ux, -fx, 0, 0, uy, -fy, 0, rz, uz, -fz, 0, 0, 0, 0, 1]);
+}
+const proj = (w) => { const c = vp[3] * w[0] + vp[7] * w[1] + vp[11] * w[2] + vp[15]; return c <= 0.01 ? null : [((vp[0] * w[0] + vp[4] * w[1] + vp[8] * w[2] + vp[12]) / c * 0.5 + 0.5) * vw, (0.5 - (vp[1] * w[0] + vp[5] * w[1] + vp[9] * w[2] + vp[13]) / c * 0.5) * vh, c]; };
+
+function grid() {
+  const R = 60, thin = [0.36, 0.45, 0.53], bold = [0.5, 0.62, 0.72];
+  for (let i = -R; i <= R; i++) for (let k = -R; k < R; k += 4) {
+    const b = i % 5 === 0;
+    line([i, -EYE, k], [i, -EYE, k + 4], b ? bold : thin, b ? 1 : 2); line([k, -EYE, i], [k + 4, -EYE, i], b ? bold : thin, b ? 1 : 2);
+  }
+}
+function rocks() {
+  for (const k of S().rocks) {
+    const s = k.s, x = k.r, z = -k.d, y0 = -EYE, y1 = -EYE + s * 1.1, a = s * 0.6, b = s * 0.42, c = [0.42, 0.36, 0.34];
+    const p = [[x - a, y0, z - a], [x + a, y0, z - a], [x + a, y0, z + a], [x - a, y0, z + a], [x - b, y1, z - b], [x + b, y1, z - b], [x + b, y1, z + b], [x - b, y1, z + b]];
+    quad(p[4], p[5], p[6], p[7], c); quad(p[3], p[2], p[6], p[7], shade(c, 0.8)); quad(p[0], p[1], p[5], p[4], shade(c, 0.6)); quad(p[0], p[3], p[7], p[4], shade(c, 0.7)); quad(p[1], p[2], p[6], p[5], shade(c, 0.7));
+  }
+}
+// the stand-in fish at world point w, heading yaw (0 = to the right, PI/2 = toward the viewer) and pitch, with a tail phase and fins flared by jolt
+function fish(w, yaw, pit, tail, beat, jolt, ghost) {
+  const FL = 1, cp = cos(pit), f = [cos(yaw) * cp, sin(pit), sin(yaw) * cp], sl = hypot(f[0], f[2]) || 1, s = [-f[2] / sl, 0, f[0] / sl], u = [s[1] * f[2] - s[2] * f[1], s[2] * f[0] - s[0] * f[2], s[0] * f[1] - s[1] * f[0]];
+  const at = (a, b, c) => [w[0] + f[0] * a + u[0] * b + s[0] * c, w[1] + f[1] * a + u[1] * b + s[1] * c, w[2] + f[2] * a + u[2] * b + s[2] * c];
+  const g = ghost ? 0.6 : 1, body = shade([1, 0.55, 0.12], g), head = shade([1, 0.85, 0.45], g), fin = shade([0.85, 0.3, 0.1], g), dark = [0.05, 0.05, 0.08];
+  const box = (a0, a1, hb0, hb1, hc0, hc1, col) => {
+    const p = [at(a0, -hb0, -hc0), at(a0, hb0, -hc0), at(a0, hb0, hc0), at(a0, -hb0, hc0), at(a1, -hb1, -hc1), at(a1, hb1, -hc1), at(a1, hb1, hc1), at(a1, -hb1, hc1)];
+    quad(p[1], p[2], p[6], p[5], col); quad(p[0], p[3], p[7], p[4], shade(col, 0.55)); quad(p[0], p[1], p[5], p[4], shade(col, 0.8)); quad(p[3], p[2], p[6], p[7], shade(col, 0.8)); quad(p[0], p[1], p[2], p[3], shade(col, 0.7)); quad(p[4], p[5], p[6], p[7], shade(col, 0.9));
+  };
+  box(-0.32 * FL, 0.2 * FL, 0.1 * FL, 0.19 * FL, 0.03 * FL, 0.075 * FL, body); box(0.2 * FL, 0.5 * FL, 0.19 * FL, 0.07 * FL, 0.075 * FL, 0.04 * FL, head);
+  for (const sg of [-1, 1]) box(0.3 * FL, 0.37 * FL, 0.035, 0.035, sg * 0.062 + 0.012, sg * 0.05 + 0.012, dark);
+  tri(at(0.15, 0.18, 0), at(-0.25, 0.11, 0), at(-0.12, 0.27 + 0.1 * jolt, 0), fin);
+  for (const sg of [-1, 1]) tri(at(0.12, -0.05, sg * 0.07), at(0.02, -0.05, sg * 0.07), at(-0.02, -0.12, sg * (0.14 + 0.12 * jolt)), fin);
+  const sw = sin(tail) * (0.1 + 0.12 * min(beat, 2)), r = -0.32, e = -0.52;
+  quad(at(r, 0.03, 0), at(e, 0.2, sw), at(e + 0.05, 0, sw * 0.8), at(e, -0.2, sw), fin); quad(at(r, -0.03, 0), at(r, 0.03, 0), at(e + 0.05, 0, sw * 0.8), at(e, -0.2, sw), fin);
+  const q = 0.3, gy = -EYE + 0.01; quad([w[0] - q, gy, w[2] - q], [w[0] + q, gy, w[2] - q], [w[0] + q, gy, w[2] + q], [w[0] - q, gy, w[2] + q], [0.04, 0.06, 0.08]);
+  line([w[0], w[1] - 0.2, w[2]], [w[0], gy, w[2]], [0.45, 0.5, 0.55]);
+}
+
+// ---- stringing the points together ----
+// position: a smooth curve through the points (a cardinal spline); pace: eased where it stops, a burst and a glide for a dart
+const cr = (a, b, c, d, t) => { const m0 = 0.3 * (c - a), m1 = 0.3 * (d - b), t2 = t * t, t3 = t2 * t; return (2 * t3 - 3 * t2 + 1) * b + (t3 - 2 * t2 + t) * m0 + (-2 * t3 + 3 * t2) * c + (t3 - t2) * m1; }; // (a gentle curve: little swing past the points)
+function curve(i, t) { // from point i to i + 1
+  const P = S().pts, g = (k) => W(P[clamp(k, 0, P.length - 1)]), a = g(i - 1), b = g(i), c = g(i + 1), d = g(i + 2);
+  return [cr(a[0], b[0], c[0], d[0], t), max(-EYE + 0.25, cr(a[1], b[1], c[1], d[1], t)), cr(a[2], b[2], c[2], d[2], t)];
+}
+function segLen(i) { let l = 0, p = curve(i, 0); for (let k = 1; k <= 24; k++) { const q = curve(i, k / 24); l += hypot(q[0] - p[0], q[1] - p[1], q[2] - p[2]); p = q; } return l; }
+// which way it faces once it has arrived: toward the viewer, broadside (the side nearer to how it already points), or away
+function faceYaw(p, how, now) {
+  const w = W(p), toMe = atan2(-w[2], -w[0]);
+  if (how === 'me') return toMe; if (how === 'away') return toMe + PI;
+  if (how === 'side') { const a = toMe + PI / 2; let d = a - now; d -= round(d / (2 * PI)) * 2 * PI; return abs(d) < PI / 2 ? a : a + PI; }
+  return now;
+}
+const ply = { i: 0, t: 0, ph: 0, pos: [0, 0, 0], yaw: 0, pit: 0, v: 0, tail: 0, jolt: 0, symT: -9, sym: '', clock: 0, len: 1, done: 0 }; // ph 0 = pausing at point i, 1 = swimming from i to i + 1
+function arrive(i) { const p = S().pts[i]; ply.i = i; ply.ph = 0; ply.t = 0; if (p.sym) { ply.sym = p.sym; ply.symT = ply.clock; ply.jolt = 0.4; } }
+function play(on) {
+  playing = on && S().pts.length > 0; $('play').textContent = playing ? '■ 停止' : '▶ 播放'; camYaw = camPit = 0; ply.symT = -9;
+  if (!playing) return;
+  const P = S().pts; ply.clock = 0; ply.done = 0; ply.pos = W(P[0]); ply.v = 0; ply.pit = 0;
+  const nx = P.length > 1 ? W(P[1]) : null; ply.yaw = faceYaw(P[0], P[0].face, nx ? atan2(nx[2] - ply.pos[2], nx[0] - ply.pos[0]) : PI / 2); arrive(0);
+}
+function step(dt) {
+  const P = S().pts, n = ply; n.clock += dt; n.jolt = max(0, n.jolt - dt);
+  let want = n.yaw, rate = 5, pitW = 0;
+  if (n.ph === 0) { // at a point: turns to face as asked, hangs there
+    const p = P[n.i]; want = faceYaw(p, p.face, n.yaw); n.v += (0 - n.v) * min(1, dt * 5); n.t += dt;
+    if (n.t >= p.pause) { if (n.i < P.length - 1) { n.ph = 1; n.t = 0; n.len = segLen(n.i); } else if ((n.done += dt) > 1.2) { play(false); return; } }
+  }
+  if (n.ph === 1) { // swimming to the next point
+    const a = P[n.i], b = P[n.i + 1], sp = SPD[b.spd], dart = b.spd === 3, in0 = a.pause > 0 || n.i === 0, out0 = b.pause > 0 || n.i + 1 === P.length - 1;
+    const dur = max(0.25, n.len / sp * (dart ? 1.25 : 1 + 0.2 * in0 + 0.2 * out0)); n.t += dt / dur; const t = min(1, n.t);
+    const e = dart ? 1 - (1 - t) ** 2.2 : in0 && out0 ? t * t * (3 - 2 * t) : in0 ? t ** 1.6 : out0 ? 1 - (1 - t) ** 1.6 : t; // a dart: a burst, then it glides in
+    const q = curve(n.i, e), dx = q[0] - n.pos[0], dy = q[1] - n.pos[1], dz = q[2] - n.pos[2], dl = hypot(dx, dy, dz);
+    if (dl > 1e-5) { want = atan2(dz, dx); pitW = clamp(Math.asin(clamp(dy / dl, -1, 1)), -0.7, 0.7); }
+    n.v = dl / max(dt, 1e-4); n.pos = q; rate = dart ? 14 : 4 + sp;
+    if (n.t >= 1) arrive(n.i + 1);
+  } else n.pos = [n.pos[0], W(P[n.i])[1] + sin(n.clock * 1.7) * 0.03, n.pos[2]]; // a little bob while it hangs
+  let d = want - n.yaw; d -= round(d / (2 * PI)) * 2 * PI; n.yaw += clamp(d * 6, -rate, rate) * dt; n.pit += (pitW - n.pit) * min(1, dt * 5);
+  n.tail += dt * (3 + min(n.v, 6) * 3.5 + (n.jolt > 0 ? 8 : 0));
+  if ($('track').checked) { // the view follows it most of the way, gently
+    const ty = atan2(n.pos[0], -n.pos[2]) * 0.85, tp = atan2(n.pos[1], hypot(n.pos[0], n.pos[2])) * 0.85;
+    camYaw += (ty - camYaw) * min(1, dt * 3); camPit += (tp - camPit) * min(1, dt * 3);
+  }
+}
+
+// ---- the frame ----
+let last = 0, idle = 0;
+function frame(now) {
+  requestAnimationFrame(frame);
+  const dt = min(0.05, (now - last) / 1000 || 0.016); last = now; idle += dt;
+  const box = $('view').getBoundingClientRect(), dpr = min(devicePixelRatio || 1, 2); vw = box.width; vh = box.height;
+  for (const c of [canvas, ov]) if (c.width !== round(vw * dpr) || c.height !== round(vh * dpr)) { c.width = round(vw * dpr); c.height = round(vh * dpr); }
+  if (playing) step(dt);
+  vp = viewProj(); L = []; T = []; grid(); rocks();
+  const P = S().pts;
+  if (playing) fish(ply.pos, ply.yaw, ply.pit, ply.tail, 0.3 + ply.v * 0.4, ply.jolt > 0 ? 1 : 0, false);
+  else {
+    for (let i = 0; i + 1 < P.length; i++) { let p = curve(i, 0); for (let k = 1; k <= 16; k++) { const q = curve(i, k / 16); line(p, q, P[i + 1].spd === 3 ? [1, 0.5, 0.3] : [0.5, 0.9, 1]); p = q; } } // the path: orange where it darts
+    if (sel && sel.t === 'p' && P[sel.i]) { // the fish as it will hang at the chosen point
+      const p = P[sel.i], w = W(p), pv = sel.i > 0 ? W(P[sel.i - 1]) : null, nx = P[sel.i + 1] ? W(P[sel.i + 1]) : null;
+      const came = pv ? atan2(w[2] - pv[2], w[0] - pv[0]) : nx ? atan2(nx[2] - w[2], nx[0] - w[0]) : PI / 2;
+      fish(w, faceYaw(p, p.face, came), 0, idle * 4, 0.4, 0, false);
+    }
+  }
+  gl.viewport(0, 0, canvas.width, canvas.height); gl.clearColor(BG[0], BG[1], BG[2], 1); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+  gl.uniformMatrix4fv(uM, false, vp);
+  gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(T), gl.DYNAMIC_DRAW); gl.drawArrays(gl.TRIANGLES, 0, T.length / 7);
+  gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(L), gl.DYNAMIC_DRAW); gl.drawArrays(gl.LINES, 0, L.length / 7);
+  // overlay: numbered handles (hidden while playing), the manga mark
+  o2.setTransform(dpr, 0, 0, dpr, 0, 0); o2.clearRect(0, 0, vw, vh); o2.textAlign = 'center'; o2.textBaseline = 'middle';
+  if (!playing) {
+    P.forEach((p, i) => { const s = proj(W(p)); if (!s) return; const on = sel && sel.t === 'p' && sel.i === i;
+      o2.beginPath(); o2.arc(s[0], s[1], on ? 15 : 12, 0, 7); o2.fillStyle = on ? '#ffb347' : '#2a3f52cc'; o2.fill(); o2.lineWidth = 2; o2.strokeStyle = on ? '#fff' : '#9cc4e0'; o2.stroke();
+      o2.fillStyle = on ? '#111' : '#fff'; o2.font = '600 13px system-ui'; o2.fillText(i + 1, s[0], s[1] + 0.5);
+      if (p.sym) { o2.font = '700 18px system-ui'; o2.fillStyle = '#fff'; o2.fillText(p.sym, s[0], s[1] - 26); } });
+    S().rocks.forEach((k, i) => { const s = proj([k.r, -EYE + k.s * 1.1, -k.d]); if (!s) return; const on = sel && sel.t === 'k' && sel.i === i;
+      o2.beginPath(); o2.rect(s[0] - 9, s[1] - 20, 18, 18); o2.fillStyle = on ? '#ffb347' : '#5b4f4acc'; o2.fill(); o2.strokeStyle = '#fff'; o2.lineWidth = on ? 2 : 1; o2.stroke(); });
+  }
+  const sym = $('sym'), st = ply.clock - ply.symT, s = playing && st < 1.8 ? proj([ply.pos[0], ply.pos[1] + 0.4, ply.pos[2]]) : null;
+  sym.style.display = s ? 'block' : 'none';
+  if (s) { const pop = st < 0.12 ? st / 0.12 * 1.35 : st < 0.22 ? 1.35 - (st - 0.12) * 3.5 : 1;
+    sym.textContent = ply.sym; sym.style.fontSize = clamp(520 / s[2], 30, 96) * pop + 'px'; sym.style.opacity = st > 1.4 ? (1.8 - st) / 0.4 : 1; sym.style.left = s[0] + 'px'; sym.style.top = s[1] - min(st, 0.3) * 20 + 'px'; }
+  drawMap();
+}
+
+// ---- the top view ----
+const map = $('map'), m2 = map.getContext('2d'), MS = 6.2; // pixels per metre
+const mapXY = (r, d) => [map.clientWidth / 2 + r * MS, map.clientHeight - 8 - d * MS];
+function drawMap() {
+  const w = map.clientWidth, h = map.clientHeight, dpr = min(devicePixelRatio || 1, 2); if (map.width !== round(w * dpr)) { map.width = round(w * dpr); map.height = round(h * dpr); }
+  m2.setTransform(dpr, 0, 0, dpr, 0, 0); m2.clearRect(0, 0, w, h); m2.textAlign = 'center'; m2.textBaseline = 'middle';
+  const [ox, oy] = mapXY(0, 0), half = Math.atan(TAN * vw / vh);
+  m2.strokeStyle = '#1c2a36'; m2.lineWidth = 1; for (let d = 5; d <= 40; d += 5) { m2.beginPath(); m2.arc(ox, oy, d * MS, PI, 2 * PI); m2.stroke(); }
+  m2.fillStyle = '#ffffff10'; m2.beginPath(); m2.moveTo(ox, oy); m2.arc(ox, oy, 45 * MS, -PI / 2 - half, -PI / 2 + half); m2.fill(); // what the player sees
+  m2.fillStyle = '#5a6d7d'; m2.font = '10px system-ui'; m2.fillText('10 米', ox + 14, oy - 10 * MS - 6); m2.fillText('20 米', ox + 14, oy - 20 * MS - 6);
+  for (const [i, k] of S().rocks.entries()) { const [x, y] = mapXY(k.r, k.d), a = k.s * 0.6 * MS; m2.fillStyle = sel && sel.t === 'k' && sel.i === i ? '#ffb347' : '#6b5d57'; m2.fillRect(x - a, y - a, 2 * a, 2 * a); }
+  const P = S().pts; m2.strokeStyle = '#6fc7e0'; m2.beginPath(); P.forEach((p, i) => { const [x, y] = mapXY(p.r, p.d); i ? m2.lineTo(x, y) : m2.moveTo(x, y); }); m2.stroke();
+  P.forEach((p, i) => { const [x, y] = mapXY(p.r, p.d), on = sel && sel.t === 'p' && sel.i === i; m2.beginPath(); m2.arc(x, y, 8, 0, 7); m2.fillStyle = on ? '#ffb347' : '#2a3f52'; m2.fill(); m2.strokeStyle = '#9cc4e0'; m2.stroke(); m2.fillStyle = on ? '#111' : '#fff'; m2.font = '600 10px system-ui'; m2.fillText(i + 1, x, y + 0.5); });
+  if (playing) { const [x, y] = mapXY(ply.pos[0], -ply.pos[2]); m2.fillStyle = '#ff8c1a'; m2.beginPath(); m2.arc(x, y, 5, 0, 7); m2.fill(); }
+  m2.fillStyle = '#fff'; m2.beginPath(); m2.moveTo(ox, oy - 7); m2.lineTo(ox - 5, oy + 4); m2.lineTo(ox + 5, oy + 4); m2.fill(); // you
+}
+
+// ---- editing ----
+function addPt(r, u, d) { const P = S().pts, l = P[P.length - 1]; P.push({ r: +(r ?? (l ? l.r + 1.5 : 0)).toFixed(2), u: +(u ?? (l ? l.u : -0.3)).toFixed(2), d: +(d ?? (l ? l.d : 5)).toFixed(2), face: 'auto', spd: 1, pause: 0.5, sym: '' }); sel = { t: 'p', i: P.length - 1 }; props(); save(); }
+function del() { if (!sel) return; (sel.t === 'p' ? S().pts : S().rocks).splice(sel.i, 1); sel = null; props(); save(); }
+const lim = (p) => { p.d = +clamp(p.d, 1, 45).toFixed(2); p.r = +clamp(p.r, -40, 40).toFixed(2); if ('u' in p) p.u = +clamp(p.u, -EYE + 0.3, 8).toFixed(2); };
+const mouse = (e, el) => { const b = el.getBoundingClientRect(); return [e.clientX - b.left, e.clientY - b.top]; };
+function hit(mx, my) { // the handle under the mouse in the first-person view, nearest first
+  let best = null, bd = 20;
+  S().pts.forEach((p, i) => { const s = proj(W(p)); if (s) { const d = hypot(s[0] - mx, s[1] - my); if (d < bd) { bd = d; best = { t: 'p', i }; } } });
+  S().rocks.forEach((k, i) => { const s = proj([k.r, -EYE + k.s * 1.1, -k.d]); if (s) { const d = hypot(s[0] - mx, s[1] - 11 - my); if (d < bd) { bd = d; best = { t: 'k', i }; } } });
+  return best;
+}
+let drag = null;
+ov.addEventListener('mousedown', (e) => { if (playing) return; const [mx, my] = mouse(e, ov); sel = hit(mx, my); drag = sel; props(); });
+addEventListener('mousemove', (e) => {
+  if (!drag || drag.el) return; const [mx, my] = mouse(e, ov), nx = (mx / vw * 2 - 1) * TAN * vw / vh, ny = (1 - my / vh * 2) * TAN;
+  if (drag.t === 'p') { const p = S().pts[drag.i]; p.r = nx * p.d; p.u = ny * p.d; lim(p); } // it stays at its distance and moves across the picture
+  else if (ny < -0.02) { const k = S().rocks[drag.i], d = min(45, EYE / -ny); k.d = d; k.r = nx * d; lim(k); } // a rock slides over the floor
+  props(true);
+});
+addEventListener('mouseup', () => { if (drag) save(); drag = null; });
+ov.addEventListener('wheel', (e) => { // nearer or farther, staying under the same spot of the picture
+  e.preventDefault(); if (playing || !sel) return; const p = (sel.t === 'p' ? S().pts : S().rocks)[sel.i], k = Math.exp(-Math.sign(e.deltaY) * 0.08), d0 = p.d;
+  p.d = clamp(p.d * k, 1, 45); const f = p.d / d0; p.r *= f; if (sel.t === 'p') p.u = max(-EYE + 0.3, p.u * f); lim(p); props(true); save();
+}, { passive: false });
+ov.addEventListener('dblclick', (e) => { if (playing) return; const [mx, my] = mouse(e, ov); if (hit(mx, my)) return; const l = S().pts[S().pts.length - 1], d = l ? l.d : 5; addPt((mx / vw * 2 - 1) * TAN * vw / vh * d, (1 - my / vh * 2) * TAN * d, d); lim(S().pts[sel.i]); });
+map.addEventListener('mousedown', (e) => {
+  if (playing) return; const [mx, my] = mouse(e, map); let best = null, bd = 12;
+  S().pts.forEach((p, i) => { const [x, y] = mapXY(p.r, p.d), d = hypot(x - mx, y - my); if (d < bd) { bd = d; best = { t: 'p', i }; } });
+  S().rocks.forEach((k, i) => { const [x, y] = mapXY(k.r, k.d), d = hypot(x - mx, y - my); if (d < bd) { bd = d; best = { t: 'k', i }; } });
+  if (!best) { const [ox, oy] = mapXY(0, 0); addPt((mx - ox) / MS, undefined, (oy - my) / MS); lim(S().pts[sel.i]); best = sel; }
+  sel = best; drag = { ...best, el: map }; props();
+});
+map.addEventListener('mousemove', (e) => { if (!drag || drag.el !== map) return; const [mx, my] = mouse(e, map), [ox, oy] = mapXY(0, 0), p = (drag.t === 'p' ? S().pts : S().rocks)[drag.i]; p.r = (mx - ox) / MS; p.d = (oy - my) / MS; lim(p); props(true); });
+addEventListener('keydown', (e) => {
+  if (/INPUT|TEXTAREA|SELECT/.test(e.target.tagName) && e.target.type !== 'range' && e.target.type !== 'checkbox') return;
+  if (e.code === 'Space') { e.preventDefault(); play(!playing); } else if (e.code === 'Delete' || e.code === 'Backspace') del();
+});
+
+// ---- the panel ----
+function props(light) { // light: only refresh the numbers (while dragging)
+  const el = $('props'), o = sel && (sel.t === 'p' ? S().pts : S().rocks)[sel.i];
+  if (!o) { $('propsT').textContent = '选中的点'; el.innerHTML = '<p class="dim">点一下画面里的圆点（或上面地图里的点）来选中它。</p>'; return; }
+  if (light) { for (const k of ['r', 'u', 'd']) { const i = el.querySelector(`[data-k=${k}]`); if (i) { i.value = o[k]; i.nextElementSibling.textContent = (+o[k]).toFixed(1) + ' 米'; } } return; }
+  const rng = (k, lab, a, b, st, unit) => `<div class="row"><label>${lab}</label><input type="range" data-k="${k}" min="${a}" max="${b}" step="${st}" value="${o[k]}"><span class="v">${(+o[k]).toFixed(1)} ${unit}</span></div>`;
+  if (sel.t === 'k') { $('propsT').textContent = '选中的石头（当珊瑚用）'; el.innerHTML = rng('r', '左 ↔ 右', -40, 40, 0.1, '米') + rng('d', '离你多远', 1, 45, 0.1, '米') + rng('s', '大小', 0.5, 4, 0.1, '米'); }
+  else {
+    $('propsT').textContent = `第 ${sel.i + 1} 个点`;
+    const seg = (k, opts) => `<div class="seg" data-k="${k}">` + opts.map(([v, t]) => `<button data-v="${v}" class="${String(o[k]) === String(v) ? 'on' : ''}">${t}</button>`).join('') + '</div>';
+    el.innerHTML = rng('r', '左 ↔ 右', -40, 40, 0.1, '米') + rng('u', '低 ↔ 高', -1.7, 8, 0.1, '米') + rng('d', '离你多远', 1, 45, 0.1, '米')
+      + (sel.i ? `<div class="row"><label>游过来</label>${seg('spd', SPDN.map((t, i) => [i, t]))}</div>` : '<div class="row dim">第 1 个点是它出场的位置。</div>')
+      + `<div class="row"><label>到了以后</label>${seg('face', Object.entries(FACE))}</div>` + rng('pause', '停多久', 0, 6, 0.1, '秒')
+      + `<div class="row"><label>头上冒</label>${seg('sym', SYMS.map((s) => [s, s || '无']))}</div><p class="dim">脸朝向是它到了以后才转过去的，所以要给它一点停留时间。</p>`;
+  }
+}
+$('props').addEventListener('input', (e) => { const k = e.target.dataset.k, o = sel && (sel.t === 'p' ? S().pts : S().rocks)[sel.i]; if (!k || !o) return; o[k] = +e.target.value; e.target.nextElementSibling.textContent = o[k].toFixed(1) + (k === 'pause' ? ' 秒' : ' 米'); save(); });
+$('props').addEventListener('click', (e) => { const b = e.target.closest('.seg button'), o = sel && S().pts[sel.i]; if (!b || !o) return; const k = b.parentNode.dataset.k; o[k] = k === 'spd' ? +b.dataset.v : b.dataset.v; props(); save(); });
+function sceneUI() { const s = $('scene'); s.innerHTML = scenes.map((c, i) => `<option value="${i}">${i + 1}. ${(c.name || '没有名字').replace(/</g, '&lt;')}</option>`).join(''); s.value = cur; $('name').value = S().name; $('note').value = S().note; $('track').checked = !!S().track; sel = null; props(); }
+$('scene').onchange = (e) => { play(false); cur = +e.target.value; sceneUI(); };
+$('newScene').onclick = () => { play(false); scenes.push({ name: '分镜 ' + (scenes.length + 1), note: '', track: false, pts: [], rocks: [] }); cur = scenes.length - 1; sceneUI(); save(); };
+$('delScene').onclick = () => { if (scenes.length < 2) return; play(false); scenes.splice(cur, 1); cur = max(0, cur - 1); sceneUI(); save(); };
+$('name').oninput = (e) => { S().name = e.target.value; $('scene').options[cur].textContent = `${cur + 1}. ${e.target.value || '没有名字'}`; save(); };
+$('note').oninput = (e) => { S().note = e.target.value; save(); };
+$('track').onchange = (e) => { S().track = e.target.checked; save(); };
+$('play').onclick = () => play(!playing);
+$('addPt').onclick = () => { addPt(); lim(S().pts[sel.i]); };
+$('addRock').onclick = () => { S().rocks.push({ r: 2, d: 8, s: 1.5 }); sel = { t: 'k', i: S().rocks.length - 1 }; props(); save(); };
+$('del').onclick = del;
+$('copy').onclick = () => { const t = 'NPC分镜 ' + JSON.stringify(scenes); $('json').value = t; $('json').select(); const ok = () => { $('copied').textContent = '已复制，贴给 Claude 吧'; }; if (navigator.clipboard) navigator.clipboard.writeText(t).then(ok, () => { document.execCommand('copy'); ok(); }); else { document.execCommand('copy'); ok(); } };
+$('imp').onclick = () => { try { const v = JSON.parse($('json').value.replace(/^[^\[]*/, '')); if (!Array.isArray(v) || !v.length || !v.every((c) => Array.isArray(c.pts))) throw 0; for (const c of v) { c.rocks = c.rocks || []; c.name = c.name || ''; c.note = c.note || ''; } scenes = v; cur = 0; play(false); sceneUI(); save(); $('copied').textContent = '导入好了'; } catch (e) { $('copied').textContent = '这段文字读不懂'; } };
+sceneUI(); requestAnimationFrame(frame);
+window.__stage = { ply, play, get scenes() { return scenes; }, get playing() { return playing; } };
+</script>
+</body>
+</html>
