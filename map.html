@@ -42,14 +42,14 @@
 <div id="keys">W A S D 游动 · E 上浮 · Q 下潜 · Shift 加速 · 数字键 1–9、0 传送 · M 地图 · F 雾 · N 路标 · Esc 暂停</div>
 <div id="title"><div class="n"></div><hr><div class="s"></div></div>
 <div id="tags"></div>
-<canvas id="mini" width="600" height="288"></canvas>
+<canvas id="mini" width="700" height="288"></canvas>
 <div id="touch"><button id="tFwd">前进</button><button id="tMap">地图</button></div>
 <div id="panel" class="hide"><div id="box">
-  <h1>整体地图白模（第 1 版）</h1>
+  <h1>整体地图白模（第 4 版）</h1>
   <p>只有地形的大形状，没有贴图和生物。网格线细线 10 米一格，粗线 50 米一格。游进每个区域时屏幕中间会浮出区名。</p>
   <div id="maps">
-    <figure><figcaption>侧面剖视（左右是东西方向，上下是深度）</figcaption><canvas id="side" width="900" height="432"></canvas></figure>
-    <figure><figcaption>俯视（颜色越深水越深；虚线是地下的洞和隧道）</figcaption><canvas id="top" width="900" height="480"></canvas></figure>
+    <figure><figcaption>侧面剖视（左右是东西方向，上下是深度）</figcaption><canvas id="side" width="1050" height="432"></canvas></figure>
+    <figure><figcaption>俯视（颜色越深水越深；虚线是地下的洞和隧道）</figcaption><canvas id="top" width="1050" height="480"></canvas></figure>
   </div>
   <div id="spots"></div>
   <p><button id="go">进入（点这里）</button>电脑：点一下后用鼠标转视角，W A S D 游动，E 上浮，Q 下潜，按住 Shift 加速。按数字键或上面的按钮可以直接传送到各区。Esc 暂停，空格或回车继续。</p>
@@ -78,24 +78,61 @@ const fbm = (x, y, z) => (vn(x, y, z) * 0.5 + vn(x * 2.03 + 17.1, y * 2.03 + 31.
 const Qs = new URLSearchParams(location.search);
 
 // ---------------------------------------------------------------- layout (metres; x east, z south, y up, water surface y = 0)
-const GX0 = -700, GY0 = -423, GZ0 = -246, VS = 3, NX = 300, NY = 144, NZ = 160;
+const GX0 = -850, GY0 = -423, GZ0 = -246, VS = 3, NX = 350, NY = 144, NZ = 160;
 const LAND = 4;
-const HC = [-236, 60];                 // 大蓝洞中心（洞口直径 60 米，洞沿水深 25 米）
-const PASS = [-138, 48, -192, 58];     // 从浅水区西墙通到蓝洞的山口
-const PC = [-510, 60], PH = 150, PR = 60, PFLOOR = -400; // 巨柱区：300 米见方的深井
-const DECKS = [[-125, -600, -20], [-180, -430, 140], [-235, -590, 150]]; // 管网层：深度、破洞中心 x z
-const DECKR = 26;
-const HOME = [-265, -392, 50, 75, 20, 50];   // 发光的家：洞厅中心和半长宽高
-const WRECK = [-560, -288, -205, 33, 20, 30]; // 沉船洞厅
-const EGG = [[-195, -382, 50], [-150, -250, 50], [-70, -120, 50], [-14, -62, 54], [-21, -38, 50]]; // 鱼卵隧道（从家往上到出生的小洞）
-// 隧道：ax ay az bx by bz 半径
-const TUBES = [
-  [-248, -68, 60, -300, -86, 60, 6], [-300, -86, 60, -370, -80, 60, 6],   // 蓝洞底的吸入通道，通到巨柱大厅
-  [-374, -393, 50, -335, -393, 50, 6],                                    // 家的门
-  [-560, -290, -80, -560, -290, -182, 7],                                 // 沉船支路
-  [-450, -80, -80, -450, -84, -128, 7],                                   // 其他支路（以后再做）
+const HC = [-236, 60];                 // 大蓝洞中心（洞口直径 60 米，洞沿水深 25 米，沙漏形，底在 112 米）
+const PASS = [[-136, 48], [-166, 43], [-194, 58]];   // 从浅水区西墙通到蓝洞的山口：中间收窄、拐一个弯
+const PC = [-540, 45], PFLOOR = -400;  // 巨柱区：礁台外缘大断崖围成的海湾，柱子立在 400 米深的海底，西面是外海
+// 断崖在俯视图上的位置（东侧是岩石）：一道弧形海湾，南北两头各有一个岬角把海湾收住，崖面上有两道扶壁和三条冲沟
+const wallX = (z) => {
+  const dz = z - 60, st = (u) => (ss(0, 0.28, u) + ss(0.36, 0.62, u) + ss(0.72, 1, u)) / 3;   // 岬角分三级台阶往外伸
+  return -360 - (dz < 0 ? 0.0022 : 0.003) * dz * dz - 330 * st((-dz - 212) / 90) - 330 * st((dz - 116) / 64);
+};
+// 崖面上的扶壁（负）和冲沟（正）：中心 z、宽、进出多少米、相位。位置和大小都随深度变，所以不是一条直线
+const RIBS = [[-38, 15, -32, 0.3], [-152, 14, -28, 2.1], [4, 9, 24, 4.0], [-182, 9, 20, 5.2], [-214, 12, -26, 1.2], [196, 10, -22, 3.3]];
+const ribOff = (y, z) => {
+  let o = 0;
+  for (const R of RIBS) { const c = R[0] + 14 * sin(y / 85 + R[3]), u = (z - c) / R[1]; if (u * u > 6) continue; let a = R[2] * ss(-20, -70, y) * (0.6 + 0.8 * fbm(y * 0.02, R[3], 1)); if (a > 0) a *= mix(1, -0.9, ss(-335, -392, y)); o += a * exp(-u * u); }
+  return o;
+};
+const apronA = (z) => ss(118, 70, z);  // 崖脚的碎石坡：北段有，南段（家门那一带）没有
+// 崖面在不同深度往里或往外多少米（正数 = 水更往东）：顶上一圈礁台，中间近乎垂直、带进退的岩层，脚下一道碎石坡
+const wallOff = (y, z) => ribOff(y, z) + (y > -22 ? 30 : y > -45 ? mix(0, 13, (y + 45) / 23) : y > -300 ? 14 * (fbm(y * 0.045, 7, z * 0.008) - 0.5) : 14 * (fbm(-13.5, 7, z * 0.008) - 0.5) - 0.65 * (-300 - y) * apronA(z));
+// 崖壁上突出的岩架：顶面深度、中心 z、半长、伸出多远、顶面沿 z 的坡度、沿 x 的坡度、根部厚度
+const SHELVES = [
+  [-84, 105, 62, 24, 0.089, 0.0, 14],     // 巨柱大厅门口的平台：贴着崖壁往南，一路通到“其他支路”的洞口
+  [-57, 60, 32, 13, 0.0, 0.1, 19],        // 大厅洞口上方的眉檐
+  [-128, 150, 58, 56, -0.1, 0.12, 24],      // 伸得很远：从大厅这一层看不到正下方的家门
+  [-180, 20, 96, 48, 0.07, -0.1, 34],     // 挡住“从大厅直直往下看到底”的大岩架
+  [-240, -150, 50, 30, 0.12, 0.15, 16],
+  [-297, -100, 85, 60, -0.05, 0.06, 40],  // 沉船落在这一层
+  [-345, 20, 60, 30, 0.1, -0.15, 26],
+  [-186, -42, 46, 62, -0.06, 0.08, 26],   // 北边一块伸进柱群的岩架，给深处一个认路的标记
+  [-348, 145, 70, 62, 0.05, -0.05, 24],   // 家门外那条沟的顶：一大片悬岩把它盖住
 ];
-for (let i = 0; i + 1 < EGG.length; i++) TUBES.push([...EGG[i], ...EGG[i + 1], 5]);
+const shelfW = (S, z, k) => { const u = (z - S[1]) / S[2]; return u * u >= 1 ? 0 : S[3] * (1 - u * u) * (1 - 0.6 * ss(0.56, 0.7, fbm(z * 0.035, k * 5.3, 2))); };
+const SHIP = [-452, -288, -100];       // 沉船：从水面直直沉下来，落在 297 米深的大岩架上，船头斜插进崖壁上的一道沟里
+const PINN = [[-470, -168, 12, -215], [-446, 132, 9, -318], [-560, -10, 9, -250]]; // 离开崖壁独立的石柱：x z 半径 顶
+const HOME = [-262, -388, 56, 90, 30, 66];   // 发光的家：范围（中心和半长宽高）
+// 家的洞厅：一个小前厅，收窄以后才是高大的主厅，旁边有几个小偏洞；地面有起伏，中间一个水潭
+const HBLOB = [[-314, -398, 62, 28, 15, 24], [-236, -398, 62, 56, 40, 46], [-200, -398, 22, 28, 10, 22], [-252, -399, 112, 24, 7, 20], [-182, -399, 74, 20, 8, 24], [-268, -399, 16, 22, 7, 16]];
+const HCOL = [[-276, 70, 3.5, 0.12, 0], [-262, 40, 7, 0, 0], [-214, 44, 5, -0.1, 0.14], [-238, 104, 4, 0, 0]];   // 石柱：x z 半径 斜度
+// 鱼卵隧道：竖井和缓坡交替着往上，中间两个小洞室，最上面是一条窄缝
+const EGG = [[-236, -362, 62], [-232, -300, 62], [-200, -290, 85], [-196, -225, 85], [-160, -212, 60], [-155, -150, 60], [-110, -138, 35], [-105, -90, 38], [-60, -78, 55], [-14, -62, 56], [-21, -38, 50]];
+const EGGROOM = [[-200, -290, 85, 8], [-110, -138, 35, 7]];
+// 圆管（水流冲出来的）：ax ay az bx by bz 半径
+const TUBES = [[-302, -114, 60, -318, -100, 66, 6], [-318, -100, 66, -332, -87, 60, 6]];   // 蓝洞底的虹吸管，往上翻到巨柱大厅
+for (let i = 0; i + 1 < EGG.length; i++) TUBES.push([...EGG[i], ...EGG[i + 1], i + 2 === EGG.length ? 2.7 : 4.2]);
+// 沿着岩石裂缝的通道：ax az bx bz 起点地面 终点地面 半宽 高
+const SLOTS = [
+  [-262, 60, -304, 60, -113, -117, 6.5, 7],            // 蓝洞底西侧悬岩下的矮缝
+  [-330, 60, -350, 60, -89, -88, 8, 7],                // 虹吸管出口：压扁成一道宽缝，接进大厅的喇叭口
+  [-368, 160, -346, 128, -398, -392, 5.2, 19, 1],      // 家门：一条又窄又高、上窄下宽的石缝，中间一道门槛
+  [-346, 128, -328, 80, -392, -404, 5.2, 15, 1],
+  [-410, 150, -350, 150, -80, -80, 10, 14],            // 其他支路（以后再做）
+];
+// 巨柱脚下的垃圾山：x z 高 底半径
+const HEAPS = [[-510, 45, 58, 82], [-566, 112, 42, 60], [-452, 2, 40, 56], [-596, -14, 46, 66], [-446, 84, 45, 55], [-540, -66, 38, 56], [-614, 100, 34, 50], [-640, 20, 30, 46]];
 
 const HMN = 128, HM = Uint8Array.from(atob(HM64), (c) => c.charCodeAt(0));
 const hmAt = (x, z) => {
@@ -104,75 +141,105 @@ const hmAt = (x, z) => {
   return mix(mix(HM[o], HM[o + 1], u), mix(HM[o + HMN], HM[o + HMN + 1], u), v) / 255 * 60 - 56;
 };
 const seg2 = (px, pz, ax, az, bx, bz) => { const dx = bx - ax, dz = bz - az, t = clamp(((px - ax) * dx + (pz - az) * dz) / (dx * dx + dz * dz), 0, 1); return [hypot(px - ax - dx * t, pz - az - dz * t), t]; };
-const seg3 = (px, py, pz, a) => { const dx = a[3] - a[0], dy = a[4] - a[1], dz = a[5] - a[2], t = clamp(((px - a[0]) * dx + (py - a[1]) * dy + (pz - a[2]) * dz) / (dx * dx + dy * dy + dz * dz), 0, 1); return hypot(px - a[0] - dx * t, py - a[1] - dy * t, pz - a[2] - dz * t); };
-const pit2 = (x, z) => { const qx = abs(x - PC[0]) - PH + PR, qz = abs(z - PC[1]) - PH + PR; return hypot(max(qx, 0), max(qz, 0)) + min(max(qx, qz), 0) - PR; };
+let segT = 0;
+const seg3 = (px, py, pz, a) => { const dx = a[3] - a[0], dy = a[4] - a[1], dz = a[5] - a[2], t = clamp(((px - a[0]) * dx + (py - a[1]) * dy + (pz - a[2]) * dz) / (dx * dx + dy * dy + dz * dz), 0, 1); segT = t; return hypot(px - a[0] - dx * t, py - a[1] - dy * t, pz - a[2] - dz * t); };
 // sea floor / land height outside the carved spaces
 function Hxz(x, z) {
   let h = LAND;
   if (abs(x) < 186 && abs(z) < 186) h = min(h, hmAt(x, z));
-  const [dp, t] = seg2(x, z, PASS[0], PASS[1], PASS[2], PASS[3]);
-  if (dp < 30) h = min(h, mix(-44, -26, ss(0.15, 0.9, t)) + ss(9, 19, dp) * 45 + (fbm(x * 0.08, 1, z * 0.08) - 0.5) * 3);
+  const dp = min(seg2(x, z, ...PASS[0], ...PASS[1])[0], seg2(x, z, ...PASS[1], ...PASS[2])[0]);
+  if (dp < 30) { const nar = 5 + 6 * abs(x + 166) / 30; h = min(h, mix(-44, -26, ss(-146, -186, x)) + ss(nar, nar + 9, dp) * 45 + (fbm(x * 0.08, 1, z * 0.08) - 0.5) * 3); }
   const db = hypot(x - HC[0], z - HC[1]);
   if (db < 80) h = min(h, -25 + ss(50, 70, db) * 30 + (fbm(x * 0.06, 5, z * 0.06) - 0.5) * 4);
-  h = min(h, LAND - 154 * ss(-632, -652, x) * ss(140, 112, abs(z - PC[1]))); // 巨柱区西侧是外海：岩壁只到 150 米深
   return h;
 }
-// 污染区底部的垃圾堆：一格一格的方块，留出窄道
-function trashH(x, z) {
-  const C = 22, cx = floor(x / C), cz = floor(z / C), r = ih(cx, 7, cz), lx = x - (cx + 0.5) * C, lz = z - (cz + 0.5) * C;
-  if (r > 0.6) return 0;
-  const wall = r < 0.22 ? (ih(cx, 9, cz) < 0.5 ? 1 : 2) : 0;
-  const inx = wall === 1 || abs(lx) < 7.5, inz = wall === 2 || abs(lz) < 7.5;
-  return inx && inz ? 7 + r / 0.6 * 24 : 0;
+const PILLARS = [];   // x z r top bottom（下面生成）
+// 巨柱区的海底：整体往西慢慢变深，过了柱群以后陡陡地掉进深渊；垃圾堆成几座山，山和山之间是弯弯曲曲的谷
+function bedY(x, z) {
+  let b = PFLOOR + clamp((x + 510) * 0.066, -10, 10) - max(0, -690 - x) * 0.75 + (fbm(x * 0.05, 2, z * 0.05) - 0.5) * 5, t = 0;
+  for (const p of HEAPS) t = max(t, p[2] * (1 - hypot(x - p[0], z - p[1]) / p[3]));
+  const u = seg2(x, z, -438, 120, -436, 190); t = max(t, 52 * (1 - u[0] / 34) * (1 - ss(8, 4, abs(z - 172))));   // 家门外面那道把崖脚凹洞堵住的垃圾埂
+  if (t > 0) b += t * (0.8 + 0.4 * fbm(x * 0.06, 8, z * 0.06)) + (ih(floor(x / 7), 5, floor(z / 7)) - 0.5) * min(t, 7);
+  for (const p of PILLARS) if (p[4] < -390) b -= 9 * ss(17, 7, hypot(x - p[0], z - p[1]));   // 柱脚被水流掏出的坑
+  return b;
 }
-const LEDGES = [[-38, 0.3, 1.75], [-50, 3.3, 1.75], [-62, 1.5, 1.6]]; // 蓝洞里的钟乳石层：深度、朝向、半张角
+// 蓝洞：沙漏形。洞口半径 30，往下收成 15 米的喉咙，再往下张开成一个大钟形洞厅；底上一堆塌落的碎石，四周一圈低沟
+const holeR = (y) => y > -50 ? mix(30, 15, ss(-27, -50, y)) : mix(15, 42, ss(-52, -84, y));
+// 洞壁上的岩檐（钟乳石层）：顶面深度、朝向、半张角、伸出多远
+const LEDGES = [[-34, 0.3, 0.9, 12], [-44, 3.4, 1.0, 9], [-62, 1.6, 0.8, 12], [-78, 4.6, 1.0, 14]];
 
 const D = new Float32Array(NX * NY * NZ);
 async function fillDensity(say) {
-  const t2 = new Float32Array(TUBES.length);
+  const t2 = new Float32Array(TUBES.length), s2 = new Float32Array(SLOTS.length), sf = new Float32Array(SLOTS.length);
   for (let iz = 0; iz < NZ; iz++) {
-    const z = GZ0 + iz * VS;
+    const z = GZ0 + iz * VS, xe = wallX(z);
     for (let ix = 0; ix < NX; ix++) {
       const x = GX0 + ix * VS, h = Hxz(x, z);
       const rH = hypot(x - HC[0], z - HC[1]), aH = atan2(z - HC[1], x - HC[0]);
-      const p2 = pit2(x, z), tr = p2 < 12 ? trashH(x, z) : 0;
-      let anyT = false;
+      const bay = x - xe, sea = bay < 62 && x < -326, bed = sea ? bedY(x, z) : 0;
+      let anyT = false, anyS = false;
       for (let k = 0; k < TUBES.length; k++) { const a = TUBES[k]; t2[k] = seg2(x, z, a[0], a[2], a[3], a[5])[0] - a[6]; if (t2[k] < 6) anyT = true; }
-      const hx = abs(x - HOME[0]) - HOME[3], hz = abs(z - HOME[2]) - HOME[5], nearHome = hx < 12 && hz < 12;
-      const nearWreck = abs(x - WRECK[0]) < WRECK[3] + 8 && abs(z - WRECK[2]) < WRECK[5] + 8;
+      for (let k = 0; k < SLOTS.length; k++) { const a = SLOTS[k], r = seg2(x, z, a[0], a[1], a[2], a[3]); s2[k] = r[0] - a[6] * (0.75 + 0.5 * fbm(x * 0.09, k, z * 0.09)); sf[k] = mix(a[4], a[5], r[1]); if (s2[k] < 5) anyS = true; }
+      const nearHome = abs(x - HOME[0]) < HOME[3] + 6 && abs(z - HOME[2]) < HOME[5] + 6;
+      const nearShip = abs(x - SHIP[0]) < 70 && abs(z - SHIP[2]) < 46;
+      const funnel = x < -338 && x > -392 && abs(z - 60) < 34, cut = abs(z - 152) < 46 && x > xe - 14 && x < xe + 34;
+      let pin = -1; for (let k = 0; k < PINN.length; k++) if (hypot(x - PINN[k][0], z - PINN[k][1]) < PINN[k][2] * 2.4) pin = k;
       let o = ix + NX * NY * iz;
       for (let iy = 0; iy < NY; iy++, o += NX) {
         const y = GY0 + iy * VS;
         let d = h - y;
-        if (rH < 62 && y < -14) {
-          const R = 30 + 9 * ss(-28, -55, y) + (fbm(aH * 2.5, y * 0.08, 3) - 0.5) * 5;
-          d = min(d, max(rH - R, -73 - y));
+        if (rH < 64 && y < -14) {
+          const R = holeR(y) + (fbm(aH * 2.5, y * 0.08, 3) - 0.5) * 5;
+          d = min(d, max(rH - R, -112 + 9 * ss(34, 4, rH) + (fbm(x * 0.1, 4, z * 0.1) - 0.5) * 3 - y));
           for (const L of LEDGES) {
-            let da = abs(aH - L[1]); if (da > PI) da = 2 * PI - da;
-            const a = max(abs(y - L[0]) - 2.6, 13 - rH, (da - L[2]) * rH);
-            d = max(d, -a);
+            let da = abs(((aH - L[1]) % (2 * PI) + 3 * PI) % (2 * PI) - PI);
+            const lip = R - L[3] * (1 - (da / L[2]) * (da / L[2]));   // the ledge reaches furthest in the middle of its arc
+            d = max(d, -max(y - L[0], L[0] - 1.5 - 7 * clamp((rH - lip) / L[3], 0, 1) - y, lip - rH, (da - L[2]) * rH));
           }
         }
-        if (p2 < 26) {
-          const n = (fbm(x * 0.03, y * 0.03, z * 0.03) - 0.5) * 18;
-          d = min(d, max(p2 + n, PFLOOR + tr + (fbm(x * 0.05, 2, z * 0.05) - 0.5) * 5 - y));
+        if (sea) {
+          const face = bay - wallOff(y, z) + (fbm(x * 0.03, y * 0.03, z * 0.03) - 0.5) * 16;
+          d = min(d, max(face, bed - y));
+          const xf = xe + wallOff(y, z);
+          for (let k = 0; k < SHELVES.length; k++) {
+            const S = SHELVES[k], w = shelfW(S, z, k); if (w <= 1) continue;
+            const tip = xf - w + (fbm(z * 0.06, k * 3.1, y * 0.05) - 0.5) * 8, top = S[0] + S[4] * (z - S[1]) + S[5] * (x - tip);
+            d = max(d, -max(y - top, top - 3 - 0.55 * (x - tip) - y, top - S[6] - y, tip - x));
+          }
+          if (pin >= 0) { const P = PINN[pin], rr = P[2] * (0.45 + 1.4 * ss(P[3], P[3] - 150, y)) + (fbm(x * 0.07, y * 0.05, z * 0.07) - 0.5) * 7; d = max(d, -max(hypot(x - P[0], z - P[1]) - rr, y - P[3])); }
+          if (nearShip) {
+            // the gully behind the ship: a notch 30 m wide cut 45 m into the wall, deepest at shelf level and closing upward
+            const gd = 46 * ss(-196, -280, y), g = max(abs(z - SHIP[2]) - 15 + (fbm(x * 0.06, y * 0.06, 9) - 0.5) * 8, x - (xf + gd), -297 + 0.25 * (x - xf) - y);
+            if (y > -300 && y < -190) d = min(d, g);
+            // a rock fin on the south lip of the gully hides the ship from the south
+            if (y < -236 && y > -330) d = max(d, -max(abs(z - (SHIP[2] + 30)) - 5 - (y < -297 ? 6 : 0), xf - 30 * ss(-236, -290, y) - x, y + 236));
+            // the 40 m hull: bow down inside the gully, stern out on the shelf, heeled over
+            let lx = x - (SHIP[0] + 14), ly = y - SHIP[1], lz = z - SHIP[2];
+            const cp = cos(0.2), sp = sin(0.2); [lx, ly] = [cp * lx + sp * ly, -sp * lx + cp * ly];
+            const cr = cos(0.4), sr = sin(0.4); [ly, lz] = [cr * ly + sr * lz, -sr * ly + cr * lz];
+            const w = 5 * min(1, (20 - lx) / 9 + 0.12), hull = max(abs(lx) - 20, abs(ly) - 5, abs(lz) - w);
+            const cabin = max(abs(lx + 9) - 5, abs(ly - 7) - 2.5, abs(lz) - 3.2);
+            if (y > -306 && y < -268) d = max(d, -min(hull, cabin));
+          }
+        }
+        if (funnel && y > -92 && y < -60) {
+          // the hall mouth: a resurgence cave that widens from the conduit to a 45 m wide, 22 m high opening in the cliff
+          const t = clamp((-344 - x) / 22, 0, 1), hw = mix(9, 23, t) * (0.85 + 0.3 * fbm(x * 0.08, y * 0.08, 5));
+          d = min(d, max(abs(z - 60) - hw, -88 + 3 * (1 - t) - y, y - mix(-79, -66, t) + 4 * (abs(z - 60) / hw) * (abs(z - 60) / hw), -344 - x - 40, x + 340));
+        }
+        if (cut && y < -372) {
+          // the undercut at the cliff foot where the home's crack opens
+          const e = hypot((z - 152) / 42, (x - xe - 4) / 30, (y + 399) / 22);
+          d = min(d, max((e - 1) * 22, bedY(xe - 20, z) - 2 - y));
         }
         if (anyT) for (let k = 0; k < TUBES.length; k++) if (t2[k] < 6) { const a = TUBES[k]; d = min(d, seg3(x, y, z, a) - a[6] + (fbm(x * 0.15, y * 0.15, z * 0.15) - 0.5) * 2); }
-        if (nearHome && abs(y - HOME[1]) < HOME[4] + 12) {
-          const qy = abs(y - HOME[1]) - HOME[4], r = 16;
-          const c = hypot(max(hx + r, 0), max(qy + r, 0), max(hz + r, 0)) + min(max(hx + r, qy + r, hz + r), 0) - r;
-          d = min(d, c + (fbm(x * 0.05, y * 0.05, z * 0.05) - 0.5) * 10);
-        }
-        if (nearWreck && abs(y - WRECK[1]) < WRECK[4] + 8) {
-          const e = hypot((x - WRECK[0]) / WRECK[3], (y - WRECK[1]) / WRECK[4], (z - WRECK[2]) / WRECK[5]);
-          d = min(d, (e - 1) * WRECK[4] + (fbm(x * 0.06, y * 0.06, z * 0.06) - 0.5) * 8);
-          // the wreck: a 40 m hull lying heeled over on the floor
-          let lx = x - WRECK[0], ly = y - (WRECK[1] - 13), lz = z - WRECK[2];
-          const cy = cos(0.55), sy = sin(0.55); [lx, lz] = [cy * lx + sy * lz, -sy * lx + cy * lz];
-          const cr = cos(0.3), sr = sin(0.3); [ly, lz] = [cr * ly + sr * lz, -sr * ly + cr * lz];
-          const w = 5 * min(1, (20 - lx) / 9 + 0.12), hull = max(abs(lx) - 20, abs(ly) - 5, abs(lz) - w);
-          const mast = max(hypot(lx + 4, lz) - 1.6, abs(ly - 10) - 9);
-          d = max(d, -min(hull, mast));
+        for (const R of EGGROOM) if (abs(x - R[0]) < 14 && abs(z - R[2]) < 14) d = min(d, hypot(x - R[0], (y - R[1]) * 1.3, z - R[2]) - R[3]);
+        if (anyS) for (let k = 0; k < SLOTS.length; k++) if (s2[k] < 5) { const a = SLOTS[k], hh = a[7] * (0.55 + 0.9 * fbm(x * 0.05, 6, z * 0.05)); d = min(d, max(s2[k] + (a[8] ? a[6] * 0.7 * clamp((y - sf[k]) / hh, 0, 1) : 0), sf[k] - y, y - sf[k] - hh)); }
+        if (nearHome && y < -350) {
+          let e = 1e9; for (const b of HBLOB) e = min(e, (hypot((x - b[0]) / b[3], (y - b[1]) / b[4], (z - b[2]) / b[5]) - 1) * min(b[3], b[4], b[5]));
+          const fl = -401 - 7 * ss(30, 8, hypot(x + 236, z - 66)) + 9 * (fbm(x * 0.055, 3, z * 0.055) - 0.42);
+          d = min(d, max(e + (fbm(x * 0.05, y * 0.05, z * 0.05) - 0.5) * 9, fl - y));
+          for (const c of HCOL) d = max(d, -(hypot(x - c[0] - c[3] * (y + 400), z - c[1] - c[4] * (y + 400)) - c[2] * (1 + 0.9 * ss(-380, -404, y) + 0.7 * ss(-385, -366, y))));
         }
         D[o] = clamp(d, -8, 8);
       }
@@ -180,6 +247,7 @@ async function fillDensity(say) {
     if (iz % 16 === 15) await say('正在生成地形… ' + round(iz / NZ * 80) + '%');
   }
 }
+
 
 // ---------------------------------------------------------------- naive surface nets (same method as the main game)
 function surfaceNets(nx, ny, nz) {
@@ -211,38 +279,42 @@ function surfaceNets(nx, ny, nz) {
   return { pos, nv, idx, ni };
 }
 
-// ---------------------------------------------------------------- pillars, pipe lattice, pipe-net decks (simple cylinders)
-const PILLARS = [];   // x z r
+// ---------------------------------------------------------------- pillars, pipe lattice, deep frames (simple cylinders)
 const PGRID = [];
 for (let j = 0; j < 6; j++) for (let i = 0; i < 6; i++) {
   const x = PC[0] - 125 + i * 50 + (ih(i, 1, j) - 0.5) * 18, z = PC[1] - 125 + j * 50 + (ih(i, 2, j) - 0.5) * 18, r = 4 + ih(i, 3, j) * 2.2;
-  let ok = pit2(x, z) < -16;
-  for (const dk of DECKS) if (hypot(x - dk[1], z - dk[2]) < DECKR + 4) ok = false;
-  if (hypot(x + 372, z - 60) < 22) ok = false;
-  PGRID.push(ok ? [x, z, r] : null); if (ok) PILLARS.push([x, z, r]);
+  let ok = x < wallX(z) - 30;
+  for (let k = 0; k < SHELVES.length; k++) if (x > wallX(z) - shelfW(SHELVES[k], z, k) - 16) ok = false;
+  for (const P of PINN) if (hypot(x - P[0], z - P[1]) < P[2] * 2 + 14) ok = false;
+  if (hypot(x + 380, z - 60) < 26) ok = false;
+  if ((i === 2 || i === 3) && (j === 2 || j === 3)) ok = false;       // 柱群中间空出一个 100 米的天井
+  const snapped = i === 1 && j === 3;                                 // 一根在 250 米深处折断的柱子：上半截还挂在横撑上
+  const p = ok ? [x, z, r, 3, snapped ? -250 : PFLOOR - 24] : null;
+  PGRID.push(p); if (p) PILLARS.push(p);
 }
 const CYL = [];       // ax ay az bx by bz r sides shade
-for (const p of PILLARS) CYL.push([p[0], PFLOOR - 6, p[1], p[0], 3, p[1], p[2], 14, 0.82]);
+for (const p of PILLARS) CYL.push([p[0], p[4], p[1], p[0], p[3], p[1], p[2], 14, 0.82]);
+CYL.push([-592, -352, 92, -530, -347, 150, 5.2, 14, 0.82]);   // 折断的下半截，横倒在两座垃圾山之间的谷上
 { // 管网：柱子之间的横管和斜撑（水深 30 到 70 米）
   const LV = [-30, -50, -70];
-  const link = (a, b) => {
+  const link = (a, b, i, j, ax) => {
     if (!a || !b) return;
     for (const y of LV) CYL.push([a[0], y, a[1], b[0], y, b[1], 1.3, 6, 0.6]);
     for (let k = 0; k < 2; k++) { CYL.push([a[0], LV[k], a[1], b[0], LV[k + 1], b[1], 1, 6, 0.6]); CYL.push([a[0], LV[k + 1], a[1], b[0], LV[k], b[1], 1, 6, 0.6]); }
+    // 深处的横撑：每隔 80 米一圈，每格只有一根粗管，随机缺掉三成，格子中间全是空的
+    for (const y of [-150, -230, -310]) if (ih(i * 7 + ax, y, j) > 0.3 && (y > -250 || (a[4] < -300 && b[4] < -300))) CYL.push([a[0], y, a[1], b[0], y, b[1], 1.5, 6, 0.6]);
+    // 最外面两排在竖直面里加交叉斜撑
+    if ((ax === 0 && (j === 0 || j === 5)) || (ax === 1 && (i === 0 || i === 5))) for (const y of [-150, -230]) if (a[4] < -300 && b[4] < -300) { CYL.push([a[0], y, a[1], b[0], y - 80, b[1], 1.1, 6, 0.6]); CYL.push([a[0], y - 80, a[1], b[0], y, b[1], 1.1, 6, 0.6]); }
   };
-  for (let j = 0; j < 6; j++) for (let i = 0; i < 6; i++) { if (i < 5) link(PGRID[i + 6 * j], PGRID[i + 1 + 6 * j]); if (j < 5) link(PGRID[i + 6 * j], PGRID[i + 6 * j + 6]); }
+  for (let j = 0; j < 6; j++) for (let i = 0; i < 6; i++) { if (i < 5) link(PGRID[i + 6 * j], PGRID[i + 1 + 6 * j], i, j, 0); if (j < 5) link(PGRID[i + 6 * j], PGRID[i + 6 * j + 6], i, j, 1); }
 }
-{ // 管网层：一整层密管，只有一个被撞开的大洞能过
-  const ok = (x, z, dk) => pit2(x, z) < 4 && hypot(x - dk[1], z - dk[2]) > DECKR;
-  for (const dk of DECKS) for (let ax = 0; ax < 2; ax++) for (let u = -147; u <= 147; u += 7) {
-    let s = null;
-    for (let v = -156; v <= 156; v += 4) {
-      const x = PC[0] + (ax ? u : v), z = PC[1] + (ax ? v : u), good = v < 156 && ok(x, z, dk);
-      if (good && s === null) s = v;
-      if (!good && s !== null) { const e = v - 4; if (e > s) CYL.push(ax ? [PC[0] + u, dk[0], PC[1] + s, PC[0] + u, dk[0], PC[1] + e, 0.9, 5, 0.55] : [PC[0] + s, dk[0], PC[1] + u, PC[0] + e, dk[0], PC[1] + u, 0.9, 5, 0.55]); s = null; }
-    }
+{ // 蓝洞岩檐底下挂着的钟乳石
+  for (let k = 0; k < LEDGES.length; k++) for (let n = 0; n < 4; n++) {
+    const L = LEDGES[k], a = L[1] + (n - 1.5) * L[2] * 0.42, r = holeR(L[0]) - L[3] * 0.55 - ih(k, n, 1) * 3, len = 6 + ih(k, n, 2) * 5;
+    CYL.push([HC[0] + cos(a) * r, L[0] - 1, HC[1] + sin(a) * r, HC[0] + cos(a) * r, L[0] - 3 - len, HC[1] + sin(a) * r, 1.1 + ih(k, n, 3) * 0.5, 6, 0.9]);
   }
 }
+
 
 function buildMesh() {
   const sn = surfaceNets(NX, NY, NZ);
@@ -271,28 +343,31 @@ const ZONES = [
   { n: '浅水礁区', s: '现有的后花园 · 水深 0 到 45 米', fog: [0.24, 0.6, 0.76], vis: 170, up: 0.7, at: null },
   { n: '小丑鱼之家', s: '起点 · 石拱门边的海葵', fog: [0.24, 0.6, 0.76], vis: 170, up: 0.7, at: [-40, -36, 44] },
   { n: '海藻森林', s: '浅水区里的另一处景点', fog: [0.2, 0.55, 0.6], vis: 160, up: 0.7, at: [-5, -30, -80] },
-  { n: '大蓝洞', s: '会呼吸的洞 · 洞口直径 60 米 · 洞沿水深 25 米', fog: [0.1, 0.34, 0.6], vis: 150, up: 0.9, at: [HC[0], -22, HC[1]] },
+  { n: '大蓝洞', s: '会呼吸的洞 · 洞口直径 60 米 · 洞沿水深 25 米', fog: [0.1, 0.34, 0.6], vis: 130, up: 0.9, at: [HC[0], -22, HC[1]] },
   { n: '吸入通道', s: '正式游戏里这一段是被吸下去、眼前一黑', fog: [0.03, 0.09, 0.17], vis: 90, up: 0, at: null },
-  { n: '潜水员区', s: '巨柱区最上层 · 水深 0 到 30 米 · 能看到人类潜水员', fog: [0.2, 0.5, 0.74], vis: 240, up: 0.8, at: [-470, -14, 60] },
-  { n: '管网', s: '交错的管道 · 水深 30 到 70 米', fog: [0.13, 0.38, 0.62], vis: 240, up: 1.0, at: [-470, -50, 60] },
-  { n: '巨柱区', s: '巨柱大厅 · 岔路口 · 水深 80 米', fog: [0.08, 0.26, 0.44], vis: 240, up: 1.4, at: [-385, -80, 60] },
-  { n: '巨柱深处', s: '往下没有提示 · 三层管网各有一个破洞 · 水深 110 到 260 米', fog: [0.05, 0.15, 0.27], vis: 200, up: 1.2, at: [-500, -180, 60] },
-  { n: '大梭鱼层', s: '病态大梭鱼出没 · 水深 260 到 320 米', fog: [0.07, 0.11, 0.14], vis: 150, up: 0.6, at: [-500, -290, 60] },
-  { n: '沉船', s: '侧面支路尽头 · 破镜子在这里', fog: [0.07, 0.1, 0.11], vis: 110, up: 0, at: [WRECK[0], WRECK[1], WRECK[2]] },
-  { n: '污染区', s: '巨柱区最底端 · 垃圾堆成迷宫 · 水深 320 到 400 米', fog: [0.17, 0.18, 0.07], vis: 90, up: 0.3, at: [-480, -370, 60] },
-  { n: '荧光区', s: '发光的家 · 同类被困在这里 · 水深 390 米', fog: [0.02, 0.06, 0.17], vis: 140, up: 0, at: [HOME[0], HOME[1], HOME[2]] },
-  { n: '鱼卵隧道', s: '只能往上 · 一路冲回出生的小洞', fog: [0.03, 0.09, 0.13], vis: 70, up: 0, at: [-120, -200, 50] },
-  { n: '其他支路', s: '以后再做', fog: [0.05, 0.12, 0.2], vis: 90, up: 0, at: [-450, -82, -100] },
+  { n: '潜水员区', s: '巨柱区最上层 · 水深 0 到 30 米 · 能看到人类潜水员', fog: [0.2, 0.5, 0.74], vis: 200, up: 0.8, at: [-470, -14, 45] },
+  { n: '管网', s: '交错的管道 · 水深 30 到 70 米', fog: [0.13, 0.38, 0.62], vis: 200, up: 1.0, at: [-470, -50, 45] },
+  { n: '巨柱区', s: '巨柱大厅 · 岔路口 · 水深 80 米', fog: [0.08, 0.26, 0.44], vis: 150, up: 1.4, at: [-378, -80, 60] },
+  { n: '巨柱深处', s: '往下没有提示 · 崖壁上一层层突出的岩架 · 水深 110 到 260 米', fog: [0.05, 0.15, 0.27], vis: 130, up: 1.2, at: [-470, -180, 45] },
+  { n: '大梭鱼层', s: '病态大梭鱼出没 · 水深 260 到 320 米', fog: [0.07, 0.11, 0.14], vis: 130, up: 0.6, at: [-520, -290, 45] },
+  { n: '沉船', s: '落在大岩架上，船头插进崖壁的沟里 · 破镜子在这里', fog: [0.07, 0.1, 0.11], vis: 130, up: 0.3, at: [SHIP[0], -284, SHIP[2]] },
+  { n: '污染区', s: '巨柱脚下的海底 · 垃圾堆成山，山谷像迷宫 · 水深 320 到 400 米', fog: [0.17, 0.18, 0.07], vis: 90, up: 0.3, at: [-510, -338, 45] },
+  { n: '荧光区', s: '发光的家 · 同类被困在这里 · 水深 390 米', fog: [0.02, 0.06, 0.17], vis: 140, up: 0, at: [-236, -388, 62] },
+  { n: '鱼卵隧道', s: '只能往上 · 一路冲回出生的小洞，出口是一条窄缝', fog: [0.03, 0.09, 0.13], vis: 70, up: 0, at: [-158, -180, 60] },
+  { n: '其他支路', s: '以后再做', fog: [0.05, 0.12, 0.2], vis: 90, up: 0, at: [-392, -74, 150] },
 ];
 const Z = { reef: 0, clown: 1, kelp: 2, hole: 3, throat: 4, divers: 5, lattice: 6, hall: 7, mid: 8, barra: 9, wreck: 10, poll: 11, home: 12, egg: 13, stub: 14 };
 function zoneAt(x, y, z, prev) {
-  if (y < -48) for (let i = 0; i + 1 < EGG.length; i++) if (seg3(x, y, z, [...EGG[i], ...EGG[i + 1]]) < 9 && !(x < -196 && y < -360)) return Z.egg;
-  if (x > -347 && x < -180 && y < -360 && abs(z - 50) < 60) return Z.home;
-  if (z < PC[1] - PH + 6 && abs(x + 560) < 45 && y < -255) return Z.wreck;
-  if (z < PC[1] - PH + 6 && abs(x + 450) < 14 && y < -60 && y > -100) return Z.stub;
-  if (pit2(x, z) < 14 && x < -350) return y > -30 ? Z.divers : y > -72 ? Z.lattice : y > -110 ? Z.hall : y > -260 ? Z.mid : y > -320 ? Z.barra : Z.poll;
-  if (x < -262 && x > -372 && y < -60 && abs(z - 60) < 14) return Z.throat;
-  if (hypot(x - HC[0], z - HC[1]) < 62) return Z.hole;
+  if (x > -345 && x < -160 && y < -350 && z > -12 && z < 138) return Z.home;
+  if (y < -48 && x > -240) for (let i = 0; i + 1 < EGG.length; i++) if (seg3(x, y, z, [...EGG[i], ...EGG[i + 1]]) < 11) return Z.egg;
+  const xe = wallX(z), rh = hypot(x - HC[0], z - HC[1]);
+  if (hypot(x - SHIP[0], z - SHIP[2]) < 52 && y < -262 && y > -312) return Z.wreck;
+  if (x > xe - 4 && x < -340 && abs(z - 150) < 14 && y < -60 && y > -100) return Z.stub;
+  if (y < -368 && x < -320 && z > 70) return Z.poll;
+  if (x < xe + 34 && x < -344) return y > -30 ? Z.divers : y > -72 ? Z.lattice : y > -110 ? Z.hall : y > -260 ? Z.mid : y > -320 ? Z.barra : Z.poll;
+  if (rh < 62 && (y > -30 || rh < 48)) return Z.hole;
+  if (x < -262 && x > -348 && y < -70 && abs(z - 60) < 18) return Z.throat;
+  if (rh < 62) return Z.hole;
   if (x < -196) return prev;
   if (hypot(x + 40, z - 44) < 24) return Z.clown;
   if (hypot(x + 5, z + 80) < 42) return Z.kelp;
@@ -301,16 +376,17 @@ function zoneAt(x, y, z, prev) {
 // teleport spots: name, x y z, look-at x y z
 const SPOTS = [
   ['1 小丑鱼之家', -28, -37, 47, -46, -39, 46],
-  ['2 大蓝洞', -186, -17, 57, HC[0], -45, HC[1]],
-  ['3 巨柱大厅', -366, -80, 60, -500, -78, 60],
-  ['4 抬头看管网', -470, -84, 85, -500, -30, 40],
-  ['5 潜水员区', -400, -14, 60, -520, -20, 60],
-  ['6 巨柱深处', -520, -150, 20, -590, -235, 150],
-  ['7 大梭鱼层', -470, -285, 110, -560, -292, -90],
-  ['8 沉船', -560, -287, -176, -560, -296, -205],
-  ['9 污染区', -470, -366, 60, -362, -392, 50],
-  ['0 荧光区', -330, -393, 50, -200, -385, 50],
+  ['2 大蓝洞', -190, -18, 57, HC[0], -40, HC[1]],
+  ['3 巨柱大厅', -356, -82, 60, -500, -74, 55],
+  ['4 抬头看管网', -470, -84, 70, -500, -30, 30],
+  ['5 潜水员区', -410, -14, 45, -520, -20, 45],
+  ['6 巨柱深处', -500, -140, 60, -420, -230, -40],
+  ['7 大梭鱼层', -540, -275, 30, SHIP[0], -290, SHIP[2]],
+  ['8 沉船', -500, -276, -122, SHIP[0] + 8, -289, SHIP[2]],
+  ['9 污染区', -520, -352, 118, -440, -385, 135],
+  ['0 荧光区', -318, -396, 64, -236, -388, 62],
 ];
+
 
 // ---------------------------------------------------------------- WebGL
 const cv = document.getElementById('c'), gl = cv.getContext('webgl2', { antialias: true });
@@ -361,12 +437,9 @@ const sampleD = (x, y, z) => {
   const i = floor(fx), j = floor(fy), k = floor(fz), u = fx - i, v = fy - j, w = fz - k, o = i + NX * (j + NY * k), S = NX * NY;
   return mix(mix(mix(D[o], D[o + 1], u), mix(D[o + NX], D[o + NX + 1], u), v), mix(mix(D[o + S], D[o + S + 1], u), mix(D[o + S + NX], D[o + S + NX + 1], u), v), w);
 };
-function blocked(x, y, z, y0) {
-  if (y > -0.8 || x < -668 || sampleD(x, y, z) > -0.9) return true;
-  if (pit2(x, z) < 0) {
-    for (const p of PILLARS) if (hypot(x - p[0], z - p[1]) < p[2] + 1) return true;
-    for (const dk of DECKS) if ((y - dk[0]) * (y0 - dk[0]) <= 0 || abs(y - dk[0]) < 1.6) { if (hypot(x - dk[1], z - dk[2]) > DECKR - 2) return true; }
-  }
+function blocked(x, y, z) {
+  if (y > -0.8 || x < -745 || sampleD(x, y, z) > -0.9) return true;
+  if (x < -340) for (const p of PILLARS) if (y > p[4] && hypot(x - p[0], z - p[1]) < p[2] + 1) return true;
   return false;
 }
 function lookAt(tx, ty, tz) { const dx = tx - cam.x, dy = ty - cam.y, dz = tz - cam.z; cam.yaw = atan2(dx, -dz); cam.pitch = atan2(dy, hypot(dx, dz)); }
@@ -410,8 +483,8 @@ function buildMaps() {
   }
   c.putImageData(im, 0, 0);
 }
-const SIDE_LAB = [['浅水礁区', 0, -22], ['小丑鱼之家', -40, -52], ['大蓝洞', HC[0], -8], ['潜水员区', -510, -14], ['管网', -510, -50], ['巨柱大厅', -510, -88], ['巨柱深处', -510, -180], ['大梭鱼层', -510, -290], ['沉船', -600, -262], ['污染区', -510, -372], ['荧光区', -265, -392], ['鱼卵隧道', -95, -200]];
-const TOP_LAB = [['浅水礁区', 60, -20], ['小丑鱼之家', -40, 44], ['海藻森林', -5, -80], ['大蓝洞', HC[0], HC[1]], ['巨柱区', -510, 60], ['沉船（地下）', WRECK[0], WRECK[2]], ['荧光区（地下）', HOME[0], HOME[2] + 62], ['鱼卵隧道（地下）', -105, 34], ['外海', -676, 60]];
+const SIDE_LAB = [['浅水礁区', 0, -22], ['小丑鱼之家', -40, -52], ['大蓝洞', HC[0], -8], ['潜水员区', -520, -14], ['管网', -520, -50], ['巨柱大厅', -430, -88], ['巨柱深处', -520, -180], ['大梭鱼层', -600, -290], ['沉船', SHIP[0] + 6, -268], ['污染区', -520, -385], ['荧光区', -250, -385], ['鱼卵隧道', -110, -180], ['外海', -790, -200]];
+const TOP_LAB = [['浅水礁区', 60, -20], ['小丑鱼之家', -40, 44], ['海藻森林', -5, -80], ['大蓝洞', HC[0], HC[1]], ['巨柱区', -540, 45], ['沉船', SHIP[0] - 30, SHIP[2] - 14], ['荧光区（地下）', HOME[0], HOME[2] + 78], ['鱼卵隧道（地下）', -120, 22], ['外海', -790, 45], ['大断崖', -372, -40]];
 function drawMap(cvs, side, small) {
   const c = cvs.getContext('2d'), W = cvs.width, Hh = cvs.height, sx = W / NX, sy = Hh / (side ? NY : NZ);
   c.imageSmoothingEnabled = false; c.drawImage(side ? sideImg : topImg, 0, 0, W, Hh);
@@ -419,8 +492,7 @@ function drawMap(cvs, side, small) {
   if (!side) { // underground spaces, dashed
     c.strokeStyle = '#ffffffb0'; c.lineWidth = 1.2; c.setLineDash([5, 4]);
     c.strokeRect(X(HOME[0] - HOME[3]), Y(HOME[2] - HOME[5]), HOME[3] * 2 / VS * sx, HOME[5] * 2 / VS * sy);
-    c.beginPath(); c.ellipse(X(WRECK[0]), Y(WRECK[2]), WRECK[3] / VS * sx, WRECK[5] / VS * sy, 0, 0, 2 * PI); c.stroke();
-    c.beginPath(); for (const t of TUBES) { c.moveTo(X(t[0]), Y(t[2])); c.lineTo(X(t[3]), Y(t[5])); } c.stroke(); c.setLineDash([]);
+    c.beginPath(); for (const t of TUBES) { c.moveTo(X(t[0]), Y(t[2])); c.lineTo(X(t[3]), Y(t[5])); } for (const t of SLOTS) { c.moveTo(X(t[0]), Y(t[1])); c.lineTo(X(t[2]), Y(t[3])); } c.stroke(); c.setLineDash([]);
   }
   if (!small) {
     c.font = '600 15px system-ui, "PingFang SC", "Microsoft YaHei", sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle';
