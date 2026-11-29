@@ -166,25 +166,21 @@ for (let tries = 0; tries < 400 && COLS.length < HERO + 34; tries++) {
   if (COLS.some((c) => Math.hypot(c.x - x, c.z - z) < 36)) continue;
   column(x, z, 3.2 + rnd() * 3.8, rnd() < 0.3 ? 6 + rnd() * 6 : 0);
 }
-COLS.forEach(octa);
-
-// ---- overhead: a regular diamond net at -12, nodes pulled onto nearby columns, each octahedron
-// branching up into it
-const UY = -12, US = 30, nodes = new Map();
-for (let i = -5; i <= 5; i++) for (let j = 0; j <= 12; j++) {
-  if (((i + j) % 2 + 2) % 2) continue;
-  let p = [5 + i * US, UY, 14 + j * US];
-  const c = COLS.find((c) => Math.hypot(c.at(UY)[0] - p[0], c.z - p[2]) < 13);
-  if (c) { p = c.at(UY); c.node = i + ',' + j; }
-  nodes.set(i + ',' + j, p);
-}
-for (const [k, p] of nodes) {
-  const [i, j] = k.split(',').map(Number);
-  for (const [di, dj] of [[1, 1], [1, -1]]) { const q = nodes.get((i + di) + ',' + (j + dj)); if (q) seg(p, 0.6, q, 0.6, 'up'); }
-}
+// ---- overhead: one big continuous jacket lattice. Neighbouring columns are joined by braced panels
+// (horizontals at three levels, an X of diagonals in each bay), all above eye level, so looking up the
+// diagonals of panels running in different directions cross into a diamond pattern
+const LV = [-12, -32, -54], PAIRS = new Set();
 for (const c of COLS) {
-  const near = [...nodes].filter(([k]) => k !== c.node).map(([, p]) => [Math.hypot(p[0] - c.apex[0], p[2] - c.apex[2]), p]).sort((a, b) => a[0] - b[0]);
-  near.slice(0, 2).forEach(([d, p]) => { if (d < 45) seg(c.apex, 0.65, p, 0.55, 'up'); });
+  const near = COLS.filter((d) => d !== c).map((d) => [Math.hypot(d.x - c.x, d.z - c.z), d]).sort((a, b) => a[0] - b[0]);
+  near.slice(0, 3).forEach(([dist, d]) => { if (dist < 64) PAIRS.add(COLS.indexOf(c) < COLS.indexOf(d) ? c.x + ',' + c.z + '|' + d.x + ',' + d.z : d.x + ',' + d.z + '|' + c.x + ',' + c.z); });
+}
+const colAt = (k) => COLS.find((c) => c.x + ',' + c.z === k);
+for (const k of PAIRS) {
+  const [a, b] = k.split('|').map(colAt);
+  LV.forEach((y) => seg(a.at(y), 0.7, b.at(y), 0.7, 'up'));
+  for (let i = 0; i + 1 < LV.length; i++) {
+    seg(a.at(LV[i]), 0.55, b.at(LV[i + 1]), 0.55, 'up'); seg(a.at(LV[i + 1]), 0.55, b.at(LV[i]), 0.55, 'up');
+  }
 }
 
 // whatever punched the holes came this way: a channel through both holes where no pipe survived
@@ -705,6 +701,8 @@ fn dirF(rd: vec3f) -> f32 { return mix(0.05, 0.42, smoothstep(-1.0, 0.05, rd.y))
   let cth = dot(rd, SUN); let g = 0.55;
   let phase = (1.0 - g * g) / pow(1.0 + g * g - 2.0 * g * cth, 1.5) * 0.25;
   var T = vec3f(1.0); var acc = vec3f(0.0); let df = dirF(rd);
+  // looking up the water turns blue (not teal) and the light white; sideways it stays grey-green
+  let upT = mix(vec3f(1.0), vec3f(0.62, 0.78, 1.3), smoothstep(-0.05, 0.6, rd.y));
   let stepT = exp(-SIG * dt);
   for (var i = 0; i < n; i++) {
     let x = ro + rd * (f32(i) + jit) * dt;
@@ -712,14 +710,14 @@ fn dirF(rd: vec3f) -> f32 { return mix(0.05, 0.42, smoothstep(-1.0, 0.05, rd.y))
     let top = x.xz + SUN.xz / SUN.y * (-x.y);
     let cz = smoothstep(0.5, 0.72, n2(top * 0.2 + vec2f(u.cam.w * 0.03, -u.cam.w * 0.02)));
     let sh = smVis(x) * (0.02 + 2.6 * cz) * smoothstep(-110.0, -30.0, x.y) * (0.3 + 0.7 * smoothstep(-6.0, -40.0, x.y));
-    let Ls = wAmb(x.y) * df + SUNC * depthAtt(x.y) * sh * phase * 0.3;
+    let Ls = wAmb(x.y) * df * upT + SUNC * depthAtt(x.y) * sh * phase * 0.3;
     // a bright, denser layer in the top metres: the legs dissolve into it instead of ending at the surface
     let st = select(stepT, exp(-SIG * dt * (1.0 + 5.0 * smoothstep(-14.0, 0.0, x.y))), x.y > -14.0);
     acc += T * Ls * e * (1.0 - st);
     T *= st;
   }
   var col = src * T + acc;
-  if (dist > TMAX) { col += T * wAmb(ro.y + rd.y * TMAX) * df * encl(ro + rd * TMAX); }
+  if (dist > TMAX) { col += T * wAmb(ro.y + rd.y * TMAX) * df * upT * encl(ro + rd * TMAX); }
   col *= u.res.w;
   col = clamp(col * (2.51 * col + 0.03) / (col * (2.43 * col + 0.59) + 0.14), vec3f(0.0), vec3f(1.0));
   let uv = v.pos.xy / u.res.xy - 0.5;
