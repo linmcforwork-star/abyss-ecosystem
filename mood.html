@@ -108,6 +108,13 @@ fn volAt(p: vec3f) -> f32 {
   return mix(a, b, f) * 0.4 - 0.1;
 }
 `;
+const TREEFS = /*wgsl*/`
+@fragment fn fsTree(v: VO) -> @location(0) vec4f {
+  let t = floor(v.pos.xy / TN.xz); let l = v.pos.xy - t * TN.xz;
+  let p = TB0 + vec3f(l.x, t.x + t.y * TCOLS + 0.5, l.y) * TS;
+  return vec4f(clamp((tree0(p) + 0.1) / 0.6, 0.0, 1.0), 0.0, 0.0, 1.0);
+}
+`;
 const VOLFS = /*wgsl*/`
 @fragment fn fsVol(v: VO) -> @location(0) vec4f {
   let t = floor(v.pos.xy / VN.xz); let l = v.pos.xy - t * VN.xz;
@@ -161,7 +168,7 @@ fn carcass(p: vec3f, c: vec3f, yaw: f32, s: f32) -> f32 {
 const REEF = /*wgsl*/`
 const RC = mat2x2f(0.9131, 0.4078, -0.4078, 0.9131); const RD = mat2x2f(0.9394, 0.3429, -0.3429, 0.9394);
 const RA = mat2x2f(0.8253, 0.5646, -0.5646, 0.8253); const RB = mat2x2f(0.9004, 0.4350, -0.4350, 0.9004);
-fn tree(p0: vec3f) -> f32 {
+fn tree0(p0: vec3f) -> f32 {      // the real shape: only run once, for the bake
   var p = p0; var L = 1.0; var r = 0.17;
   var d = sdCap(p, vec3f(0.0), vec3f(0.0, L, 0.0), r * 1.3, r);
   for (var i = 0; i < 4; i++) {
@@ -170,6 +177,21 @@ fn tree(p0: vec3f) -> f32 {
     d = min(d, sdCap(p, vec3f(0.0), vec3f(0.0, L, 0.0), r, r * 0.8));
   }
   return d;
+}
+// the branching coral, worked out once into a small volume (slices as tiles); every colony in the scene looks it up
+@group(0) @binding(4) var ttex: texture_2d<f32>;
+@group(0) @binding(5) var tsmp: sampler;
+const TS = 0.03; const TN = vec3f(160.0, 128.0, 160.0); const TCOLS = 13.0; const TB0 = vec3f(-2.4, -0.3, -2.4);
+fn tree(p: vec3f) -> f32 {
+  let hw = TN * TS * 0.5; let bq = abs(p - TB0 - hw) - hw; let bd = length(max(bq, vec3f(0.0)));
+  if (bd > 0.3) { return bd + 0.1; }
+  let v = clamp((p - TB0) / TS, vec3f(0.5), TN - 0.5);
+  let fy = v.y - 0.5; let i0 = min(floor(fy), TN.y - 2.0); let f = fy - i0; let i1 = i0 + 1.0;
+  let asz = vec2f(TCOLS, ceil(TN.y / TCOLS)) * TN.xz;
+  let ta = vec2f(i0 - TCOLS * floor(i0 / TCOLS), floor(i0 / TCOLS)); let tb = vec2f(i1 - TCOLS * floor(i1 / TCOLS), floor(i1 / TCOLS));
+  let a = textureSampleLevel(ttex, tsmp, (ta * TN.xz + v.xz) / asz, 0.0).r;
+  let b = textureSampleLevel(ttex, tsmp, (tb * TN.xz + v.xz) / asz, 0.0).r;
+  return mix(a, b, f) * 0.6 - 0.1 + bd;
 }
 fn anemone(q: vec3f) -> f32 {
   let a = atan2(q.z, q.x); let ak = round(a / 0.6283) * 0.6283; let rr = rot(-ak) * q.xz; let t = vec3f(rr.x, q.y, rr.y);
@@ -646,11 +668,8 @@ const built = {};
 async function load(k) {
   if (!built[k]) {
     const g = zone.guesses[k];
-    let src = g.wgsl; const off = (Q.get('off') || '').split(',');      // ?off=heap,reef,kelp : leave a part out, to see what costs the frames
-    if (off.includes('heap')) src = src.replace('let tw = twigs(p);', 'let tw = vec2f(9.0, 6.0);');
-    if (off.includes('reef')) src = src.replace('let r = reef(p, hg);', 'let r = vec2f(9.0, 6.0);');
-    if (off.includes('kelp')) src = src.replace('let k = kelps(p, hg);', 'let k = 9.0;');
-    const mod = device.createShaderModule({ code: COMMON + src + RENDER + (g.vol ? VOLFS : '') });
+    const hasTree = g.wgsl.includes('fn treeAt');
+    const mod = device.createShaderModule({ code: COMMON + g.wgsl + RENDER + (g.vol ? VOLFS : '') + (hasTree ? TREEFS : '') });
     let errs = []; try { errs = (await mod.getCompilationInfo()).messages.filter((m) => m.type === 'error'); } catch (e) { /* some drivers drop this call; pipeline creation below still reports errors */ }
     if (errs.length) { console.error(errs.map((m) => m.lineNum + ':' + m.linePos + ' ' + m.message).join('\n')); fail('着色器错误：' + errs[0].lineNum + ' ' + errs[0].message); }
     const p = await device.createRenderPipelineAsync({ layout: 'auto', vertex: { module: mod, entryPoint: 'vs' }, fragment: { module: mod, entryPoint: 'fs', targets: [{ format: FMT }] } });
@@ -660,24 +679,28 @@ async function load(k) {
     const bp = enc.beginRenderPass({ colorAttachments: [{ view: hm.createView(), loadOp: 'clear', storeOp: 'store' }] });
     bp.setPipeline(pb); bp.draw(3); bp.end(); device.queue.submit([enc.finish()]);
     const entries = [{ binding: 0, resource: { buffer: ubuf } }, { binding: 1, resource: hm.createView() }];
-    if (g.vol && !off.includes('heap')) {       // bake the scene's distance volume once, a row of tiles at a time so no single draw is long
-      const [nx, ny, nz, cols] = g.vol, rows = Math.ceil(ny / cols);
+    // bake a distance volume once (slices as tiles), a row of tiles at a time so no single draw is long
+    const bakeVol = async (entry, [nx, ny, nz, cols]) => {
+      const rows = Math.ceil(ny / cols);
       const vt = device.createTexture({ size: [nx * cols, nz * rows], format: 'r8unorm', usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING });
-      const pv = await device.createRenderPipelineAsync({ layout: 'auto', vertex: { module: mod, entryPoint: 'vs' }, fragment: { module: mod, entryPoint: 'fsVol', targets: [{ format: 'r8unorm' }] } });
+      const pv = await device.createRenderPipelineAsync({ layout: 'auto', vertex: { module: mod, entryPoint: 'vs' }, fragment: { module: mod, entryPoint: entry, targets: [{ format: 'r8unorm' }] } });
       for (let r = 0; r < rows; r++) {
         const e2 = device.createCommandEncoder();
         const vp = e2.beginRenderPass({ colorAttachments: [{ view: vt.createView(), loadOp: r ? 'load' : 'clear', storeOp: 'store' }] });
         vp.setPipeline(pv); vp.setScissorRect(0, r * nz, nx * cols, nz); vp.draw(3); vp.end(); device.queue.submit([e2.finish()]);
         await device.queue.onSubmittedWorkDone();
       }
-      entries.push({ binding: 2, resource: vt.createView() }, { binding: 3, resource: device.createSampler({ magFilter: 'linear', minFilter: 'linear' }) });
-    }
+      return vt.createView();
+    };
+    const lin = () => device.createSampler({ magFilter: 'linear', minFilter: 'linear' });
+    if (g.vol) entries.push({ binding: 2, resource: await bakeVol('fsVol', g.vol) }, { binding: 3, resource: lin() });
+    if (hasTree) entries.push({ binding: 4, resource: await bakeVol('fsTree', [160, 128, 160, 13]) }, { binding: 5, resource: lin() });
     built[k] = { p, b: device.createBindGroup({ layout: p.getBindGroupLayout(0), entries }) };
   }
   vKey = k; G = zone.guesses[k]; pipeline = built[k].p; bind = built[k].b;
   $('zn').textContent = zone.name + ' · ' + G.label; $('mood').textContent = G.mood;
   for (const [n, b] of Object.entries(vBtn)) b.className = n === k ? 'on' : '';
-  history.replaceState(null, '', '?z=' + zKey + '&v=' + k + (Q.get('off') ? '&off=' + Q.get('off') : ''));
+  history.replaceState(null, '', '?z=' + zKey + '&v=' + k);
 }
 await load(vKey);
 const UD = new Float32Array(20);
