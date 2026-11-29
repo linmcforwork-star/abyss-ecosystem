@@ -425,11 +425,12 @@ if (SHOT) {
     const lp = ac.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = A.cut; lp.connect(out);
     const lfo = ac.createOscillator(); lfo.frequency.value = 0.07; const lg = ac.createGain(); lg.gain.value = A.cut * 0.4; lfo.connect(lg); lg.connect(lp.frequency); lfo.start();
     for (const [m, g] of [[1, 0.2], [1.005, 0.14], [A.ratio, 0.1], [A.ratio * 2.003, 0.05], [0.5, 0.2]]) {
-      const o = ac.createOscillator(); o.type = 'sawtooth'; o.frequency.value = A.f * m; const gn = ac.createGain(); gn.gain.value = g; o.connect(gn); gn.connect(lp); o.start();
+      const o = ac.createOscillator(); o.type = 'triangle'; o.frequency.value = A.f * m; const gn = ac.createGain(); gn.gain.value = g; o.connect(gn); gn.connect(lp); o.start();
     }
     const nb = ac.createBuffer(1, ac.sampleRate * 4, ac.sampleRate), nd = nb.getChannelData(0); let b = 0;
     for (let i = 0; i < nd.length; i++) { b = (b + 0.02 * (Math.random() * 2 - 1)) / 1.02; nd[i] = b * 3.5; }
-    const ns = ac.createBufferSource(); ns.buffer = nb; ns.loop = true; const ng = ac.createGain(); ng.gain.value = A.noise; ns.connect(ng); ng.connect(out); ns.start();
+    const ns = ac.createBufferSource(); ns.buffer = nb; ns.loop = true; const ng = ac.createGain(); ng.gain.value = A.noise * 0.25; const nf = ac.createBiquadFilter(); nf.type = 'lowpass'; nf.frequency.value = 140; nf.Q.value = 0.3;
+    const nf2 = ac.createBiquadFilter(); nf2.type = 'lowpass'; nf2.frequency.value = 140; ns.connect(nf); nf.connect(nf2); nf2.connect(ng); ng.connect(out); ns.start();
     if (A.glass) { const o = ac.createOscillator(); o.frequency.value = A.glass; const v = ac.createOscillator(); v.frequency.value = 0.13; const vg = ac.createGain(); vg.gain.value = 5; v.connect(vg); vg.connect(o.frequency); v.start();
       const gn = ac.createGain(); gn.gain.value = 0.012; o.connect(gn); gn.connect(out); gn.connect(dl); o.start(); }
     const ctx0 = ac;
