@@ -493,7 +493,8 @@ function frame(dt) {
   gl.uniform4f(UL(P1, 'lineC'), mix(0.05, 0.75, fogNow.line), mix(0.07, 0.92, fogNow.line), mix(0.09, 1, fogNow.line), mix(0.55, 0.95, fogNow.line));
   gl.drawElements(gl.TRIANGLES, nIdx, gl.UNSIGNED_INT, 0);
   // HUD
-  hud.innerHTML = '<b>' + zt.n + '</b><br>水深 ' + round(-cam.y) + ' 米' + (fogOn ? '' : ' · 雾已关');
+  frame.fa = (frame.fa || 0) + dt; frame.fn = (frame.fn || 0) + 1; if (frame.fa > 0.5) { frame.fps = round(frame.fn / frame.fa); frame.fa = frame.fn = 0; }
+  hud.innerHTML = '<b>' + zt.n + '</b><br>水深 ' + round(-cam.y) + ' 米' + (fogOn ? '' : ' · 雾已关') + '<br>' + (frame.fps || '–') + ' 帧/秒';
   ZONES.forEach((z, i) => {
     const t = tags[i]; if (!t) return;
     const x = z.at[0], y = z.at[1], zz = z.at[2], cw = VP[3] * x + VP[7] * y + VP[11] * zz + VP[15], dist = hypot(x - cam.x, y - cam.y, zz - cam.z);
@@ -520,7 +521,7 @@ function frame(dt) {
   if (SHOT) { $('keys').style.display = 'none'; zone = zoneAt(cam.x, cam.y, cam.z, Z.reef); if (Qs.get('map') === '1') { mapOn = true; showPanel(true); $('go').parentElement.style.display = 'none'; } }
   else showPanel(true);
   let last = performance.now();
-  const loop = (t) => { frame(min(0.05, (t - last) / 1000)); last = t; window.READY = (window.READY || 0) + 1; requestAnimationFrame(loop); };
+  const loop = (t) => { frame(min(0.25, (t - last) / 1000)); last = t; window.READY = (window.READY || 0) + 1; requestAnimationFrame(loop); };
   requestAnimationFrame(loop);
 })();
 </script>
