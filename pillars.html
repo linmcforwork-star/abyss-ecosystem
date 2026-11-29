@@ -1013,12 +1013,10 @@ function eyeIntro(t) {
   // blinks: one quick one while it is still a slit; two quick and a slower one in the blur
   const shut = Math.min(1, 0.95 * bump(1.1, 0.05) + 0.97 * bump(2.75, 0.07) + 0.85 * bump(3.08, 0.045) + 0.95 * bump(3.95, 0.085));
   eye.lid = t < 2.3 ? 1 : Math.max(0, (level + shiver + breath) * (1 - shut));
-  // the last blink, at the instant the view settles, is a real one: the upper lid comes down fast to the
-  // lower lid, which only rises a little; shut for 0.8 s; then the upper lid lifts quickly and the
-  // lower one eases down more slowly, all the way open
-  const sT = sm(5.0, 5.08, o) * (1 - sm(5.88, 6.4, o)), sB = sm(5.0, 5.08, o) * (1 - sm(5.88, 6.8, o));
-  eye.bot = eye.lid + (0.194 - eye.lid) * sB;   // the lids meet about 35 % up from the bottom of the screen
-  eye.top = eye.lid + (-1.25 * eye.bot - eye.lid) * sT;
+  // the last blink, at the instant the view settles: shut fast, held 0.8 s, then calmly all the way open.
+  // Both lids move together about the middle, like the other blinks (a lower meeting line was tried and dropped)
+  const sL = sm(5.0, 5.08, o) * (1 - sm(5.88, 6.45, o));
+  eye.top = eye.bot = eye.lid * (1 - sL);
   eye.blur = t < 2.3 ? 0 : 1 - sm(3.2, 5.4, o);
   const g = o - 2.4;
   eye.ghost = g < 0 ? 0.045 : 0.045 * Math.exp(-g * 0.55) * Math.cos(g * Math.PI / 0.95);
