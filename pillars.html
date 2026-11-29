@@ -1007,7 +1007,7 @@ function eyeIntro(t) {
   const breath = 0.014 * Math.sin(o * 2 * Math.PI * 0.42 + 0.6) * smj(0.5, 1.0, o) * (1 - smj(1.2, 3.9, o));   // calmer and calmer: gone by the last blink
   // nothing even: a slit, a little more, then two quick blinks and a slower one, each coming back a bit wider
   // (20 -> 37 -> 44 -> 56 %), and only once the view is sharp the rest of the way
-  const level = 0.12 * sm(0.05, 0.35, o) + 0.08 * sm(1.5, 1.8, o) + 0.17 * sm(2.72, 2.78, o) + 0.07 * sm(3.06, 3.1, o) + 0.12 * sm(3.92, 3.98, o) - 0.045 * sm(4.25, 4.85, o) + 0.485 * sm(5.2, 5.3, o);   // after the third blink the lids sink back a touch while the view recovers
+  const level = 0.12 * sm(0.05, 0.35, o) + 0.08 * sm(1.5, 1.8, o) + 0.17 * sm(2.72, 2.78, o) + 0.07 * sm(3.06, 3.1, o) - 0.035 * sm(3.3, 3.8, o) + 0.155 * sm(3.92, 3.98, o) - 0.045 * sm(4.25, 4.85, o) + 0.485 * sm(5.2, 5.3, o);   // after the third blink the lids sink back a touch while the view recovers
   // blinks: one quick one while it is still a slit; two quick and a slower one in the blur; and at the moment
   // everything turns sharp one calm, slower blink that opens all the way
   // blinks: one quick one while it is still a slit; two quick and a slower one in the blur
