@@ -1209,7 +1209,7 @@ struct VO { @builtin(position) cp: vec4f, @location(0) wp: vec3f };
 
 // ---------------------------------------------------------------- sprites: bubbles (alpha) and drifting particles (additive)
 const W_SPR = S_B + /*wgsl*/`
-struct VO { @builtin(position) cp: vec4f, @location(0) uv: vec2f, @location(1) @interpolate(flat) pr: vec4f, @location(2) wp: vec3f };
+struct VO { @builtin(position) cp: vec4f, @location(0) uv: vec2f, @location(1) @interpolate(flat) pr: vec4f, @location(2) wp: vec3f, @location(3) @interpolate(flat) gl: f32 };
 fn quad(i: u32) -> vec2f { return vec2f(f32(i & 1u), f32(i >> 1u)) * 2. - 1.; }
 @vertex fn vsBub(@builtin(vertex_index) vi: u32, @location(0) a: vec4f, @location(1) b: vec4f) -> VO {
   var o: VO; let q = quad(vi); let t = g.cam.w;
@@ -1286,6 +1286,8 @@ fn quad(i: u32) -> vec2f { return vec2f(f32(i & 1u), f32(i >> 1u)) * 2. - 1.; }
   let fade = ss(B * .5, B * .32, d) * ss(.6, 2.5, d) * min(1., sz / (d * .0011)) * ss(-.3, -1.5, p.y) * sqrt(s0 / (s0 + ext));
   let tw = .6 + .4 * sin(t * (1. + a.w * 2.) + a.x * 100.);
   o.pr = vec4f(fade * tw, shadow1(p), a.w, d);
+  // at night the water the swimmer has stirred lights up for a moment: the specks near the wake glow blue (sea sparkle)
+  o.gl = nite() * g.wk.w * ss(5., .6, min(distance(p, g.wk.xyz), d)) * ss(.6, 2.5, d) * (.4 + .6 * tw);
   return o;
 }
 @fragment fn fsSnow(i: VO) -> @location(0) vec4f {
@@ -1293,7 +1295,7 @@ fn quad(i: u32) -> vec2f { return vec2f(f32(i & 1u), f32(i >> 1u)) * 2. - 1.; }
   let m = ss(1., .2, r);
   let z = zone(i.wp);
   let c = (sunE(i.wp.y, z) * i.pr.y * .8 + amb(i.wp, vec3f(0., 1., 0.), 1., z) * .3) * mix(vec3f(1.), vec3f(.7, 1., .9), i.pr.z);
-  return vec4f(min(max(c * m * m * i.pr.x * exp(-SIG.g * i.pr.w), vec3f(0.)), vec3f(8.)), 0.);
+  return vec4f(min(max(c * m * m * i.pr.x * exp(-SIG.g * i.pr.w) + vec3f(.12, .5, 1.) * (i.gl * m * m * 5.), vec3f(0.)), vec3f(8.)), 0.);
 }
 `;
 
