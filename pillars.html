@@ -56,9 +56,7 @@ canvas { position: fixed; inset: 0; width: 100%; height: 100%; display: block; c
 // ============================================================================
 // scene constants (metres). Surface y = 0. The hall wall is the plane z = 0, the hall is z > 0.
 // ============================================================================
-const S = 40, X0 = 9, Z0 = 15;               // leg grid: spacing and the position of one leg
 const TUN_Y = -80;                              // tunnel axis height, it opens into the hall at z = 0
-const LEVELS = [-16, -34, -62];                 // brace levels above the hall; X panels between -34 and -62
 const Q = new URLSearchParams(location.search);
 const SHOT = Q.has('shot');
 const $ = (id) => document.getElementById(id);
@@ -83,16 +81,244 @@ function h31(x, y, z) {
   return fr(f(f(a + b) * c));
 }
 const hc = (a, b, c) => h31(a * 1.7 + 0.3, b * 2.3 + 0.9, c * 1.3 + 0.5);
-const legR = (ci, cj) => 4.6 + 1.4 * hc(ci, cj, 1);
+// ============================================================================
+// the structure. Words used here (the user's): 桩柱 = the thick upright columns, 管网 = the thin pipes
+// between them. Everything is a list of tapered capsules [a, ra, b, rb].
+// From the tunnel mouth forward (+z):
+//   z < 95    two or three thick columns, NO pipes between them; overhead a regular diamond net
+//   95..190   pipes appear in a flat layer below eye level (like a floor), few at first, then denser
+//   150..250  the layer gets diagonals, vertical pipes start, a second layer above eye level
+//   200..330  vertical pipe planes: side walls (y-z) and facing nets (x-z); a facing net with a hole
+//             punched through (broken pipes bent away), further on a second, bigger hole
+// Angles are kept to 0 / 45 / 90 degrees: asymmetric, but not random.
+// ============================================================================
+let rs = 11;
+const rnd = () => { rs = (rs * 16807) % 2147483647; return rs / 2147483647; };
+const V = {
+  add: (a, b) => [a[0] + b[0], a[1] + b[1], a[2] + b[2]], sub: (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]],
+  mul: (a, s) => [a[0] * s, a[1] * s, a[2] * s], lerp: (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t],
+  len: (a) => Math.hypot(a[0], a[1], a[2]), norm: (a) => { const l = Math.hypot(a[0], a[1], a[2]) || 1; return [a[0] / l, a[1] / l, a[2] / l]; },
+};
+const smj = (a, b, x) => { const k = Math.min(Math.max((x - a) / (b - a), 0), 1); return k * k * (3 - 2 * k); };
+const SEG = [], KIND = [];
+const seg = (a, ra, b, rb, kind) => { SEG.push([a, ra, b, rb]); KIND.push(kind); };
+const COLS = [];
+function column(x, z, r, tilt = 0) {
+  // tilt (degrees): the top leans to +x, from the tunnel it reads top right to bottom left
+  const c = { x, z, r, tx: Math.tan(tilt * Math.PI / 180) };
+  c.at = (y) => [c.x + c.tx * (y - TUN_Y), y, c.z];
+  COLS.push(c); seg(c.at(-236), r * 1.06, c.at(14), r * 0.9, 'col'); return c;
+}
+// overhead: an octahedron on each column (two square pyramids base to base, an X across the middle square)
+function octa(c) {
+  const yc = -41 + (rnd() - 0.5) * 8, hh = 15 + rnd() * 5, s = 9 + rnd() * 4 + c.r * 0.6, th = (rnd() < 0.5 ? 0 : 0.25) * Math.PI;
+  const r = 0.5 + 0.05 * c.r;
+  const A = c.at(yc + hh), B = c.at(yc - hh), C = c.at(yc);
+  const P = [0, 1, 2, 3].map((k) => [C[0] + s * Math.cos(th + k * Math.PI / 2), yc, C[2] + s * Math.sin(th + k * Math.PI / 2)]);
+  for (let k = 0; k < 4; k++) { seg(P[k], r, P[(k + 1) % 4], r, 'oct'); seg(P[k], r, A, r * 0.9, 'oct'); seg(P[k], r, B, r * 0.9, 'oct'); }
+  seg(P[0], r * 0.85, P[2], r * 0.85, 'oct'); seg(P[1], r * 0.85, P[3], r * 0.85, 'oct');
+  c.apex = A;
+}
+// a pipe cut by a round hole in its plane: the pieces outside stay, the broken ends are bent toward n
+function holedPipe(P, u0, y0, u1, y1, r, hole, n, kind) {
+  const R = hole.R * (0.85 + 0.3 * rnd());
+  const du = u1 - u0, dy = y1 - y0, L2 = du * du + dy * dy;
+  const fu = u0 - hole.u, fy = y0 - hole.y, B2 = fu * du + fy * dy, Cc = fu * fu + fy * fy - R * R, disc = B2 * B2 - L2 * Cc;
+  const whole = () => seg(P(u0, y0), r, P(u1, y1), r, kind);
+  if (disc <= 0) return whole();
+  const sq = Math.sqrt(disc), t1 = (-B2 - sq) / L2, t2 = (-B2 + sq) / L2;
+  if (t2 <= 0 || t1 >= 1) return whole();
+  const d3 = V.norm(V.sub(P(u1, y1), P(u0, y0)));
+  const end = (t, inward) => {   // bent in two steps, like a pipe pushed through
+    const p = P(u0 + du * t, y0 + dy * t), len = 1.8 + 2.4 * rnd(), ang = (55 + 25 * rnd()) * Math.PI / 180;
+    const k1 = V.norm(V.add(V.mul(inward, Math.cos(ang * 0.4)), V.mul(n, Math.sin(ang * 0.4))));
+    const m = V.add(p, V.mul(k1, len * 0.4));
+    const k2 = V.norm(V.add(V.mul(inward, Math.cos(ang)), V.mul(n, Math.sin(ang))));
+    seg(p, r, m, r * 0.95, kind); seg(m, r * 0.95, V.add(m, V.mul(k2, len * 0.6)), r * 0.8, kind);
+  };
+  if (t1 > 0) { seg(P(u0, y0), r, P(u0 + du * t1, y0 + dy * t1), r, kind); end(t1, d3); }
+  if (t2 < 1) { seg(P(u0 + du * t2, y0 + dy * t2), r, P(u1, y1), r, kind); end(t2, V.mul(d3, -1)); }
+}
+// a vertical pipe net between two columns, facing the swimmer (x-z plane of the user's axes)
+function facingNet(ca, cb, yt, yb, sp, hole) {
+  const a = ca.at(yb), b = cb.at(yb);
+  const W = Math.hypot(b[0] - a[0], b[2] - a[2]), e = [(b[0] - a[0]) / W, 0, (b[2] - a[2]) / W];
+  let n = [-e[2], 0, e[0]]; if (n[2] < 0) n = V.mul(n, -1);   // the thing went through toward +z
+  const P = (U, Y) => [a[0] + e[0] * U, Y, a[2] + e[2] * U];
+  const h = { u: hole.u * W, y: hole.y, R: hole.R };
+  seg(P(0, yt), 0.85, P(W, yt), 0.85, 'frame'); seg(P(0, yb), 0.85, P(W, yb), 0.85, 'frame');
+  for (let u = sp; u < W - sp * 0.5; u += sp) holedPipe(P, u, yb, u, yt, 0.4, h, n, 'net');
+  for (let y = yb + sp; y < yt - sp * 0.5; y += sp) holedPipe(P, 0, y, W, y, 0.4, h, n, 'net');
+  // 45 degree braces in the outer bays only
+  holedPipe(P, 0, yt, yt - yb, yb, 0.6, h, n, 'net'); holedPipe(P, W, yt, W - (yt - yb), yb, 0.6, h, n, 'net');
+}
+
+// ---- the columns. Near the mouth: C1 thick, C2 leaning, C3 thinner and further back
+const C1 = column(16, 32, 7.5), C2 = column(-22, 50, 5.5, 12), C3 = column(46, 88, 4.2);
+const C4 = column(-40, 112, 6.5), C5 = column(12, 142, 5), C6 = column(56, 164, 4.8, 8), C7 = column(-32, 190, 4.6),
+  C8 = column(34, 218, 5.5), N1a = column(-28, 256, 5), N1b = column(40, 260, 5.4),
+  C9 = column(-58, 288, 4.6), C10 = column(70, 282, 5, 9), N2a = column(-24, 318, 5.2), N2b = column(44, 312, 4.8);
+// distant columns at the sides, in the fog
+const HERO = COLS.length;
+for (let tries = 0; tries < 400 && COLS.length < HERO + 34; tries++) {
+  const x = -145 + rnd() * 290, z = 22 + rnd() * 340;
+  if (Math.abs(x - 6) < 78 && z < 345) continue;
+  if (COLS.some((c) => Math.hypot(c.x - x, c.z - z) < 36)) continue;
+  column(x, z, 3.2 + rnd() * 3.8, rnd() < 0.3 ? 6 + rnd() * 6 : 0);
+}
+COLS.forEach(octa);
+
+// ---- overhead: a regular diamond net at -12, nodes pulled onto nearby columns, each octahedron
+// branching up into it
+const UY = -12, US = 30, nodes = new Map();
+for (let i = -5; i <= 5; i++) for (let j = 0; j <= 12; j++) {
+  if (((i + j) % 2 + 2) % 2) continue;
+  let p = [5 + i * US, UY, 14 + j * US];
+  const c = COLS.find((c) => Math.hypot(c.at(UY)[0] - p[0], c.z - p[2]) < 13);
+  if (c) { p = c.at(UY); c.node = i + ',' + j; }
+  nodes.set(i + ',' + j, p);
+}
+for (const [k, p] of nodes) {
+  const [i, j] = k.split(',').map(Number);
+  for (const [di, dj] of [[1, 1], [1, -1]]) { const q = nodes.get((i + di) + ',' + (j + dj)); if (q) seg(p, 0.6, q, 0.6, 'up'); }
+}
+for (const c of COLS) {
+  const near = [...nodes].filter(([k]) => k !== c.node).map(([, p]) => [Math.hypot(p[0] - c.apex[0], p[2] - c.apex[2]), p]).sort((a, b) => a[0] - b[0]);
+  near.slice(0, 2).forEach(([d, p]) => { if (d < 45) seg(c.apex, 0.65, p, 0.55, 'up'); });
+}
+
+// whatever punched the holes came this way: a channel through both holes where no pipe survived
+const H1 = [5.3, -80, 258], H2 = [4.6, -86, 315.5];
+function pathDist(p) {
+  const d = V.sub(H2, H1), t = Math.max(-1.2, Math.min(1.5, ((p[0] - H1[0]) * d[0] + (p[1] - H1[1]) * d[1] + (p[2] - H1[2]) * d[2]) / (d[0] ** 2 + d[1] ** 2 + d[2] ** 2)));
+  const R = 7 + 5 * smj(0, 1, t);
+  return V.len(V.sub(p, V.add(H1, V.mul(d, t)))) - R;
+}
+// ---- the pipe layers. A grid of nodes 10 m apart; each grid pipe is present with a probability that rises
+// with z; only pieces that are joined to a column (directly or through other pipes) are kept.
+function layer(y, x0, x1, z0, z1, sp, pOf, dOf, r, kind) {
+  const ni = Math.round((x1 - x0) / sp), nj = Math.round((z1 - z0) / sp), id = (i, j) => i + j * (ni + 1);
+  const P = (i, j) => [x0 + i * sp, y, z0 + j * sp];
+  const par = new Int32Array((ni + 1) * (nj + 1)).map((_, k) => k);
+  const find = (k) => { while (par[k] !== k) k = par[k] = par[par[k]]; return k; };
+  const E = [];
+  const edge = (i, j, i2, j2, zc, p) => { if (rnd() < p && pathDist(V.lerp(P(i, j), P(i2, j2), 0.5)) > 0) { E.push([i, j, i2, j2]); par[find(id(i, j))] = find(id(i2, j2)); } };
+  for (let j = 0; j <= nj; j++) for (let i = 0; i <= ni; i++) {
+    const z = z0 + j * sp;
+    if (i < ni) edge(i, j, i + 1, j, z, pOf(z));
+    if (j < nj) edge(i, j, i, j + 1, z + sp / 2, pOf(z + sp / 2));
+    if (i < ni && j < nj) { const pd = dOf(z + sp / 2); if (rnd() < 0.5) edge(i, j, i + 1, j + 1, z, pd); else edge(i + 1, j, i, j + 1, z, pd); }
+  }
+  const anchored = new Set();
+  for (let j = 0; j <= nj; j++) for (let i = 0; i <= ni; i++) {
+    const p = P(i, j);
+    if (COLS.some((c) => Math.hypot(c.at(y)[0] - p[0], c.z - p[2]) < c.r + sp * 0.75)) anchored.add(find(id(i, j)));
+  }
+  const keep = [];
+  for (const [i, j, i2, j2] of E) if (anchored.has(find(id(i, j)))) { seg(P(i, j), r, P(i2, j2), r, kind); keep.push([i, j], [i2, j2]); }
+  return { P, keep };
+}
+const LOW = -94, HIGH = -62;
+const low = layer(LOW, -62, 78, 96, 336, 10, (z) => 0.06 + 0.8 * smj(100, 230, z), (z) => 0.55 * smj(150, 240, z), 0.55, 'pipe');
+const high = layer(HIGH, -62, 78, 176, 336, 10, (z) => 0.7 * smj(190, 280, z), (z) => 0.45 * smj(220, 300, z), 0.5, 'pipe');
+// vertical pipes from the floor layer up to the upper one, at joints, more of them further in
+{ const seen = new Set(), up = new Set(high.keep.map((n) => high.P(...n)).map((p) => p[0] + ',' + p[2]));
+  for (const [i, j] of low.keep) {
+    const k = i + ',' + j; if (seen.has(k)) continue; seen.add(k);
+    const p = low.P(i, j);
+    if (!up.has(p[0] + ',' + p[2])) continue;   // only where both layers have a joint
+    if (rnd() < 0.55 * smj(160, 260, p[2]) && pathDist([p[0], (LOW + HIGH) / 2, p[2]]) > 0) seg(p, 0.5, [p[0], HIGH, p[2]], 0.5, 'pipe');
+  }
+}
+// side walls (y-z planes): vertical nets along x = -30 and x = +42, from z 200 on, rows every 8 m
+function sideWall(x, z0, z1, yb, yt, sp) {
+  for (let y = yb; y <= yt + 0.1; y += 8) if (rnd() < 0.85) seg([x, y, z0], 0.45, [x, y, z1], 0.45, 'pipe');
+  for (let z = z0; z <= z1 + 0.1; z += sp) if (rnd() < 0.6 * smj(z0 - 20, z0 + 60, z)) seg([x, yb, z], 0.45, [x, yt, z], 0.45, 'pipe');
+  for (let z = z0; z + (yt - yb) <= z1; z += sp * 2) if (rnd() < 0.5 * smj(z0, z0 + 80, z)) seg([x, yb, z], 0.4, [x, yt, z + (yt - yb)], 0.4, 'pipe');
+}
+sideWall(-30, 190, 318, LOW, HIGH, 10); sideWall(42, 218, 312, LOW, HIGH, 10);
+// facing nets with the holes, x-z planes. First: a hole about 20 m across; second: bigger
+facingNet(N1a, N1b, -50, -110, 3.6, { u: 0.49, y: -80, R: 10 });
+facingNet(N2a, N2b, -48, -114, 3.4, { u: 0.42, y: -86, R: 14 });
+
+// ---- uniform grid for the shader (and the CPU): 8 m cells; each cell lists the capsules that come within
+// GM of it, so a point in an empty cell is at least GM + (distance to the cell's corner sphere) from anything
+const CELL = 8, GM = 5, G0 = [-176, -248, -8], GN = [44, 34, 50], GCOUNT = GN[0] * GN[1] * GN[2];
+function segDist(p, s) {
+  const [a, ra, b, rb] = s;
+  const pa = [p[0] - a[0], p[1] - a[1], p[2] - a[2]], ba = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
+  const h = Math.max(0, Math.min(1, (pa[0] * ba[0] + pa[1] * ba[1] + pa[2] * ba[2]) / (ba[0] * ba[0] + ba[1] * ba[1] + ba[2] * ba[2])));
+  return Math.hypot(pa[0] - ba[0] * h, pa[1] - ba[1] * h, pa[2] - ba[2] * h) - (ra + (rb - ra) * h);
+}
+const { GOFF, GIDX } = (() => {
+  const lists = new Map(), hd = CELL * Math.sqrt(3) / 2;
+  SEG.forEach((s, si) => {
+    const [a, ra, b, rb] = s, m = Math.max(ra, rb) + GM + hd;
+    const lo = [0, 1, 2].map((k) => Math.max(0, Math.floor((Math.min(a[k], b[k]) - m - G0[k]) / CELL)));
+    const hi = [0, 1, 2].map((k) => Math.min(GN[k] - 1, Math.floor((Math.max(a[k], b[k]) + m - G0[k]) / CELL)));
+    for (let z = lo[2]; z <= hi[2]; z++) for (let y = lo[1]; y <= hi[1]; y++) for (let x = lo[0]; x <= hi[0]; x++) {
+      const c = [G0[0] + (x + 0.5) * CELL, G0[1] + (y + 0.5) * CELL, G0[2] + (z + 0.5) * CELL];
+      if (segDist(c, s) > GM + hd) continue;
+      const id = x + GN[0] * (y + GN[1] * z);
+      let l = lists.get(id); if (!l) lists.set(id, l = []); l.push(si);
+    }
+  });
+  const GOFF = new Uint32Array(GCOUNT + 1); let n = 0;
+  for (let i = 0; i < GCOUNT; i++) { GOFF[i] = n; n += (lists.get(i) || []).length; }
+  GOFF[GCOUNT] = n;
+  const GIDX = new Uint32Array(Math.max(n, 1));
+  for (const [i, l] of lists) GIDX.set(l, GOFF[i]);
+  return { GOFF, GIDX };
+})();
+const SEGF = new Float32Array(SEG.length * 8);
+SEG.forEach(([a, ra, b, rb], i) => SEGF.set([...a, ra, ...b, rb], i * 8));
+function sdStruct(x, y, z) {
+  const g = [Math.floor((x - G0[0]) / CELL), Math.floor((y - G0[1]) / CELL), Math.floor((z - G0[2]) / CELL)];
+  if (g.some((v, k) => v < 0 || v >= GN[k])) return 50;
+  const id = g[0] + GN[0] * (g[1] + GN[1] * g[2]);
+  let d = 50;
+  for (let i = GOFF[id]; i < GOFF[id + 1]; i++) d = Math.min(d, segDist([x, y, z], SEG[GIDX[i]]));
+  return d;
+}
+
+// ---- sun shadow map: for each texel of a plane seen along the sun, the height of the highest thing above it
+const SMN = 1024, SM0 = [-200, -40], SMT = 0.5, SL = [0.3215 / 0.9186, 0.2297 / 0.9186];
+const SMAP = new Float32Array(SMN * SMN).fill(-1e4);
+for (const [a, ra, b, rb] of SEG) {
+  const L = V.len(V.sub(b, a)), st = Math.max(0.25, Math.min(1.0, Math.min(ra, rb) * 0.8)), n = Math.ceil(L / st);
+  for (let i = 0; i <= n; i++) {
+    const t = i / n, p = V.lerp(a, b, t);
+    if (p[1] < -210 || p[1] > 0) continue;
+    const rr = (ra + (rb - ra) * t) / SMT;
+    const gx = (p[0] - SL[0] * p[1] - SM0[0]) / SMT, gz = (p[2] - SL[1] * p[1] - SM0[1]) / SMT;
+    for (let z = Math.max(0, Math.floor(gz - rr)); z <= Math.min(SMN - 1, Math.ceil(gz + rr)); z++)
+      for (let x = Math.max(0, Math.floor(gx - rr)); x <= Math.min(SMN - 1, Math.ceil(gx + rr)); x++) {
+        if ((x + 0.5 - gx) ** 2 + (z + 0.5 - gz) ** 2 > rr * rr) continue;
+        const k = x + z * SMN; if (SMAP[k] < p[1]) SMAP[k] = p[1];
+      }
+  }
+}
+// tops of the columns at the surface, for the window in the surface and its mirror
+const COLF = new Float32Array(COLS.length * 4);
+COLS.forEach((c, i) => { const p = c.at(0); COLF.set([p[0], p[2], c.r * 0.92, c.tx], i * 4); });
+console.log('structure', SEG.length, 'capsules', GIDX.length, 'cell entries', COLS.length, 'columns');
 
 // ============================================================================
 // WGSL
 // ============================================================================
 const WGSL = /*wgsl*/`
-struct U { cam: vec4f, fwd: vec4f, rgt: vec4f, upv: vec4f, vp: mat4x4f, res: vec4f, q: vec4f, fx: vec4f };   // fx: saturation, bright fade
+struct U { cam: vec4f, fwd: vec4f, rgt: vec4f, upv: vec4f, vp: mat4x4f, res: vec4f, q: vec4f, fx: vec4f, ey: vec4f };   // fx: saturation, bright memory, fade; ey: lids open, blur, ghost offset, ghost strength
 @group(0) @binding(0) var<uniform> u: U;
 
-const S = ${S}.0; const X0 = ${X0}.0; const Z0 = ${Z0}.0; const TUN_Y = ${TUN_Y}.0;
+const TUN_Y = ${TUN_Y}.0;
+const CELL = ${CELL}.0; const GM = ${GM}.0; const G0 = vec3f(${G0.join(', ')}); const GN = vec3i(${GN.join(', ')});
+const SMN = ${SMN}; const SM0 = vec2f(${SM0.join(', ')}); const SMT = ${SMT};
+const NC = ${COLS.length}u; const FC = vec3f(${C1.x}.0, -54.0, ${C1.z}.0); const FR = ${C1.r};
+@group(0) @binding(4) var<storage, read> goff: array<u32>;
+@group(0) @binding(5) var<storage, read> gidx: array<u32>;
+@group(0) @binding(6) var<storage, read> segs: array<vec4f>;
+@group(0) @binding(7) var smap: texture_2d<f32>;
+@group(0) @binding(8) var<storage, read> cols: array<vec4f>;
 const SUN = vec3f(0.3215, 0.9186, 0.2297);
 const SUNC = vec3f(2.3, 2.15, 1.85);
 const KL = vec3f(0.04, 0.024, 0.021);        // light lost per metre of depth, red first
@@ -127,7 +353,7 @@ fn vor3(p: vec3f) -> vec2f {
 }
 // plumose anemones (Metridium): round pale discs in clumps. x = cover 0..1, y = colour variant
 fn anem(p: vec3f) -> vec2f {
-  let cl = smoothstep(0.58, 0.64, n3(p * 0.35 + 21.0)) * smoothstep(-125.0, -45.0, p.y);
+  let cl = smoothstep(0.64, 0.7, n3(p * 0.35 + 21.0)) * smoothstep(-125.0, -45.0, p.y);
   if (cl <= 0.0) { return vec2f(0.0); }
   let v = vor3(p * 4.2);
   let r = 0.42 + 0.16 * fract(v.y * 13.7); let q = clamp(1.0 - v.x * v.x / (r * r), 0.0, 1.0);
@@ -136,45 +362,26 @@ fn anem(p: vec3f) -> vec2f {
 fn sdSeg2(p: vec2f, a: vec2f, b: vec2f) -> f32 {
   let pa = p - a; let ba = b - a; let h = clamp(dot(pa, ba) / dot(ba, ba), 0.0, 1.0); return length(pa - ba * h);
 }
-fn legR(ci: f32, cj: f32) -> f32 { return 4.6 + 1.4 * hc(ci, cj, 1.0); }
-
-// nearest brace level: x = height, y = level index (0 top, 1..2 lattice, 3.. deep levels every 30 m)
-fn levelInfo(y: f32) -> vec2f {
-  if (y > -25.0) { return vec2f(-16.0, 0.0); }
-  if (y > -48.0) { return vec2f(-34.0, 1.0); }
-  if (y > -81.0) { return vec2f(-62.0, 2.0); }
-  let k = max(round((-100.0 - y) / 30.0), 0.0); return vec2f(-100.0 - 30.0 * k, 3.0 + k);
-}
-
-// the rig: legs, horizontal braces, plan diagonals and X braces in the lattice band
+// the columns and pipes: the capsules listed in this point's grid cell
 fn structure(p: vec3f, det: f32) -> f32 {
-  let cj = round((p.z - Z0) / S);
-  if (cj < 0.0) { return max(Z0 - 7.0 - p.z, 0.2); }
-  let ci = round((p.x - X0) / S);
-  let xl = p.x - X0 - ci * S; let zl = p.z - Z0 - cj * S;
-  let li = levelInfo(p.y); let ly = li.x; let k = li.y; let dy = p.y - ly;
-  var d = length(vec2f(xl, zl)) - legR(ci, cj) - 0.35 * smoothstep(2.5, 1.0, abs(dy));
-  let rb = select(1.0, 0.72, k < 2.5);
-  let sx = select(-1.0, 1.0, xl > 0.0); let sz = select(-1.0, 1.0, zl > 0.0);
-  let bx = ci + min(sx, 0.0); let bz = cj + min(sz, 0.0);
-  if (hc(bx, cj, k + 11.0) > 0.45) { d = min(d, length(vec2f(zl, dy)) - rb); }
-  if (bz >= 0.0 && hc(ci, bz, k + 23.0) > 0.45) { d = min(d, length(vec2f(xl, dy)) - rb); }
-  if (p.y < -32.0 && p.y > -64.0) {
-    let kb = 0.0; let lt = -34.0; let lb = -62.0;   // one X panel per bay, joined at the leg nodes
-    if (hc(bx, cj, kb + 61.0) > 0.35) {
-      let a = vec2f(xl, p.y);
-      let d2 = min(sdSeg2(a, vec2f(0.0, lt), vec2f(sx * S, lb)), sdSeg2(a, vec2f(0.0, lb), vec2f(sx * S, lt)));
-      d = min(d, length(vec2f(d2, zl)) - 0.6);
-    }
-    if (bz >= 0.0 && hc(ci, bz, kb + 71.0) > 0.35) {
-      let a = vec2f(zl, p.y);
-      let d2 = min(sdSeg2(a, vec2f(0.0, lt), vec2f(sz * S, lb)), sdSeg2(a, vec2f(0.0, lb), vec2f(sz * S, lt)));
-      d = min(d, length(vec2f(d2, xl)) - 0.6);
-    }
+  let g = (p - G0) / CELL; let gi = vec3i(floor(g));
+  if (any(gi < vec3i(0)) || any(gi >= GN)) {
+    let q = max(G0 - p, p - (G0 + vec3f(GN) * CELL)); return length(max(q, vec3f(0.0))) + 0.5;
   }
-  if (det > 0.01 && d < 1.5) {
-    // marine growth: lumpy crust plus clumps of anemones that stand out of it
-    d += det * (0.07 * (n3(p * 0.9) - 0.5) - 0.08 * n3(p * 2.5) - 0.06 * n3(p * 6.0));
+  let id = u32(gi.x + GN.x * (gi.y + GN.y * gi.z));
+  let cc = G0 + (vec3f(gi) + 0.5) * CELL;
+  var d = GM + CELL * 0.866 - length(p - cc);   // nothing unlisted is closer than this
+  var rr = 0.5;
+  for (var i = goff[id]; i < goff[id + 1u]; i++) {
+    let k = gidx[i] * 2u; let A = segs[k]; let B = segs[k + 1u];
+    let pa = p - A.xyz; let ba = B.xyz - A.xyz; let h = clamp(dot(pa, ba) / dot(ba, ba), 0.0, 1.0);
+    let e = length(pa - ba * h) - mix(A.w, B.w, h);
+    if (e < d) { d = e; rr = mix(A.w, B.w, h); }
+  }
+  if (d < 3.0) {
+    // thick turf on the columns: big soft lumps that scale with the thickness of the member
+    d += min(rr, 8.0) * 0.06 * (n3(p * 0.3 + 5.0) - 0.5) * 2.0;
+    if (det > 0.01) { d += det * (0.07 * (n3(p * 0.9) - 0.5) - 0.08 * n3(p * 2.5) - 0.06 * n3(p * 6.0)); }
   }
   return d;
 }
@@ -200,16 +407,6 @@ fn map(p: vec3f, det: f32) -> vec2f {
   return vec2f(b, 1.0);
 }
 
-// platform decks above the water: one over every 2 x 2 block of legs, gaps between them
-const DECKS = 0.0;   // decks off: they read as floating slabs; kept for a later try
-fn deck(xz: vec2f) -> f32 {
-  let ux = (xz.x - X0 + 9.0) - floor((xz.x - X0 + 9.0) / (3.0 * S)) * 3.0 * S;
-  let uz = (xz.y - Z0 + 9.0) - floor((xz.y - Z0 + 9.0) / (3.0 * S)) * 3.0 * S;
-  let inx = smoothstep(0.0, 6.0, ux) * smoothstep(S + 18.0, S + 12.0, ux);
-  let inz = smoothstep(0.0, 6.0, uz) * smoothstep(S + 18.0, S + 12.0, uz);
-  return DECKS * inx * inz * step(Z0 - 9.0, xz.y);
-}
-
 // how much of the water around p is closed in by rock (the tunnel); 1 = open water
 fn encl(p: vec3f) -> f32 {
   let behind = smoothstep(4.0, -4.0, p.z) * smoothstep(-50.0, -58.0, p.y);
@@ -223,34 +420,27 @@ fn caus(xz: vec2f, t: f32) -> f32 {
   return pow(1.0 - abs(a - b), 7.0);
 }
 
-// sunlight left after the lattice, the legs and the decks: a cheap 2D test along the sun direction
-fn latVis(p: vec3f) -> f32 {
-  var v = 1.0;
-  let sl = SUN.xz / SUN.y;
-  var lv = array<f32, 3>(-16.0, -34.0, -62.0);
-  for (var i = 0; i < 3; i++) {
-    let ly = lv[i];
-    if (ly <= p.y) { continue; }
-    let q = p.xz + sl * (ly - p.y);
-    let cj = round((q.y - Z0) / S); if (cj < 0.0) { continue; }
-    let ci = round((q.x - X0) / S);
-    let xl = q.x - X0 - ci * S; let zl = q.y - Z0 - cj * S;
-    let k = f32(i); let rb = 0.72; let blur = 0.6 + 0.02 * (ly - p.y);
-    let bx = ci + select(-1.0, 0.0, xl > 0.0); let bz = cj + select(-1.0, 0.0, zl > 0.0);
-    if (hc(bx, cj, k + 11.0) > 0.45) { v *= smoothstep(rb - blur, rb + blur, abs(zl)); }
-    if (bz >= 0.0 && hc(ci, bz, k + 23.0) > 0.45) { v *= smoothstep(rb - blur, rb + blur, abs(xl)); }
-  }
-  let top = p.xz + sl * (-p.y);
-  for (var j = 0; j < 2; j++) {
-    let s = select(p.xz, top, j == 1);
-    let cj = round((s.y - Z0) / S); let ci = round((s.x - X0) / S);
-    if (cj >= 0.0) {
-      let c = vec2f(X0 + ci * S, Z0 + cj * S);
-      let dd = sdSeg2(c, p.xz, top); let r = legR(ci, cj);
-      v *= smoothstep(r * 0.75, r * 1.25, dd);
-    }
-  }
-  return v * mix(1.0, 0.1, deck(top));
+// sunlight left after everything above: the shadow map holds the highest occluder along the sun per texel
+fn smLit(q: vec2f, y: f32) -> f32 {
+  let g = (q - SM0) / SMT - 0.5; let i = vec2i(floor(g)); let f = fract(g);
+  if (any(i < vec2i(0)) || any(i >= vec2i(SMN - 1))) { return 1.0; }
+  let a = smoothstep(-0.4, 0.4, y - textureLoad(smap, i, 0).r);
+  let b = smoothstep(-0.4, 0.4, y - textureLoad(smap, i + vec2i(1, 0), 0).r);
+  let c = smoothstep(-0.4, 0.4, y - textureLoad(smap, i + vec2i(0, 1), 0).r);
+  let e = smoothstep(-0.4, 0.4, y - textureLoad(smap, i + vec2i(1, 1), 0).r);
+  return mix(mix(a, b, f.x), mix(c, e, f.x), f.y);
+}
+fn smProj(p: vec3f) -> vec2f { return p.xz - SUN.xz / SUN.y * p.y; }
+fn smVis(p: vec3f) -> f32 { return smLit(smProj(p), p.y); }
+// softer edges the further the occluder is above (the water scatters the light)
+fn smVisSoft(p: vec3f) -> f32 {
+  let q = smProj(p); let c = smLit(q, p.y);
+  if (u.q.z < 1.0) { return c; }
+  let gi = clamp(vec2i((q - SM0) / SMT), vec2i(0), vec2i(SMN - 1));
+  let h = textureLoad(smap, gi, 0).r - p.y;
+  if (h < 1.0) { return c; }
+  let o = clamp(h * 0.03, 0.3, 2.5);
+  return (c + smLit(q + vec2f(o, 0.0), p.y) + smLit(q - vec2f(o, 0.0), p.y) + smLit(q + vec2f(0.0, o), p.y) + smLit(q - vec2f(0.0, o), p.y)) * 0.2;
 }
 
 // colour of the crust on the rig: dark olive turf, orange and red encrusting sponge, white anemone clumps,
@@ -259,10 +449,10 @@ fn growth(p: vec3f, w: f32) -> vec3f {
   // w: 1 near, 0 far; fine noise fades to its average so distant legs do not shimmer
   let g = n3(p * 0.4); let g2 = n3(p * 0.15 + 4.0); let m = n3(p * 1.1 + 7.0);
   let f = mix(0.5, n3(p * 3.7 + 3.0), w);
-  var c = mix(vec3f(0.05, 0.065, 0.04), vec3f(0.12, 0.12, 0.07), f);            // dark olive turf
+  var c = mix(vec3f(0.04, 0.085, 0.03), vec3f(0.12, 0.21, 0.06), f);            // mossy green turf
   let life = smoothstep(-125.0, -40.0, p.y);
   let sp = mix(0.5, n3(p * 2.4 + 9.0), w);
-  let orng = smoothstep(0.48, 0.66, g * 0.5 + g2 * 0.55 + 0.25 * sp - 0.27 + 0.16 * life) * (0.3 + 0.7 * life) * (0.55 + 0.45 * smoothstep(0.3, 0.6, sp));
+  let orng = smoothstep(0.58, 0.74, g * 0.5 + g2 * 0.55 + 0.25 * sp - 0.27 + 0.16 * life) * (0.3 + 0.7 * life) * (0.55 + 0.45 * smoothstep(0.3, 0.6, sp));
   // sponge crust up close: fine mottling between orange and red, small dark pores
   let wf = smoothstep(0.75, 1.0, w);
   let mf = mix(0.5, n3(p * 9.0 + 2.0), wf); var pore = 0.0; if (wf > 0.0) { pore = wf * smoothstep(0.22, 0.08, vor3(p * 13.0).x); }
@@ -275,7 +465,7 @@ fn growth(p: vec3f, w: f32) -> vec3f {
   c = mix(c, mix(vec3f(0.46, 0.43, 0.39), vec3f(0.55, 0.36, 0.27), step(0.6, fract(a.y * 5.3))) * (0.75 + 0.35 * mix(0.5, n3(p * 14.0), w)), smoothstep(0.0, 0.6, an) * 0.85);   // plumose anemones
   let pu = smoothstep(0.72, 0.8, n3(p * 0.9 + 29.0)) * life;
   c = mix(c, vec3f(0.3, 0.2, 0.32) * (0.8 + 0.4 * f), pu * 0.2);
-  let rust = smoothstep(-90.0, -150.0, p.y);
+  let rust = smoothstep(-115.0, -175.0, p.y);
   c *= (0.55 + 0.9 * mix(0.5, n3(p * 2.5), w)) * (0.75 + 0.5 * n3(p * 1.3 + 40.0));   // crevices in the crust are darker
   return mix(c, vec3f(0.17, 0.09, 0.05) * (0.6 + 0.6 * f), rust * 0.6);
 }
@@ -291,20 +481,7 @@ fn calcNormal(p: vec3f, t: f32, det: f32) -> vec3f {
   return normalize(k.xyy * map(p + k.xyy * e, det).x + k.yyx * map(p + k.yyx * e, det).x +
                    k.yxy * map(p + k.yxy * e, det).x + k.xxx * map(p + k.xxx * e, det).x);
 }
-fn shadow(p: vec3f) -> f32 {
-  let n = i32(u.q.z);
-  if (n < 1) { return latVis(p); }
-  var res = 1.0; var t = 0.4;
-  for (var i = 0; i < n; i++) {
-    let x = p + SUN * t;
-    if (x.y > 0.0) { break; }
-    let h = map(x, 0.0).x;
-    res = min(res, 5.0 * h / t);
-    if (res < 0.02) { break; }
-    t += clamp(h, 0.5, 7.0);
-  }
-  return clamp(res, 0.0, 1.0) * mix(1.0, 0.1, deck(p.xz + SUN.xz / SUN.y * (-p.y)));
-}
+fn shadow(p: vec3f, n: vec3f) -> f32 { return smVisSoft(p + n * 0.8); }
 fn ao(p: vec3f, n: vec3f) -> f32 {
   let a = map(p + n * 0.9, 0.0).x; let b = map(p + n * 3.0, 0.0).x;
   return clamp(0.35 + 0.4 * a / 0.9 + 0.25 * b / 3.0, 0.15, 1.0);
@@ -336,7 +513,7 @@ fn shade(p: vec3f, n0: vec3f, mat: f32, t: f32) -> vec3f {
   var sun = vec3f(0.0);
   if (dif > 0.0 && e > 0.05) {
     let cs = caus(p.xz + SUN.xz / SUN.y * (-p.y), u.cam.w);
-    sun = SUNC * dif * shadow(p) * (0.45 + 1.6 * cs * smoothstep(-95.0, -15.0, p.y));
+    sun = SUNC * dif * shadow(p, n) * (0.45 + 1.6 * cs * smoothstep(-95.0, -15.0, p.y));
   }
   // tunnel: some blue light reaches in from the mouth, mostly on faces that look towards it
   let tun = vec3f(0.02, 0.16, 0.19) * depthAtt(-60.0) * (1.0 - e) * (0.25 + 0.75 * max(n.z, 0.0)) * (smoothstep(-75.0, -5.0, p.z) + 3.0 * smoothstep(-16.0, 0.0, p.z));
@@ -354,32 +531,22 @@ fn surfaceCol(sp: vec3f, rd: vec3f) -> vec3f {
     // outside the window the surface is a mirror: the legs carry on in their reflection
     let wc = WAMB * depthAtt(-30.0) * 0.8 * (0.9 + 0.2 * g.x);
     let dxz = normalize(rd.xz); var best = 1e9;
-    for (var j = 0; j < 4; j++) {
-      let q = sp.xz + dxz * (f32(j) * S * 0.6);
-      let ci = round((q.x - X0) / S); let cj = round((q.y - Z0) / S);
-      if (cj >= 0.0) {
-        let c = vec2f(X0 + ci * S, Z0 + cj * S) - sp.xz; let r = legR(ci, cj);
-        let tb = dot(c, dxz); let h2 = r * r - (dot(c, c) - tb * tb);
-        if (h2 > 0.0 && tb - sqrt(h2) > 0.0) { best = min(best, tb - sqrt(h2)); }
-      }
+    for (var j = 0u; j < NC; j++) {
+      let cl = cols[j]; let c = cl.xy - sp.xz; let r = cl.z;
+      let tb = dot(c, dxz); let h2 = r * r - (dot(c, c) - tb * tb);
+      if (h2 > 0.0 && tb - sqrt(h2) > 0.0) { best = min(best, tb - sqrt(h2)); }
     }
     let D = best / max(length(rd.xz), 0.05);
     return mix(vec3f(0.01, 0.045, 0.055), wc, max(1.0 - exp(-0.03 * D), smoothstep(0.35, 0.62, rd.y)));   // fades out near the window rim
   }
   var sky = vec3f(1.6, 2.2, 2.3) + vec3f(5.0, 5.0, 4.0) * pow(max(dot(rr, normalize(vec3f(0.3, 1.0, 0.2))), 0.0), 12.0);
-  let pd = sp + rr * (7.0 / max(rr.y, 0.05));
-  sky = mix(sky, vec3f(0.05, 0.08, 0.08), deck(pd.xz) * 0.85);
   // the legs carry on above the water: dark against the sky, tested along the refracted ray (first 30 m up)
   let r0 = refract(rd, vec3f(0.0, -1.0, 0.0), 1.333);   // calm-surface refraction keeps the silhouettes straight
   let e2 = sp.xz + r0.xz / max(r0.y, 0.35) * 30.0;
   var leg = 0.0;
-  for (var j = 0; j < 3; j++) {
-    let q = mix(sp.xz, e2, f32(j) * 0.5);
-    let ci = round((q.x - X0) / S); let cj = round((q.y - Z0) / S);
-    if (cj >= 0.0) {
-      let dd = sdSeg2(vec2f(X0 + ci * S, Z0 + cj * S), sp.xz, e2);
-      leg = max(leg, smoothstep(0.3, -0.3, dd - legR(ci, cj)));
-    }
+  for (var j = 0u; j < NC; j++) {
+    let cl = cols[j];
+    leg = max(leg, smoothstep(0.3, -0.3, sdSeg2(cl.xy, sp.xz, e2) - cl.z));
   }
   sky = mix(sky, vec3f(0.03, 0.05, 0.055), leg * 0.9);
   let fres = smoothstep(0.66, 0.69, rd.y) * (0.55 + 0.45 * smoothstep(0.69, 0.95, rd.y));
@@ -478,7 +645,7 @@ struct RO { @location(0) c: vec4f, @location(1) d: f32 };
   }
   if (!inside) { discard; }
   let vd = normalize(v.wp - u.cam.xyz);
-  let att = depthAtt(v.wp.y); let vis = latVis(v.wp);
+  let att = depthAtt(v.wp.y); let vis = smVis(v.wp);
   let back = pow(max(dot(vd, SUN), 0.0), 4.0);
   let alb = vec3f(0.11, 0.09, 0.035) * (0.8 + 0.4 * fract(v.seed * 7.3));
   let col = alb * (att * (hemi(vec3f(0.0, select(-0.4, 0.5, vd.y > 0.0), 0.0)) * 0.7 + SUNC * 0.3 * vis * (0.4 + 0.6 * h21(floor(v.uv.yy * 2.0) + v.seed))) + lamp(v.wp, -vd) * 0.7) + vec3f(0.22, 0.15, 0.04) * SUNC * att * back * vis * 0.3;
@@ -496,10 +663,10 @@ struct FO { @builtin(position) pos: vec4f, @location(0) wp: vec3f, @location(1) 
                            vec3f(0, 0.1, 0.1), vec3f(0, 0.2, -0.02), vec3f(0, 0.1, -0.12), vec3f(0, 0.06, -0.4), vec3f(0, 0.13, -0.5), vec3f(0, 0.05, -0.55));
   let fi = f32(ii); let h = h21(vec2f(fi, 3.1)); let h2 = h21(vec2f(fi, 8.7)); let h3 = h21(vec2f(fi, 1.9));
   let t = u.cam.w;
-  let r = 10.0 + 9.0 * h2; let w = 0.05 + 0.012 * h3;
+  let r = FR + 4.5 + 8.0 * h2; let w = 0.05 + 0.012 * h3;
   let a = t * w + h * 6.2832 + 0.15 * sin(t * 0.2 + h2 * 9.0);
-  let y = -54.0 + 10.0 * (h3 - 0.5) + 2.5 * sin(a * 2.0 + h * 3.0);
-  let pos = vec3f(X0 + cos(a) * r, y, Z0 + sin(a) * r);
+  let y = FC.y + 10.0 * (h3 - 0.5) + 2.5 * sin(a * 2.0 + h * 3.0);
+  let pos = vec3f(FC.x + cos(a) * r, y, FC.z + sin(a) * r);
   let fw = normalize(vec3f(-sin(a), 0.1 * cos(a * 2.0 + h * 3.0) * 2.5 * w * 4.0, cos(a)));
   let sd = normalize(cross(vec3f(0.0, 1.0, 0.0), fw)); let up = cross(fw, sd);
   var lp: vec3f;
@@ -517,7 +684,7 @@ struct FO { @builtin(position) pos: vec4f, @location(0) wp: vec3f, @location(1) 
   var base = mix(vec3f(0.66, 0.7, 0.72), vec3f(0.12, 0.18, 0.23), smoothstep(-0.02, 0.09, v.lp.y));
   base *= 1.0 - 0.45 * step(0.55, fract(v.lp.z * 5.0 + v.lp.y * 4.0)) * smoothstep(-0.05, 0.03, v.lp.y) * step(-0.6, v.lp.z);  // chevron bars
   let flash = pow(max(dot(reflect(vd, v.n), vec3f(0.0, 1.0, 0.0)), 0.0), 5.0);
-  let col = att * (base * hemi(v.n) * 0.8 + vec3f(0.85, 0.95, 1.0) * flash * 0.9 * latVis(v.wp)) + base * lamp(v.wp, v.n);
+  let col = att * (base * hemi(v.n) * 0.8 + vec3f(0.85, 0.95, 1.0) * flash * 0.9 * smVis(v.wp)) + base * lamp(v.wp, v.n);
   var o: RO; o.c = vec4f(col, 1.0); o.d = length(v.wp - u.cam.xyz); return o;
 }
 
@@ -544,7 +711,7 @@ fn dirF(rd: vec3f) -> f32 { return mix(0.05, 0.42, smoothstep(-1.0, 0.05, rd.y))
     let e = encl(x);
     let top = x.xz + SUN.xz / SUN.y * (-x.y);
     let cz = smoothstep(0.5, 0.72, n2(top * 0.2 + vec2f(u.cam.w * 0.03, -u.cam.w * 0.02)));
-    let sh = latVis(x) * (0.02 + 2.6 * cz) * smoothstep(-110.0, -30.0, x.y) * (0.3 + 0.7 * smoothstep(-6.0, -40.0, x.y));
+    let sh = smVis(x) * (0.02 + 2.6 * cz) * smoothstep(-110.0, -30.0, x.y) * (0.3 + 0.7 * smoothstep(-6.0, -40.0, x.y));
     let Ls = wAmb(x.y) * df + SUNC * depthAtt(x.y) * sh * phase * 0.3;
     // a bright, denser layer in the top metres: the legs dissolve into it instead of ending at the surface
     let st = select(stepT, exp(-SIG * dt * (1.0 + 5.0 * smoothstep(-14.0, 0.0, x.y))), x.y > -14.0);
@@ -559,8 +726,37 @@ fn dirF(rd: vec3f) -> f32 { return mix(0.05, 0.42, smoothstep(-1.0, 0.05, rd.y))
   col *= 1.0 - 0.55 * dot(uv, uv);
   col = mix(vec3f(dot(col, vec3f(0.3, 0.55, 0.15))), col, u.fx.x);          // eyes adapting: colour comes back last
   col = mix(col, vec3f(0.55, 0.85, 0.85), u.fx.y);                           // memory of the bright shallows
+  col *= u.fx.z;                                                              // fading to black
   col = pow(col, vec3f(1.0 / 2.2));
   col += (h21(v.pos.xy + u.res.z * 13.1) - 0.5) * 0.018;
+  return vec4f(col, 1.0);
+}
+
+// ---------------------------------------------------------------- waking up: eyelids, blur, double vision
+@group(0) @binding(9) var texP: texture_2d<f32>;
+fn tapP(p: vec2f) -> vec3f { return textureLoad(texP, clamp(vec2i(p), vec2i(0), vec2i(u.res.xy) - 1), 0).rgb; }
+@fragment fn fsEye(v: VO) -> @location(0) vec4f {
+  let uv = v.pos.xy / u.res.xy - 0.5;
+  var col = tapP(v.pos.xy);
+  if (u.ey.y > 0.002 || u.ey.w > 0.002) {
+    // soft blur: a ring of taps whose radius shrinks as the eyes focus
+    let r = u.ey.y * 0.018 * u.res.y;
+    var acc = col;
+    for (var i = 0; i < 12; i++) {
+      let a = f32(i) * 0.5236 + 0.3; let k = select(0.55, 1.0, (i & 1) == 1);
+      acc += tapP(v.pos.xy + vec2f(cos(a), sin(a)) * r * k);
+    }
+    col = acc / 13.0;
+    // the double image: a second copy shifted sideways that slides back into place
+    let gp = v.pos.xy + vec2f(u.ey.z * u.res.x, u.ey.z * 0.15 * u.res.y);
+    let gh = (tapP(gp) + tapP(gp + vec2f(r, 0.0)) + tapP(gp - vec2f(r, 0.0))) / 3.0;
+    col = mix(col, gh, 0.45 * u.ey.w);
+  }
+  // eyelids: a slit opens from the middle of the screen and pushes the dark up and down
+  let lid = u.ey.x;
+  let h = lid * 0.62 * sqrt(max(1.0 - uv.x * uv.x * 1.6 * (1.0 - 0.6 * lid), 0.0));
+  let fe = 0.05 + 0.18 * lid;
+  col *= smoothstep(h + fe * 0.3, h - fe, abs(uv.y)) * smoothstep(0.0, 0.15, lid);
   return vec4f(col, 1.0);
 }
 
@@ -604,8 +800,8 @@ const errs = info.messages.filter((m) => m.type === 'error');
 if (errs.length) { console.error(errs.map((m) => m.lineNum + ':' + m.linePos + ' ' + m.message).join('\n')); fail('着色器错误：' + errs[0].lineNum + ' ' + errs[0].message); }
 
 const BU = GPUBufferUsage;
-const ubuf = device.createBuffer({ size: 176, usage: BU.UNIFORM | BU.COPY_DST });
-const UD = new Float32Array(44);
+const ubuf = device.createBuffer({ size: 192, usage: BU.UNIFORM | BU.COPY_DST });
+const UD = new Float32Array(48);
 
 const sceneTargets = [{ format: 'rgba16float' }, { format: 'r32float' }];
 const depthState = (write, cmp) => ({ format: 'depth32float', depthWriteEnabled: write, depthCompare: cmp });
@@ -616,8 +812,9 @@ const pipe = (vs, fs, targets, o = {}) => device.createRenderPipeline({
 const pMarch = pipe('vsFull', 'fsMarch', sceneTargets, { depth: depthState(true, 'always') });
 const pKelp = pipe('vsKelp', 'fsKelp', sceneTargets, { depth: depthState(true, 'greater'), topo: 'triangle-strip' });
 const pFish = pipe('vsFish', 'fsFish', sceneTargets, { depth: depthState(true, 'greater') });
-const pComp = pipe('vsFull', 'fsComp', [{ format: FMT }], { depth: depthState(false, 'always') });
-const pSnow = pipe('vsSnow', 'fsSnow', [{ format: FMT, blend: { color: { srcFactor: 'one', dstFactor: 'one' }, alpha: { srcFactor: 'zero', dstFactor: 'one' } } }],
+const pComp = pipe('vsFull', 'fsComp', [{ format: 'rgba16float' }], { depth: depthState(false, 'always') });
+const pEye = pipe('vsFull', 'fsEye', [{ format: FMT }]);
+const pSnow = pipe('vsSnow', 'fsSnow', [{ format: 'rgba16float', blend: { color: { srcFactor: 'one', dstFactor: 'one' }, alpha: { srcFactor: 'zero', dstFactor: 'one' } } }],
   { depth: depthState(false, 'greater') });
 
 // ---------------------------------------------------------------- kelp placement
@@ -630,44 +827,49 @@ function makeKelp(share) {
     const a = 0.35 + (rnd() - 0.5) * 0.9;   // current from the west, strands spread a little by eddies
     out.push(x, y, z, len, rnd() * 50, 0.55 + rnd() * 0.35, Math.cos(a), Math.sin(a));
   };
-  const dens = [1 / 1.4, 1 / 1.6, 1 / 3];   // strands per metre of brace, per level
-  for (let ci = -4; ci <= 5; ci++) for (let cj = 0; cj <= 7; cj++) {
-    for (let k = 0; k < LEVELS.length; k++) {
-      const ly = LEVELS[k];
-      const lenOf = () => 7 + rnd() * 14;   // 7-21 m
-      if (hc(ci, cj, k + 11) > 0.45) {   // brace along x from leg ci to ci + 1
-        const a = X0 + ci * S + legR(ci, cj), b = X0 + (ci + 1) * S - legR(ci + 1, cj), z = Z0 + cj * S;
-        for (let x = a; x < b; x += (0.5 + rnd()) / dens[k]) add(x, ly + 0.9, z + (rnd() - 0.5) * 1.2, lenOf());
-      }
-      if (hc(ci, cj, k + 23) > 0.45) {   // brace along z from leg cj to cj + 1
-        const a = Z0 + cj * S + legR(ci, cj), b = Z0 + (cj + 1) * S - legR(ci, cj + 1), x = X0 + ci * S;
-        for (let z = a; z < b; z += (0.5 + rnd()) / dens[k]) add(x + (rnd() - 0.5) * 1.2, ly + 0.9, z, lenOf());
-      }
+  // on the pipes in the lit band (octahedra, the net overhead, the upper pipe layer), never on the deep nets
+  SEG.forEach(([a, ra, b, rb], i) => {
+    const k = KIND[i]; if (k === 'col' || k === 'net') return;
+    if (Math.max(a[1], b[1]) < -64 || rnd() > 0.7) return;
+    const d = V.sub(b, a), L = V.len(d);
+    if (Math.abs(d[1]) / L > 0.8) return;   // nearly vertical: kelp holds on, but would hide the pipe
+    for (let t = rnd() * 3; t < L; t += 2.2 + rnd() * 3.5) {
+      const p = V.lerp(a, b, t / L); if (p[1] < -64 || p[1] > -9) continue;
+      const rr = ra + (rb - ra) * t / L;
+      add(p[0] + (rnd() - 0.5) * rr, p[1] + rr * 0.85, p[2] + (rnd() - 0.5) * rr, Math.min(6 + rnd() * 14, -3 - p[1]));
     }
-    // a few strands growing straight from the legs, upper part only
-    const r = legR(ci, cj);
-    for (let i = 0; i < 10; i++) {
-      const y = -6 - rnd() * 42, a = rnd() * 6.283;
-      add(X0 + ci * S + Math.cos(a) * (r + 0.4), y, Z0 + cj * S + Math.sin(a) * (r + 0.4), Math.min(-2 - y, 4 + rnd() * 9));
-    }
+  });
+  // a few strands straight from the columns, upper part only
+  for (const c of COLS) for (let i = 0; i < 8; i++) {
+    const y = -8 - rnd() * 36, a = rnd() * 6.283, p = c.at(y);
+    add(p[0] + Math.cos(a) * (c.r + 0.4), y, p[2] + Math.sin(a) * (c.r + 0.4), Math.min(-2 - y, 4 + rnd() * 9));
   }
   return new Float32Array(out);
 }
 let kelpBuf, kelpN, bgKelp;
+const sbuf = (d) => { const b = device.createBuffer({ size: Math.max(d.byteLength, 16), usage: BU.STORAGE | BU.COPY_DST }); device.queue.writeBuffer(b, 0, d); return b; };
+const bGoff = sbuf(GOFF), bGidx = sbuf(GIDX), bSeg = sbuf(SEGF), bCols = sbuf(COLF);
+const tSm = device.createTexture({ size: [SMN, SMN], format: 'r32float', usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST });
+device.queue.writeTexture({ texture: tSm }, SMAP, { bytesPerRow: SMN * 4 }, [SMN, SMN]);
+const SME = () => ({ binding: 7, resource: tSm.createView() });
 function buildKelp() {
   const d = makeKelp(QUAL[qi].kelp);
   kelpN = d.length / 8;
   kelpBuf = device.createBuffer({ size: d.byteLength, usage: BU.STORAGE | BU.COPY_DST });
   device.queue.writeBuffer(kelpBuf, 0, d);
-  bgKelp = device.createBindGroup({ layout: pKelp.getBindGroupLayout(0), entries: [{ binding: 0, resource: { buffer: ubuf } }, { binding: 1, resource: { buffer: kelpBuf } }] });
+  bgKelp = device.createBindGroup({ layout: pKelp.getBindGroupLayout(0), entries: [{ binding: 0, resource: { buffer: ubuf } }, { binding: 1, resource: { buffer: kelpBuf } }, SME()] });
+  console.log('kelp', kelpN);
 }
 buildKelp();
 const FISH = 340, SNOW = 2600;
 const bgU = (p) => device.createBindGroup({ layout: p.getBindGroupLayout(0), entries: [{ binding: 0, resource: { buffer: ubuf } }] });
-const bgMarch = bgU(pMarch), bgFish = bgU(pFish), bgSnow = bgU(pSnow);
+const bgMarch = device.createBindGroup({ layout: pMarch.getBindGroupLayout(0), entries: [{ binding: 0, resource: { buffer: ubuf } },
+  { binding: 4, resource: { buffer: bGoff } }, { binding: 5, resource: { buffer: bGidx } }, { binding: 6, resource: { buffer: bSeg } }, SME(), { binding: 8, resource: { buffer: bCols } }] });
+const bgFish = device.createBindGroup({ layout: pFish.getBindGroupLayout(0), entries: [{ binding: 0, resource: { buffer: ubuf } }, SME()] });
+const bgSnow = bgU(pSnow);
 
 // ---------------------------------------------------------------- render targets
-let W = 0, H = 0, scale = QUAL[qi].scale, tCol, tDist, tDepth, bgComp, tOut = null;
+let W = 0, H = 0, scale = QUAL[qi].scale, tCol, tDist, tDepth, tPost, bgComp, bgEye, tOut = null;
 function resize() {
   const dpr = Math.min(devicePixelRatio || 1, 2);
   const cssW = innerWidth, cssH = innerHeight;
@@ -675,13 +877,15 @@ function resize() {
   const w = Math.max(64, Math.round(cssW * Math.min(dpr, 1.25) * scale)), h = Math.max(64, Math.round(cssH * Math.min(dpr, 1.25) * scale));
   if (w === W && h === H) return;
   W = canvas.width = w; H = canvas.height = h;
-  [tCol, tDist, tDepth].forEach((t) => t && t.destroy());
+  [tCol, tDist, tDepth, tPost].forEach((t) => t && t.destroy());
   const RA = GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING;
   tCol = device.createTexture({ size: [w, h], format: 'rgba16float', usage: RA });
   tDist = device.createTexture({ size: [w, h], format: 'r32float', usage: RA });
   tDepth = device.createTexture({ size: [w, h], format: 'depth32float', usage: GPUTextureUsage.RENDER_ATTACHMENT });
+  tPost = device.createTexture({ size: [w, h], format: 'rgba16float', usage: RA });
+  bgEye = device.createBindGroup({ layout: pEye.getBindGroupLayout(0), entries: [{ binding: 0, resource: { buffer: ubuf } }, { binding: 9, resource: tPost.createView() }] });
   bgComp = device.createBindGroup({ layout: pComp.getBindGroupLayout(0), entries: [
-    { binding: 0, resource: { buffer: ubuf } }, { binding: 2, resource: tCol.createView() }, { binding: 3, resource: tDist.createView() }] });
+    { binding: 0, resource: { buffer: ubuf } }, { binding: 2, resource: tCol.createView() }, { binding: 3, resource: tDist.createView() }, SME()] });
 }
 addEventListener('resize', resize);
 
@@ -713,19 +917,7 @@ function introAt(t) {
 
 // collision against the legs, braces and the cliff (no noise on the CPU: keep a margin)
 function sdScene(x, y, z) {
-  let d = 1e9;
-  const cj = Math.round((z - Z0) / S), ci = Math.round((x - X0) / S);
-  if (cj >= 0) {
-    const xl = x - X0 - ci * S, zl = z - Z0 - cj * S;
-    d = Math.hypot(xl, zl) - legR(ci, cj) - 0.6;
-    for (let k = 0; k < LEVELS.length; k++) {
-      const dy = y - LEVELS[k];
-      if (Math.abs(dy) > 4) continue;
-      const bx = ci + (xl > 0 ? 0 : -1), bz = cj + (zl > 0 ? 0 : -1);
-      if (hc(bx, cj, k + 11) > 0.45) d = Math.min(d, Math.hypot(zl, dy) - 1.2);
-      if (bz >= 0 && hc(ci, bz, k + 23) > 0.45) d = Math.min(d, Math.hypot(xl, dy) - 1.2);
-    }
-  }
+  const d = sdStruct(x, y, z) - 0.4;
   const top = -44 + Math.max(-z, 0) * 0.5;
   let w = Math.max(z + 4, y - top);
   const tx = x + 2 * Math.sin(z * 0.05), ty = y - TUN_Y;
@@ -765,13 +957,28 @@ canvas.addEventListener('click', () => { if (mode === 'free') canvas.requestPoin
 // eye adaptation (Souls-style): coming from the bright shallows the screen first goes dark, as if you closed
 // your eyes, then slowly opens up to the hall's own cold, dim level; colour returns last
 const expoFor = (y) => 0.7 * Math.exp(-0.019 * Math.min(y, 0));
-const eye = { expo: expoFor(TUN_Y), mult: 1, sat: 1, flash: 0, lamp: 1 };
+const eye = { expo: expoFor(TUN_Y), mult: 1, sat: 1, flash: 0, lamp: 1, fade: 1, lid: 1, blur: 0, ghost: 0, ghostA: 0 };
 const sm = (a, b, x) => { const k = Math.min(Math.max((x - a) / (b - a), 0), 1); return k * k * (3 - 2 * k); };
+// the moment of waking, in seconds of the intro:
+//   0 - 0.8   still the glare of the shallows
+//   0.8 - 2.3 it fades to real black: nothing is visible
+//   2.3 - 4.0 black, held
+//   4.0 - 8.0 the eyes open: a slit in the middle that widens (half way, a small slip back), blurred and doubled;
+//             the double image swings right, then left, then merges (about 4.6 - 6.2)
+//   then the hall's own cold, dim light comes up slowly; colour comes back last
+const OPEN = 4.0;
 function eyeIntro(t) {
-  eye.flash = 1 - sm(0, 3.5, t);
-  eye.mult = 0.25 + 0.75 * sm(10, 22, t);
-  eye.sat = 0.25 + 0.75 * sm(13, 26, t);
-  eye.lamp = 0.2 + 0.8 * sm(14, 22, t);
+  eye.flash = 1 - sm(0.8, 2.0, t);
+  eye.fade = 1 - sm(0.8, 2.3, t) + sm(OPEN - 0.2, OPEN + 0.6, t);
+  const o = t - OPEN;
+  eye.lid = t < 2.3 ? 1 : Math.max(0, 0.42 * sm(0, 1.1, o) - 0.06 * sm(1.1, 1.4, o) + 0.64 * sm(1.5, 4.0, o));
+  eye.blur = t < 2.3 ? 0 : t < OPEN ? 1 : 1 - sm(0.3, 4.2, o);
+  const g = Math.max(o - 0.5, 0);
+  eye.ghost = 0.035 * Math.exp(-g * 1.6) * Math.cos(g * Math.PI / 0.55) * (o > 0.5 ? 1 : 0) + (o <= 0.5 ? 0.035 : 0);
+  eye.ghostA = t < 2.3 ? 0 : o < 0 ? 1 : 1 - sm(1.0, 2.4, o);
+  eye.mult = 0.35 + 0.65 * sm(OPEN, 20, t);
+  eye.sat = 0.25 + 0.75 * sm(OPEN + 4, 24, t);
+  eye.lamp = 0.2 + 0.8 * sm(OPEN + 6, 18, t);
 }
 function startIntro() {
   mode = 'intro'; introT = Q.has('intro') ? +Q.get('intro') : 0; titleShown = false;
@@ -807,7 +1014,7 @@ function writeUniforms(time, frame) {
   UD.set(M, 16);
   // exposure opens up as you go deeper (the eye adapts), but not all the way: deep stays darker
   UD.set([W, H, frame, eye.expo * eye.mult], 32);
-  UD.set([eye.sat, eye.flash, 0, 0], 40);
+  UD.set([eye.sat, eye.flash, eye.fade, 0, eye.lid, eye.blur, eye.ghost, eye.ghostA], 40);
   const q = QUAL[qi];
   UD.set([q.march, q.fog, q.shadow, q.detail], 36);
   device.queue.writeBuffer(ubuf, 0, UD);
@@ -829,12 +1036,15 @@ function draw(time) {
   ps.setPipeline(pFish); ps.setBindGroup(0, bgFish); ps.draw(36, FISH);
   ps.end();
   const pc = enc.beginRenderPass({
-    colorAttachments: [{ view: (tOut || ctx.getCurrentTexture()).createView(), loadOp: 'clear', storeOp: 'store', clearValue: [0, 0, 0, 1] }],
+    colorAttachments: [{ view: tPost.createView(), loadOp: 'clear', storeOp: 'store', clearValue: [0, 0, 0, 1] }],
     depthStencilAttachment: { view: tDepth.createView(), depthLoadOp: 'load', depthStoreOp: 'store' },
   });
   pc.setPipeline(pComp); pc.setBindGroup(0, bgComp); pc.draw(3);
   pc.setPipeline(pSnow); pc.setBindGroup(0, bgSnow); pc.draw(6, SNOW);
   pc.end();
+  const pe = enc.beginRenderPass({ colorAttachments: [{ view: (tOut || ctx.getCurrentTexture()).createView(), loadOp: 'clear', storeOp: 'store', clearValue: [0, 0, 0, 1] }] });
+  pe.setPipeline(pEye); pe.setBindGroup(0, bgEye); pe.draw(3);
+  pe.end();
   device.queue.submit([enc.finish()]);
   frame++;
 }
@@ -856,6 +1066,7 @@ function tick(now) {
     const k = 1 - Math.exp(-dt / 3), k2 = 1 - Math.exp(-dt / 1.5);
     eye.expo += (expoFor(cam.y) - eye.expo) * k;
     eye.mult += (1 - eye.mult) * k2; eye.sat += (1 - eye.sat) * k2; eye.flash += (0 - eye.flash) * k2; eye.lamp += (1 - eye.lamp) * k2;
+    eye.fade += (1 - eye.fade) * k2; eye.lid += (1 - eye.lid) * k2; eye.blur += (0 - eye.blur) * k2; eye.ghostA += (0 - eye.ghostA) * k2;
   }
   const time = now / 1000;
   draw(time);
