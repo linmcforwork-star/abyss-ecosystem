@@ -88,6 +88,27 @@ fn sdCyl(p: vec3f, h: f32, r: f32) -> f32 {
 fn gauss(xz: vec2f, c: vec2f, r: f32) -> f32 { let d = (xz - c) / r; return exp(-dot(d, d)); }
 `;
 // dumped drums scattered on the ground: one per 5 m cell, lying or standing. Needs fh(xz) and bden(xz) from the scene.
+// a baked distance volume: slices along y laid out as tiles in one big 2D texture
+const VOLLIB = /*wgsl*/`
+@group(0) @binding(2) var vtex: texture_2d<f32>;
+@group(0) @binding(3) var vsmp: sampler;
+fn volAt(p: vec3f) -> f32 {
+  let v = clamp((p - VB0) / VS, vec3f(0.5), VN - 0.5);
+  let fy = v.y - 0.5; let i0 = min(floor(fy), VN.y - 2.0); let f = fy - i0;
+  let i1 = i0 + 1.0; let rows = ceil(VN.y / VCOLS); let asz = vec2f(VCOLS, rows) * VN.xz;
+  let ta = vec2f(i0 - VCOLS * floor(i0 / VCOLS), floor(i0 / VCOLS)); let tb = vec2f(i1 - VCOLS * floor(i1 / VCOLS), floor(i1 / VCOLS));
+  let a = textureSampleLevel(vtex, vsmp, (ta * VN.xz + v.xz) / asz, 0.0).r;
+  let b = textureSampleLevel(vtex, vsmp, (tb * VN.xz + v.xz) / asz, 0.0).r;
+  return mix(a, b, f) * 0.4 - 0.1;
+}
+`;
+const VOLFS = /*wgsl*/`
+@fragment fn fsVol(v: VO) -> @location(0) vec4f {
+  let t = floor(v.pos.xy / VN.xz); let l = v.pos.xy - t * VN.xz;
+  let p = VB0 + vec3f(l.x, t.x + t.y * VCOLS + 0.5, l.y) * VS;
+  return vec4f(clamp((vol0(p) + 0.1) / 0.4, 0.0, 1.0), 0.0, 0.0, 1.0);
+}
+`;
 const BARRELS = /*wgsl*/`
 fn barrel1(p: vec3f, id: vec2f) -> f32 {
   let C = 5.0; let cc = (id + 0.5) * C;
@@ -251,6 +272,7 @@ const ZONES = {
       // ------------------------------------------------------------------ A: bone-white coral heaps in the murk of the dumping ground
       a: {
         label: 'A 白骨珊瑚堆',
+        vol: [490, 190, 440, 16],
         mood: '和垃圾场一样浑黄绿的水、远处的巨柱。路边是一大堆鲜白的枝状珊瑚，整堆隆起来，枝桠朝外叉着，像白骨堆。中间散着鱼骨头、只剩杆子的海带，还有一道石拱门。这里热闹过，现在只剩骨架。',
         lamp: 0.2, dur: 22,
         audio: { f: 55, ratio: 1.5, cut: 420, noise: 0.2, notes: [220, 196, 261.6, 164.8, 329.6], gap: 6, thump: 0 },
@@ -263,7 +285,7 @@ const ZONES = {
 const SIG = vec3f(0.019, 0.015, 0.032); const LDIR = vec3f(0.19, 0.96, 0.19); const LCOL = vec3f(0.75, 0.75, 0.33); const EXPO = 1.6; const WHITE = vec2f(1.0, 2.2);
 const SNOW = vec3f(1.8, 0.14, 0.45); const SNOWC = vec3f(0.9, 0.9, 0.7);
 // one big heap of branching coral beside the way in: a single colony, bright white, like a pile of bones
-const HC = vec3f(8.5, 0.2, 21.0); const HR = vec3f(8.0, 3.3, 7.0);
+const HC = vec3f(8.5, 0.2, 21.0); const HR = vec3f(8.0, 5.2, 7.0);
 fn heaps(xz: vec2f) -> f32 { return gauss(xz, HC.xz, 8.0); }
 fn fh0(xz: vec2f) -> f32 {
   return 2.0 * fbm2(xz * 0.05) + 6.0 * smoothstep(12.0, 38.0, abs(xz.x + 2.0)) * n2(xz * 0.04 + 9.0)
@@ -286,38 +308,51 @@ fn twig(p0: vec3f) -> f32 {
   p.y -= 0.45; p.x = abs(p.x + 0.05); let a = rot(0.62) * p.xy; p = vec3f(a.x, a.y, p.z);
   d = min(d, sdCap(p, vec3f(0.0), vec3f(0.0, 0.95, 0.0), 0.08, 0.05));
   p.y -= 0.5; p.z = abs(p.z - 0.04); let b = rot(0.55) * p.zy; p = vec3f(p.x, b.y, b.x);
-  d = min(d, sdCap(p, vec3f(0.0), vec3f(0.0, 0.85, 0.0), 0.06, 0.008));
+  d = min(d, sdCap(p, vec3f(0.0), vec3f(0.0, 0.95, 0.0), 0.06, 0.018));
   return d;
 }
+// height of the heap above HC.y: peaked in the middle, not a round dome
+fn hdome(k: f32) -> f32 { let kk = clamp(k, 0.0, 1.0); return HR.y * mix(sqrt(1.0 - kk), 1.0 - sqrt(kk), 0.6); }
 fn twigC(p: vec3f, id: vec2f, off: vec2f) -> f32 {
-  let C = 1.25; let cc = (id + 0.5) * C + off;
+  let C = 1.2; let cc = (id + 0.5) * C + off;
   let h2 = h21(id + 31.7); let h3 = h21(id + 71.3);
   let o = cc + (vec2f(h2, h3) - 0.5) * 0.5;
   let e = (o - HC.xz) / HR.xz; let k = dot(e, e); if (k > 0.8 + 0.4 * n2(o * 0.45)) { return 9.0; }
   let kk = min(k, 1.0);
-  let top = HC.y + HR.y * sqrt(1.0 - kk * 0.92) + 0.7 * (n2(o * 0.4 + 3.0) - 0.5);
-  let s = 0.52 + 0.2 * h3;
-  var q = (p - vec3f(o.x, top - 0.75 - 0.6 * kk, o.y)) / s;
+  let top = HC.y + hdome(kk) + 0.6 * (n2(o * 0.4 + 3.0) - 0.5);
+  let s = 0.5 + 0.22 * h3;
+  let base = vec3f(o.x, top - 0.7 - 0.5 * kk, o.y);
+  var q = (p - base) / s; if (dot(q, q) > 9.0) { return 9.0; }
   // lean outward, the more the nearer the rim; each one also tips its own random way, so they cross
   let out = normalize(e + vec2f(0.0001, 0.0)); let ya = atan2(out.y, out.x);
   let r1 = rot(-ya) * q.xz; q = vec3f(r1.x, q.y, r1.y);
-  let r2 = rot(-(1.5 * kk + (h2 - 0.5) * 1.3)) * q.xy; q = vec3f(r2.x, r2.y, q.z);
+  let r2 = rot(-(0.3 + 1.2 * kk + (h2 - 0.5) * 1.3)) * q.xy; q = vec3f(r2.x, r2.y, q.z);
   let r3 = rot(h3 * 6.283) * q.xz; q = vec3f(r3.x, q.y, r3.y);
   return twig(q) * s;
 }
-fn twigs(p: vec3f) -> vec2f {
-  let q = (p - HC) / HR; let de = (length(q) - 1.0) * 2.4;     // never more than the true distance to the dome
-  if (de > 3.4) { return vec2f(de - 2.0, 6.0); }
-  // what is underneath is dark and sits just below the tines: no trunks show, the gaps are black pockets
-  let core = (length((p - HC + vec3f(0.0, 0.5, 0.0)) / (HR - vec3f(0.6, 0.25, 0.6))) - 1.0) * 2.2 * 0.6;
-  var t = 9.0;
-  for (var l = 0; l < 3; l++) {
-    let sh = f32(l) * 0.42;
-    let pp = p + vec3f(sh, 0.0, sh * 0.6); let i0 = floor(pp.xz / 1.25 - 0.5); let off = vec2f(-sh, -sh * 0.6);
-    t = min(t, min(min(twigC(p, i0 + vec2f(f32(l) * 50.0, 0.0), off - vec2f(f32(l) * 62.5, 0.0)), twigC(p, i0 + vec2f(f32(l) * 50.0 + 1.0, 0.0), off - vec2f(f32(l) * 62.5, 0.0))),
-                   min(twigC(p, i0 + vec2f(f32(l) * 50.0, 1.0), off - vec2f(f32(l) * 62.5, 0.0)), twigC(p, i0 + vec2f(f32(l) * 50.0 + 1.0, 1.0), off - vec2f(f32(l) * 62.5, 0.0)))));
+// the whole thicket, worked out ONCE when the page loads and kept in a texture (see VOLLIB); never run per frame
+const VS = 0.04; const VN = vec3f(490.0, 190.0, 440.0); const VCOLS = 16.0;
+const VB0 = vec3f(8.5 - 9.8, 0.2 - 0.9, 21.0 - 8.8);
+fn vol0(p: vec3f) -> f32 {
+  let e = (p.xz - HC.xz) / HR.xz; let k = dot(e, e);
+  let hh = p.y - HC.y - hdome(k);
+  if (k > 2.2 || hh > 1.7 || hh < -2.6) { return 0.3; }
+  var t = 0.3;
+  for (var l = 0; l < 6; l++) {
+    let sh = f32(l) * 0.37; let off = vec2f(-sh, -sh * 0.6) - vec2f(f32(l) * 60.0, 0.0);
+    let i0 = floor((p.xz - off) / 1.2) - 1.0;
+    for (var a = 0; a < 3; a++) { for (var b = 0; b < 3; b++) { t = min(t, twigC(p, i0 + vec2f(f32(a), f32(b)), off)); } }
   }
-  t = min(t, 0.3);
+  return t;
+}
+${VOLLIB}
+fn twigs(p: vec3f) -> vec2f {
+  let hw = VN * VS * 0.5; let bq = abs(p - VB0 - hw) - hw; let bd = length(max(bq, vec3f(0.0))) + min(max(bq.x, max(bq.y, bq.z)), 0.0);
+  if (bd > 0.3) { return vec2f(bd + 0.05, 6.0); }
+  let t = volAt(p);
+  // what is underneath is dark and sits just below the tines: no trunks show, the gaps are black pockets
+  let e = (p.xz - HC.xz) / HR.xz; let k = dot(e, e);
+  let core = select(9.0, (p.y - HC.y - hdome(k) + 1.0) * 0.45, k < 1.0);
   if (core < t) { return vec2f(core, 1.0); }
   return vec2f(t, 6.0);
 }
@@ -344,7 +379,7 @@ fn albedo(p: vec3f, n: vec3f, m: f32) -> vec3f {
   if (m > 4.5) { return mix(vec3f(0.1, 0.085, 0.05), vec3f(0.2, 0.1, 0.04), n3(p * 0.5)) * (0.5 + 0.8 * n3(p * 2.0)); }
   if (m > 2.5) { return vec3f(0.8, 0.78, 0.6) * (0.7 + 0.4 * n3(p * 5.0)); }
   if (m > 1.5) { let h = h21(floor(p.xz / 5.0) + 9.0); return mix(mix(vec3f(0.3, 0.12, 0.04), vec3f(0.08, 0.14, 0.2), step(0.45, h)), vec3f(0.45, 0.38, 0.08), step(0.85, h)) * (0.5 + n3(p * 6.0)); }
-  return mix(vec3f(0.14, 0.13, 0.08), vec3f(0.07, 0.07, 0.05), n2(p.xz * 0.4)) * (0.7 + 0.5 * n3(p * 2.5)) * (1.0 - 0.75 * smoothstep(0.25, 0.9, heaps(p.xz)));
+  return mix(vec3f(0.14, 0.13, 0.08), vec3f(0.07, 0.07, 0.05), n2(p.xz * 0.4)) * (0.7 + 0.5 * n3(p * 2.5)) * (1.0 - 0.92 * smoothstep(0.12, 0.6, heaps(p.xz)));
 }
 fn emis(p: vec3f, n: vec3f, m: f32) -> vec3f { return vec3f(0.0); }
 fn ambient(p: vec3f, n: vec3f) -> vec3f { return mix(vec3f(0.014, 0.016, 0.006), vec3f(0.15, 0.16, 0.06), 0.5 + 0.5 * n.y); }
@@ -580,7 +615,8 @@ const built = {};
 // compile one guess (kept, so switching back is instant) and make it the current one
 async function load(k) {
   if (!built[k]) {
-    const mod = device.createShaderModule({ code: COMMON + zone.guesses[k].wgsl + RENDER });
+    const g = zone.guesses[k];
+    const mod = device.createShaderModule({ code: COMMON + g.wgsl + RENDER + (g.vol ? VOLFS : '') });
     let errs = []; try { errs = (await mod.getCompilationInfo()).messages.filter((m) => m.type === 'error'); } catch (e) { /* some drivers drop this call; pipeline creation below still reports errors */ }
     if (errs.length) { console.error(errs.map((m) => m.lineNum + ':' + m.linePos + ' ' + m.message).join('\n')); fail('着色器错误：' + errs[0].lineNum + ' ' + errs[0].message); }
     const p = await device.createRenderPipelineAsync({ layout: 'auto', vertex: { module: mod, entryPoint: 'vs' }, fragment: { module: mod, entryPoint: 'fs', targets: [{ format: FMT }] } });
@@ -589,7 +625,20 @@ async function load(k) {
     const enc = device.createCommandEncoder();
     const bp = enc.beginRenderPass({ colorAttachments: [{ view: hm.createView(), loadOp: 'clear', storeOp: 'store' }] });
     bp.setPipeline(pb); bp.draw(3); bp.end(); device.queue.submit([enc.finish()]);
-    built[k] = { p, b: device.createBindGroup({ layout: p.getBindGroupLayout(0), entries: [{ binding: 0, resource: { buffer: ubuf } }, { binding: 1, resource: hm.createView() }] }) };
+    const entries = [{ binding: 0, resource: { buffer: ubuf } }, { binding: 1, resource: hm.createView() }];
+    if (g.vol) {       // bake the scene's distance volume once, a row of tiles at a time so no single draw is long
+      const [nx, ny, nz, cols] = g.vol, rows = Math.ceil(ny / cols);
+      const vt = device.createTexture({ size: [nx * cols, nz * rows], format: 'r8unorm', usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING });
+      const pv = await device.createRenderPipelineAsync({ layout: 'auto', vertex: { module: mod, entryPoint: 'vs' }, fragment: { module: mod, entryPoint: 'fsVol', targets: [{ format: 'r8unorm' }] } });
+      for (let r = 0; r < rows; r++) {
+        const e2 = device.createCommandEncoder();
+        const vp = e2.beginRenderPass({ colorAttachments: [{ view: vt.createView(), loadOp: r ? 'load' : 'clear', storeOp: 'store' }] });
+        vp.setPipeline(pv); vp.setScissorRect(0, r * nz, nx * cols, nz); vp.draw(3); vp.end(); device.queue.submit([e2.finish()]);
+        await device.queue.onSubmittedWorkDone();
+      }
+      entries.push({ binding: 2, resource: vt.createView() }, { binding: 3, resource: device.createSampler({ magFilter: 'linear', minFilter: 'linear' }) });
+    }
+    built[k] = { p, b: device.createBindGroup({ layout: p.getBindGroupLayout(0), entries }) };
   }
   vKey = k; G = zone.guesses[k]; pipeline = built[k].p; bind = built[k].b;
   $('zn').textContent = zone.name + ' · ' + G.label; $('mood').textContent = G.mood;
