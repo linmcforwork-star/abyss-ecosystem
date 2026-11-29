@@ -1145,7 +1145,7 @@ if (SHOT) {
     for (let t = t0; t <= t1 + 1e-6; t += dt) {
       Object.assign(cam, introAt(t)); eyeIntro(t); eye.expo = expoFor(cam.y);
       window.CURVES.push({ t, lid: eye.lid, blur: eye.blur, ghost: eye.ghost, ghostA: eye.ghostA, yaw: cam.yaw, pitch: cam.pitch, z: cam.z, bright: eye.mult * eye.fade });
-      await grab(t); window.FRAMES.push(c2.toDataURL('image/jpeg', 0.8));
+      if (!Q.has('nodraw')) { await grab(t); window.FRAMES.push(c2.toDataURL('image/jpeg', 0.8)); }
     }
   } else {
     if (Q.has('cam')) { const [x, y, z, yaw, pitch] = Q.get('cam').split(',').map(Number); Object.assign(cam, { x, y, z, yaw, pitch }); }
