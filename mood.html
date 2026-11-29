@@ -32,7 +32,7 @@ canvas { position: fixed; inset: 0; width: 100%; height: 100%; display: block; c
 </head>
 <body>
 <canvas id=cv></canvas>
-<div id=hint>画面猜想（草稿）· 1 / 2 / 3 换一种猜法 · R 重播镜头 · M 声音开关 · 镜头走完后：点一下画面，鼠标看、WASD 游 · L 手电 · 4 / 5 / 6 清晰度</div>
+<div id=hint>画面猜想（草稿）· 1 / 2 / 3 换一种猜法 · R 重播镜头 · M 声音开关 · 镜头走完后：点一下画面，鼠标看、WASD 游 · L 手电 · 4 / 5 / 6 清晰度（7 自动）</div>
 <div id=bar><div><h1 id=zn></h1><p id=mood></p></div><span class=sp></span><div id=btns><button id=snd>🔊 声音 M</button> </div></div>
 <div id=fps></div>
 <div id=err></div>
@@ -705,7 +705,7 @@ async function load(k) {
 await load(vKey);
 const UD = new Float32Array(20);
 
-let W = 960, H = 540, scale = +(Q.get('s') || 0.5), tOut = null, frame = 0;
+let W = 960, H = 540, scale = +(Q.get('s') || 0.7), autoS = !Q.get('s'), tOut = null, frame = 0;
 function resize() {
   if (SHOT) { W = innerWidth; H = innerHeight; } else { W = Math.max(320, Math.round(innerWidth * scale)); H = Math.max(180, Math.round(innerHeight * scale)); }
   canvas.width = W; canvas.height = H;
@@ -799,7 +799,8 @@ if (SHOT) {
     if (e.code === 'Digit1' || e.code === 'Digit2' || e.code === 'Digit3') { const k = Object.keys(zone.guesses)[+e.code.slice(5) - 1]; if (k) go(k); }
     if (e.code === 'KeyR') { t0 = performance.now(); free = false; }
     if (e.code === 'KeyL') lampOn = !lampOn;
-    if (e.code === 'Digit4') { scale = 1; resize(); } if (e.code === 'Digit5') { scale = 0.7; resize(); } if (e.code === 'Digit6') { scale = 0.5; resize(); }
+    if (e.code === 'Digit4') { scale = 1; autoS = false; resize(); } if (e.code === 'Digit5') { scale = 0.7; autoS = false; resize(); } if (e.code === 'Digit6') { scale = 0.5; autoS = false; resize(); }
+    if (e.code === 'Digit7') autoS = true;
   });
   addEventListener('keyup', (e) => { keys[e.code] = false; });
   canvas.onclick = () => canvas.requestPointerLock();
@@ -807,7 +808,7 @@ if (SHOT) {
     if (document.pointerLockElement !== canvas || !free) return;
     cam.yaw += e.movementX * 0.0022; cam.pitch = Math.max(-1.45, Math.min(1.45, cam.pitch - e.movementY * 0.0022));
   });
-  let last = performance.now(), fpsN = 0, fpsT = last;
+  let last = performance.now(), fpsN = 0, fpsT = last, upAt = last + 3000;
   const tick = (now) => {
     const dt = Math.min(0.1, (now - last) / 1000); last = now; const t = (now - t0) / 1000;
     if (!free) { Object.assign(cam, G.cam(Math.min(t, G.dur))); if (t > G.dur) free = true; }
@@ -817,7 +818,16 @@ if (SHOT) {
       cam.x += (sy * cp * fw + cy * st) * sp; cam.z += (cy * cp * fw - sy * st) * sp; cam.y += Math.sin(cam.pitch) * fw * sp;
     }
     draw(t);
-    fpsN++; if (now - fpsT > 500) { $('fps').textContent = Math.round(fpsN * 1000 / (now - fpsT)) + ' 帧/秒 · ' + W + '×' + H; fpsN = 0; fpsT = now; }
+    fpsN++;
+    if (now - fpsT > 500) {
+      const fps = fpsN * 1000 / (now - fpsT); fpsN = 0; fpsT = now;
+      $('fps').textContent = Math.round(fps) + ' 帧/秒 · ' + W + '×' + H + (autoS ? ' · 自动' : '');
+      // sharpness follows the frame rate: drop quickly when it gets slow, creep back up when there is room
+      if (autoS) {
+        if (fps < 42 && scale > 0.4) { scale = Math.max(0.4, scale - (fps < 30 ? 0.2 : 0.1)); upAt = now + 15000; resize(); }
+        else if (fps > 56 && scale < 1 && now > upAt) { scale = Math.min(1, scale + 0.1); upAt = now + 2000; resize(); }
+      }
+    }
     requestAnimationFrame(tick);
   };
   requestAnimationFrame(tick);
