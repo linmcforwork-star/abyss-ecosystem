@@ -1025,9 +1025,9 @@ function eyeIntro(t) {
   const g = o - 2.4;
   eye.ghost = g < 0 ? 0.045 : 0.045 * Math.exp(-g * 0.55) * Math.cos(g * Math.PI / 0.95);
   // colour fringes: full at first, easing through the first quick blink; from the second quick blink on they
-  // follow the blinks like the blur: weaker right after, creeping back (20 -> 40 %, then 17 -> 25 %), gone at the end
-  eye.ca = t < 2.3 ? 0 : o < 2.75 ? 1 : o < 3.08 ? 0.8 - 0.19 * (o - 2.75) / 0.33
-    : o < 3.95 ? 0.4 - dip(3.08, 0.3, 0.3) : o < 5.04 ? 0.25 - dip(3.95, 0.14, 0.35) : 0;
+  // follow the blinks like the blur: weaker right after, creeping back (61 -> 79 %, 20 -> 40 %, 19 -> 28 %), gone at the end
+  eye.ca = t < 2.3 ? 0 : o < 2.75 ? 1 : o < 3.08 ? 0.61 + 0.18 * (o - 2.75) / 0.33
+    : o < 3.95 ? 0.4 - dip(3.08, 0.3, 0.3) : o < 5.04 ? 0.28 - dip(3.95, 0.16, 0.35) : 0;
   eye.ghostA = t < 2.3 ? 0 : Math.min(1, eye.blur * 1.6);   // the double image clears with the blur
   eye.mult = 0.35 + 0.65 * sm(OPEN, HOLD + 14, t);
   eye.sat = 0.25 + 0.75 * sm(OPEN + 6, HOLD + 16, t);
