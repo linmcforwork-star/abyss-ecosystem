@@ -508,7 +508,7 @@ function render() {
         if (h > 0 && h < 2) {
           const o = pufI++ % NPUF * 8, back = 0.25;
           PUF[o] = cx - svx * back + (Math.random() - 0.5) * 0.8; PUF[o + 1] = fl + 0.05; PUF[o + 2] = cz - svz * back + (Math.random() - 0.5) * 0.8;
-          PUF[o + 3] = (0.22 + 0.2 * Math.random()) * min(sp / 4, 1.2); PUF[o + 4] = tn; PUF[o + 5] = Math.random();
+          PUF[o + 3] = (0.4 + 0.35 * Math.random()) * min(sp / 4, 1.2); PUF[o + 4] = tn; PUF[o + 5] = Math.random();
           Q.writeBuffer(ibPuf, 0, PUF); pufT = tn + 0.07 + 0.05 * Math.random();
         }
       }

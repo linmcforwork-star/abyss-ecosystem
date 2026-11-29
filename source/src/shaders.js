@@ -566,7 +566,7 @@ fn pal(h: f32) -> vec3f {
   p.x += sw.x; p.z += sw.y;
   // the swimmer's wake (g.wk: a point trailing the camera, strength): leaves lean away from it, tips most, and wobble as it dies down
   let wkv = p - g.wk.xyz; let wkd = length(wkv);
-  let wkp = g.wk.w * ss(4.5, .8, wkd) * v * v * min(len, 3.) * .22 * (.75 + .25 * sin(t * 7. - wkd * 2.5 + s1 * 6.));
+  let wkp = g.wk.w * ss(6., .8, wkd) * v * v * min(len, 3.) * .5 * (.75 + .25 * sin(t * 7. - wkd * 2.5 + s1 * 6.));
   p += vec3f(wkv.x, 0., wkv.z) / max(length(wkv.xz), .2) * wkp;
   o.cp = g.vp * vec4f(p, 1.); o.wp = p; o.n = normalize(N2 + S * u * .55 - T0 * cos(v * 10. + s2 * 30. + t * .6) * u * .7 * nearK); o.uv = vec2f(u, v);
   o.col = col; o.pr = pr; o.sd = vec2f(s1, s2); o.spc = spc;
@@ -1256,7 +1256,7 @@ fn quad(i: u32) -> vec2f { return vec2f(f32(i & 1u), f32(i >> 1u)) * 2. - 1.; }
   let sz = a.w * (.45 + 1.9 * sqrt(life));
   let w = p + (g.right.xyz * q.x + g.up.xyz * q.y) * sz;
   o.cp = g.vp * vec4f(w, 1.); o.uv = q; o.wp = p;
-  o.pr = vec4f(ss(0., .07, life) * pow(1. - life, 1.6) * .42, shadow1(p), b.y, length(p - g.cam.xyz));
+  o.pr = vec4f(ss(0., .07, life) * pow(1. - life, 1.6) * .65, shadow1(p), b.y, length(p - g.cam.xyz));
   return o;
 }
 @fragment fn fsPuf(i: VO) -> @location(0) vec4f {
