@@ -1,0 +1,572 @@
+<!doctype html>
+<html lang=zh-CN>
+<head>
+<meta charset=utf-8>
+<title>污染区 · 试验场景</title>
+<meta name=viewport content="width=device-width,initial-scale=1">
+<!--
+  Polluted zone test scene: the "bone-white coral heap" idea from mood.html, rebuilt with real meshes so it is sharp and fast.
+  It shares no code with index.html and can be deleted on its own.
+  Rendering (WebGPU): instanced triangle meshes built once in JS, 4x MSAA, one sun shadow map rendered once (the scene is still),
+  analytic murk (yellow-green fog), HDR + ACES. The coral is lit, never self-glowing: it reflects the light as white.
+  Keys: click = mouse look, WASD swim, Q/E down/up, R replay the camera move, L lamp.
+  URL: ?shot=1 renders off screen for automated screenshots: window.shot([x,y,z,yaw,pitch]) or window.shot(seconds) -> JPEG data URL.
+-->
+<style>
+html, body { margin: 0; height: 100%; overflow: hidden; background: #020405; color: #e6efe6;
+  font: 15px/1.5 system-ui, -apple-system, "PingFang SC", sans-serif; -webkit-user-select: none; user-select: none; }
+canvas { position: fixed; inset: 0; width: 100%; height: 100%; display: block; cursor: crosshair; }
+#bar { position: fixed; left: 0; right: 0; bottom: 0; padding: 14px 18px 12px; background: linear-gradient(#0000, #000b); z-index: 2; pointer-events: none; }
+#bar h1 { margin: 0; font: 400 26px/1.2 "Songti SC", "STSong", "Noto Serif CJK SC", serif; letter-spacing: .2em; }
+#bar p { margin: 2px 0 0; opacity: .8; font-size: 13px; max-width: 46em; }
+#hint { position: fixed; left: 16px; top: 10px; font-size: 12px; opacity: .55; text-shadow: 0 1px 3px #000; z-index: 2; }
+#fps { position: fixed; right: 12px; top: 8px; font: 13px/1.4 ui-monospace, Menlo, monospace; text-shadow: 0 1px 2px #000; z-index: 2; opacity: .85; }
+#err { position: fixed; inset: 0; display: none; place-content: center; text-align: center; padding: 2em; background: #010608; z-index: 4; }
+</style>
+</head>
+<body>
+<canvas id=cv></canvas>
+<div id=hint>污染区试验场景 · 点一下画面：鼠标看、WASD 游、Q / E 下潜 / 上浮 · R 重播镜头 · L 手电</div>
+<div id=bar><h1>污染区 · 白骨珊瑚堆</h1><p>巨柱最底下，照不到太阳。浑黄绿的水里，曾经热闹的珊瑚礁只剩一堆堆白骨一样的枝杈、鱼骨头、光秃秃的海带杆和生锈的油桶。</p></div>
+<div id=fps></div>
+<div id=err></div>
+<script type=module>
+const $ = (id) => document.getElementById(id);
+const Q = new URLSearchParams(location.search);
+const SHOT = Q.has('shot');
+function fail(msg) { const e = $('err'); e.style.display = 'grid'; e.textContent = msg; throw new Error(msg); }
+const { sin, cos, sqrt, abs, min, max, floor, PI, hypot, atan2, exp } = Math;
+const sm = (a, b, x) => { const t = min(1, max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+const mix = (a, b, t) => a + (b - a) * t;
+
+// ============================================================================
+// small maths: seeded random, value noise, vectors
+// ============================================================================
+let seed = 12345;
+const rnd = () => { seed = (seed + 0x6d2b79f5) | 0; let t = Math.imul(seed ^ (seed >>> 15), 1 | seed); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+const rr = (a, b) => a + (b - a) * rnd();
+const h2 = (x, y) => { let n = (Math.imul(x | 0, 374761393) + Math.imul(y | 0, 668265263)) | 0; n = Math.imul(n ^ (n >>> 13), 1274126177); return ((n ^ (n >>> 16)) >>> 0) / 4294967296; };
+const n2 = (x, y) => { const i = floor(x), j = floor(y); let u = x - i, v = y - j; u = u * u * (3 - 2 * u); v = v * v * (3 - 2 * v);
+  return mix(mix(h2(i, j), h2(i + 1, j), u), mix(h2(i, j + 1), h2(i + 1, j + 1), u), v); };
+const fbm2 = (x, y) => 0.5 * n2(x, y) + 0.25 * n2(x * 2.03 + 7, y * 2.03 + 3) + 0.125 * n2(x * 4.1 + 1, y * 4.1 + 9) + 0.0625 * n2(x * 8.2, y * 8.2);
+const gauss = (x, z, cx, cz, r) => exp(-((x - cx) ** 2 + (z - cz) ** 2) / (r * r));
+const vadd = (a, b) => [a[0] + b[0], a[1] + b[1], a[2] + b[2]], vsub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+const vmul = (a, s) => [a[0] * s, a[1] * s, a[2] * s], vdot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+const vcross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+const vnorm = (a) => { const l = hypot(a[0], a[1], a[2]) || 1; return [a[0] / l, a[1] / l, a[2] / l]; };
+// turn v by angle a round the unit axis k
+const vrot = (v, k, a) => { const c = cos(a), s = sin(a), d = vdot(k, v) * (1 - c), x = vcross(k, v); return [v[0] * c + x[0] * s + k[0] * d, v[1] * c + x[1] * s + k[1] * d, v[2] * c + x[2] * s + k[2] * d]; };
+const perp = (d) => vnorm(vcross(d, abs(d[1]) < 0.9 ? [0, 1, 0] : [1, 0, 0]));
+const qAxis = (k, a) => { const s = sin(a / 2); return [k[0] * s, k[1] * s, k[2] * s, cos(a / 2)]; };
+const qMul = (a, b) => [a[3] * b[0] + a[0] * b[3] + a[1] * b[2] - a[2] * b[1], a[3] * b[1] - a[0] * b[2] + a[1] * b[3] + a[2] * b[0],
+  a[3] * b[2] + a[0] * b[1] - a[1] * b[0] + a[2] * b[3], a[3] * b[3] - a[0] * b[0] - a[1] * b[1] - a[2] * b[2]];
+const qYaw = (a) => qAxis([0, 1, 0], a);
+
+// ============================================================================
+// the place: ground height and where things stand (x east, y up, z = the way the camera travels)
+// ============================================================================
+const COLS = [[-30, 98, 11], [34, 126, 13]];            // the two rig legs behind
+const FAR = [[-70, 250, 34], [95, 310, 40]];            // colossal columns far off in the murk
+// heaps: centre x, z, half sizes x / y(height) / z, turn. Three together by the way in, two more further on.
+const HEAPS = [
+  { x: 8.5, z: 21, rx: 8.0, ry: 5.2, rz: 7.0, yaw: 0.0, m: 0 },
+  { x: 21.5, z: 33.5, rx: 5.6, ry: 3.4, rz: 4.8, yaw: 1.1, m: 1 },
+  { x: 2.5, z: 35.5, rx: 3.6, ry: 2.3, rz: 4.2, yaw: 2.4, m: 2 },
+  { x: -23, z: 63, rx: 6.6, ry: 4.4, rz: 5.6, yaw: 0.7, m: 1 },
+  { x: -11, z: 72, rx: 4.0, ry: 2.5, rz: 4.4, yaw: 4.0, m: 2 },
+];
+const ARCH = { x: -15, z: 43, R: 7.5, r: 1.5, yaw: 0.35 };
+const heapMask = (x, z) => { let m = 0; for (const h of HEAPS) { const c = cos(h.yaw), s = sin(h.yaw), dx = x - h.x, dz = z - h.z; const u = (dx * c - dz * s) / h.rx, v = (dx * s + dz * c) / h.rz; m = max(m, 1 - sm(0.7, 1.5, sqrt(u * u + v * v))); } return m; };
+const fh = (x, z) => 2.0 * fbm2(x * 0.05, z * 0.05) + 6.0 * sm(12, 38, abs(x + 2)) * n2(x * 0.04 + 9, z * 0.04 + 9)
+  + 9.0 * gauss(x, z, -30, 92, 17) + 11.0 * gauss(x, z, 34, 118, 20) + 0.35 * fbm2(x * 0.31 + 5, z * 0.31) - 0.2;
+
+// ============================================================================
+// mesh builder. Vertex: position, normal, ao (how much surrounding light reaches it), v (a free value: height along a kelp stalk, <0 = dark core)
+// ============================================================================
+class Mesh {
+  constructor() { this.v = []; this.i = []; }
+  get n() { return this.v.length / 8; }
+  vert(p, nr, ao = 1, v = 0) { this.v.push(p[0], p[1], p[2], nr[0], nr[1], nr[2], ao, v); return this.n - 1; }
+  // a tube swept along points, with a radius, ao and v at each point; the last ring may close to a tip
+  sweep(pts, rad, sides, ao = 1, vv = 0, noise = 0) {
+    const n = pts.length; let u = null; const base = this.n;
+    for (let k = 0; k < n; k++) {
+      const d = vnorm(vsub(pts[min(k + 1, n - 1)], pts[max(k - 1, 0)]));
+      u = u ? vnorm(vsub(u, vmul(d, vdot(u, d)))) : perp(d); const w = vcross(d, u);
+      const a = typeof ao === 'number' ? ao : ao[k], v = typeof vv === 'number' ? vv : vv[k];
+      for (let s = 0; s < sides; s++) {
+        const t = s / sides * 2 * PI, c = cos(t), si = sin(t); const nr = [u[0] * c + w[0] * si, u[1] * c + w[1] * si, u[2] * c + w[2] * si];
+        let r = rad[k]; if (noise) r *= 1 + noise * (fbm2(pts[k][0] * 0.9 + c * 1.7 + 3, pts[k][1] * 0.9 + pts[k][2] * 0.9 + si * 1.7) - 0.5) * 2;
+        this.vert([pts[k][0] + nr[0] * r, pts[k][1] + nr[1] * r, pts[k][2] + nr[2] * r], nr, a, v);
+      }
+    }
+    for (let k = 0; k < n - 1; k++) for (let s = 0; s < sides; s++) {
+      const a = base + k * sides + s, b = base + k * sides + (s + 1) % sides, c = a + sides, d = b + sides;
+      this.i.push(a, c, b, b, c, d);
+    }
+    return this.fix(this.i.length - (n - 1) * sides * 6);
+  }
+  // a closed lumpy blob (boulders, skulls)
+  blob(c, r, seg, lump, ao = 1, sc = 1) {
+    const base = this.n, nu = seg * 2, nv = seg;
+    for (let j = 0; j <= nv; j++) for (let i = 0; i <= nu; i++) {
+      const th = j / nv * PI, ph = i / nu * 2 * PI; const d = [sin(th) * cos(ph), cos(th), sin(th) * sin(ph)];
+      const k = 1 + lump * (fbm2(d[0] * 2.1 * sc + c[0] + d[1] * 1.3, d[2] * 2.1 * sc + c[2] - d[1] * 1.7) - 0.5) * 2;
+      this.vert([c[0] + d[0] * r[0] * k, c[1] + d[1] * r[1] * k, c[2] + d[2] * r[2] * k], vnorm([d[0] / r[0], d[1] / r[1], d[2] / r[2]]), ao * mix(0.55, 1, sm(-0.6, 0.5, d[1])), 0);
+    }
+    for (let j = 0; j < nv; j++) for (let i = 0; i < nu; i++) { const a = base + j * (nu + 1) + i, b = a + 1, c2 = a + nu + 1, d = c2 + 1; this.i.push(a, b, c2, b, d, c2); }
+    return this.fix(this.i.length - nv * nu * 6);
+  }
+  // make every triangle from index t0 on face the way its vertex normals point (so back-face culling is right)
+  fix(t0 = 0) {
+    const v = this.v, ix = this.i;
+    for (let t = t0; t < ix.length; t += 3) {
+      const a = ix[t], b = ix[t + 1], c = ix[t + 2];
+      const pa = [v[a * 8], v[a * 8 + 1], v[a * 8 + 2]], g = vcross(vsub([v[b * 8], v[b * 8 + 1], v[b * 8 + 2]], pa), vsub([v[c * 8], v[c * 8 + 1], v[c * 8 + 2]], pa));
+      const nr = [v[a * 8 + 3] + v[b * 8 + 3] + v[c * 8 + 3], v[a * 8 + 4] + v[b * 8 + 4] + v[c * 8 + 4], v[a * 8 + 5] + v[b * 8 + 5] + v[c * 8 + 5]];
+      if (vdot(g, nr) < 0) { ix[t + 1] = c; ix[t + 2] = b; }
+    }
+    return this;
+  }
+  // recompute smooth normals from the triangles (for shapes whose radial normals would be wrong)
+  smooth(from = 0) {
+    const v = this.v, acc = new Float32Array(this.n * 3);
+    for (let t = 0; t < this.i.length; t += 3) {
+      const a = this.i[t], b = this.i[t + 1], c = this.i[t + 2]; if (a < from) continue;
+      const pa = [v[a * 8], v[a * 8 + 1], v[a * 8 + 2]], e1 = vsub([v[b * 8], v[b * 8 + 1], v[b * 8 + 2]], pa), e2 = vsub([v[c * 8], v[c * 8 + 1], v[c * 8 + 2]], pa), nr = vcross(e1, e2);
+      for (const q of [a, b, c]) { acc[q * 3] += nr[0]; acc[q * 3 + 1] += nr[1]; acc[q * 3 + 2] += nr[2]; }
+    }
+    for (let q = from; q < this.n; q++) { const nr = vnorm([acc[q * 3], acc[q * 3 + 1], acc[q * 3 + 2]]); v[q * 8 + 3] = nr[0]; v[q * 8 + 4] = nr[1]; v[q * 8 + 5] = nr[2]; }
+    return this;
+  }
+}
+
+// ---- one antler of dead staghorn: a stem, then forks of long tines that taper to a point (few forks, long fingers)
+function antler(M, p0, dir, s, ao0, ao1) {
+  const bend = (p, d, len, k) => { const side = perp(d); const ax = vrot(side, d, rr(0, 6.283)); const mid = vadd(p, vmul(vadd(d, vmul(ax, k)), len * 0.5)); const end = vadd(p, vmul(vadd(d, vmul(ax, -k * 0.2)), len)); return [p, mid, end]; };
+  const stemL = 0.5 * s; const p1 = vadd(p0, vmul(dir, stemL));
+  M.sweep([p0, p1], [0.085 * s, 0.078 * s], 5, [ao0, ao0]);
+  const side = vrot(perp(dir), dir, rr(0, 6.283));
+  for (const sg of [-1, 1]) {
+    const d1 = vnorm(vrot(dir, side, sg * rr(0.42, 0.8))); const L1 = rr(0.8, 1.1) * s; const b = bend(p1, d1, L1, rr(-0.18, 0.18));
+    M.sweep(b, [0.075 * s, 0.062 * s, 0.03 * s], 5, [ao0, mix(ao0, ao1, 0.6), ao1]);
+    // one or two side tines from along the branch
+    const nt = rnd() < 0.65 ? 2 : 1; const side2 = vcross(d1, side);
+    for (let t = 0; t < nt; t++) {
+      const at = rr(0.3, 0.62); const pt = vadd(b[0], vmul(vsub(b[1], b[0]), at * 2 > 1 ? 1 : at * 2)); const q = at * 2 > 1 ? vadd(b[1], vmul(vsub(b[2], b[1]), at * 2 - 1)) : pt;
+      const d2 = vnorm(vrot(d1, side2, (t ? -1 : 1) * rr(0.4, 0.75))); const L2 = rr(0.55, 0.95) * s; const c = bend(q, d2, L2, rr(-0.15, 0.15));
+      M.sweep(c, [0.055 * s, 0.04 * s, 0.012 * s], 4, [mix(ao0, ao1, 0.5), ao1, ao1]);
+    }
+  }
+}
+// ---- a whole heap: one colony, peaked in the middle, bristling with antlers; a dark mound underneath so the gaps are black
+const hdome = (k, ry) => { const kk = min(max(k, 0), 1); return ry * mix(sqrt(1 - kk), 1 - sqrt(kk), 0.6); };
+function meshHeap(rx, ry, rz, dens) {
+  const M = new Mesh();
+  // the dark core, 0.9 m under the tips
+  { const base = M.n, NA = 28, NR = 9;
+    for (let j = 0; j <= NR; j++) for (let i = 0; i <= NA; i++) { const k = (j / NR) ** 2, r = j / NR, a = i / NA * 2 * PI;
+      M.vert([cos(a) * r * rx * 0.93, max(hdome(k, ry) - 1.25, -1.5) - (j === NR ? 1.2 : 0), sin(a) * r * rz * 0.93], [0, 1, 0], 0.5, -1); }
+    for (let j = 0; j < NR; j++) for (let i = 0; i < NA; i++) { const a = base + j * (NA + 1) + i, b = a + 1, c = a + NA + 1, d = c + 1; M.i.push(a, b, c, b, d, c); }
+    M.fix(); M.smooth(base); }
+  const n = Math.round(PI * rx * rz * dens);
+  for (let q = 0; q < n; q++) {
+    const r = sqrt(rnd()) * 1.04, a = rr(0, 6.283); const ex = cos(a) * r, ez = sin(a) * r; const k = ex * ex + ez * ez;
+    if (k > 0.82 + 0.4 * n2(ex * 3.1 + 5, ez * 3.1)) continue;
+    const kk = min(k, 1), x = ex * rx, z = ez * rz;
+    const top = hdome(kk, ry) + 0.6 * (n2(x * 0.4 + 3, z * 0.4) - 0.5);
+    const s = rr(0.5, 0.74);
+    // lean outward, the more the nearer the rim; each one also tips its own random way, so they cross
+    const out = vnorm([ex + 1e-4, 0, ez]); const lean = 0.25 + 1.15 * kk + rr(-0.55, 0.55);
+    let up = vnorm([out[0] * sin(lean), cos(lean), out[2] * sin(lean)]);
+    const base = [x, top - 0.75 - 0.4 * kk, z];
+    const tw = rr(0, 6.283); const sd = vrot(perp(up), up, tw);
+    for (let j = 0; j < 3; j++) { const d = vnorm(vrot(up, vrot(sd, up, j * 2.094 + rr(-0.3, 0.3)), rr(0.6, 1.0))); antler(M, base, d, s, 0.28, 1.0); }
+  }
+  return M;
+}
+// ---- one loose antler piece, lying on the ground beside a heap
+function meshPiece() { const M = new Mesh(); antler(M, [0, 0, 0], vnorm([1, 0.12, 0]), 0.7, 0.75, 1); antler(M, [0.1, 0.02, 0], vnorm([-1, 0.1, 0.3]), 0.5, 0.75, 1); return M; }
+
+// ---- dead reef corals (what the shallows' corals look like here): a branching bush, a stump with its crown beside it, a table, a broken table, a boulder
+function bush(M, p, d, len, r, lv, ao) {
+  const e = vadd(p, vmul(d, len)); M.sweep([p, e], [r, r * 0.74], lv > 2 ? 7 : 5, ao);
+  if (lv <= 0) { M.sweep([e, vadd(e, vmul(d, len * 0.5))], [r * 0.74, r * 0.25], 5, ao); return; }
+  const side = vrot(perp(d), d, rr(0, 6.283)); const nb = lv > 2 ? 3 : 2;
+  for (let j = 0; j < nb; j++) bush(M, e, vnorm(vrot(d, vrot(side, d, j * 6.283 / nb + rr(-0.4, 0.4)), rr(0.38, 0.72))), len * rr(0.66, 0.8), r * 0.72, lv - 1, ao);
+}
+function meshBush() { const M = new Mesh(); bush(M, [0, -0.3, 0], [0, 1, 0], 1.0, 0.17, 4, 1); return M; }
+function meshStump() { const M = new Mesh(); M.sweep([[0, -0.3, 0], [0, 0.7, 0.02], [0.05, 1.15, 0]], [0.24, 0.2, 0.17], 8, 1, 0, 0.25);
+  // the snapped crown lies next to it
+  seed = 77; bush(M, [0.5, 0.22, 0.2], vnorm([1, 0.08, 0.25]), 0.8, 0.15, 3, 0.9); return M; }
+function meshTable(broken) {
+  const M = new Mesh(); M.sweep([[0, -0.3, 0], [0.08, 0.6, 0], [0.15, 1.25, 0]], [0.32, 0.36, 0.5], 9, [0.7, 0.8, 0.6]);
+  const base = M.n, tb = M.i.length, NA = 30, NR = 5; const a0 = broken ? 0.9 : 0, a1 = broken ? 0.9 + 3.6 : 2 * PI;
+  for (let side = 0; side < 2; side++) for (let j = 0; j <= NR; j++) for (let i = 0; i <= NA; i++) {
+    const a = mix(a0, a1, i / NA); let rim = 1.75 + 0.2 * sin(a * 5 + 1.3) + 0.12 * sin(a * 11);
+    if (broken) rim *= 0.55 + 0.45 * sm(0, 0.12, i / NA) * sm(1, 0.86, i / NA) + 0.12 * h2(i, 7);
+    const r = j / NR * rim; const y = 1.3 + 0.12 * r + (side ? 0.05 : -0.07 * (1 - (j / NR) ** 3));
+    M.vert([0.15 + cos(a) * r, y, sin(a) * r], [0, side ? 1 : -1, 0], side ? 1 : 0.45, 0);
+  }
+  for (let side = 0; side < 2; side++) for (let j = 0; j < NR; j++) for (let i = 0; i < NA; i++) {
+    const a = base + side * (NR + 1) * (NA + 1) + j * (NA + 1) + i, b = a + 1, c = a + NA + 1, d = c + 1;
+    M.i.push(a, b, c, b, d, c);
+  }
+  M.fix(tb); return M;
+}
+function meshBoulder(sd) { const M = new Mesh(); M.blob([sd * 3.1, 0.35, sd * 1.7], [1.0, 0.75, 0.9], 9, 0.28); for (let q = 0; q < M.n; q++) { M.v[q * 8] -= sd * 3.1; M.v[q * 8 + 2] -= sd * 1.7; } return M; }
+
+// ---- a fish skeleton lying on its side: spine, ribs, skull, tail rays
+function meshBones() {
+  const M = new Mesh(); const L = 2.0;
+  const sp = []; for (let k = 0; k <= 10; k++) sp.push([-L / 2 + L * k / 10, 0.1 + 0.03 * sin(k * 0.9), 0.03 * sin(k * 0.7)]);
+  M.sweep(sp, sp.map((_, k) => 0.035 - 0.002 * k), 5, 0.9);
+  for (let k = 1; k <= 9; k++) { const x = -L / 2 + 0.32 + (L - 0.75) * k / 9, len = 0.36 * sin(PI * (k + 0.6) / 10.5) + 0.08;
+    M.sweep([[x, 0.1, 0], [x + 0.05, 0.1 + len * 0.6, 0.1 * len], [x + 0.14, 0.1 + len, 0.02]], [0.016, 0.013, 0.004], 4, 0.9);          // one side stands up
+    M.sweep([[x, 0.1, 0], [x + 0.05, 0.06, -len * 0.6], [x + 0.14, 0.03, -len]], [0.016, 0.013, 0.004], 4, 0.9); }                     // the other lies on the silt
+  M.sweep([[-L / 2 + 0.1, 0.13, 0], [-L / 2 - 0.02, 0.15, 0], [-L / 2 - 0.2, 0.16, 0.01], [-L / 2 - 0.38, 0.14, 0.01], [-L / 2 - 0.55, 0.11, 0]], [0.05, 0.15, 0.16, 0.1, 0.02], 7, 0.9);
+  M.sweep([[-L / 2 - 0.2, 0.1, 0.02], [-L / 2 - 0.52, 0.07, 0.0]], [0.05, 0.012], 5, 0.9);            // jaw
+  for (let k = -3; k <= 3; k++) M.sweep([[L / 2, 0.1, 0], [L / 2 + 0.42, 0.1 + k * 0.1, 0.02 * abs(k)]], [0.012, 0.003], 4, 0.9);
+  return M;
+}
+// ---- an oil drum
+function meshDrum() { const M = new Mesh(); const pr = [[0, 0.0], [0.42, 0.0], [0.44, 0.03], [0.42, 0.06], [0.42, 0.37], [0.445, 0.4], [0.42, 0.43], [0.42, 0.74], [0.445, 0.77], [0.42, 0.8], [0.42, 1.14], [0.44, 1.17], [0.42, 1.2], [0.0, 1.17]];
+  const NA = 20; for (let j = 0; j < pr.length; j++) for (let i = 0; i <= NA; i++) { const a = i / NA * 2 * PI; M.vert([cos(a) * pr[j][0], pr[j][1] - 0.6, sin(a) * pr[j][0]], vnorm([cos(a), j === 0 ? -3 : j === pr.length - 1 ? 3 : 0, sin(a)]), 1, 0); }
+  for (let j = 0; j < pr.length - 1; j++) for (let i = 0; i < NA; i++) { const a = j * (NA + 1) + i, b = a + 1, c = a + NA + 1, d = c + 1; M.i.push(a, c, b, b, c, d); }
+  return M.fix().smooth(); }
+// ---- a withered kelp stalk: a bare leaning stalk with a few torn blades hanging down (v = height, for the sway)
+function meshKelp(H) {
+  const M = new Mesh(); const pts = [], N = 14; const lx = rr(-0.25, 0.25), lz = rr(-0.25, 0.25), w1 = rr(0, 6.283), w2 = rr(0, 6.283);
+  for (let k = 0; k <= N; k++) { const y = H * k / N - 0.5; pts.push([lx * y + 0.5 * sin(y * 0.3 + w1), y, lz * y + 0.5 * cos(y * 0.26 + w2)]); }
+  M.sweep(pts, pts.map((_, k) => 0.17 - 0.09 * k / N), 6, 1, pts.map((p) => max(p[1], 0)));
+  for (let k = 3; k <= N; k++) { if (rnd() > 0.5) continue; const p = pts[k], a = rr(0, 6.283), len = rr(1.2, 2.6), wd = rr(0.3, 0.5);
+    const out = [cos(a), 0, sin(a)], sd = [-sin(a), 0, cos(a)]; const base = M.n, tb0 = M.i.length, NS = 4;
+    for (let f = 0; f < 2; f++) for (let q = 0; q <= NS; q++) { const t = q / NS, w = wd * sin(PI * min(1, t * 0.8 + 0.12)) * (0.6 + 0.4 * h2(k, q));
+      const c = vadd(p, vadd(vmul(out, 0.12 + len * 0.55 * sin(t * 1.5)), [0, -len * t * t * 0.9 + 0.15 * t, 0]));
+      const nr = vnorm([out[0] * 0.6, 0.8, out[2] * 0.6]);
+      for (const e of [-1, 1]) M.vert(vadd(c, vmul(sd, e * w)), f ? vmul(nr, -1) : nr, 0.8, max(p[1], 0)); }
+    for (let f = 0; f < 2; f++) for (let q = 0; q < NS; q++) { const a0 = base + f * (NS + 1) * 2 + q * 2; if (f) M.i.push(a0, a0 + 2, a0 + 1, a0 + 1, a0 + 2, a0 + 3); else M.i.push(a0, a0 + 1, a0 + 2, a0 + 1, a0 + 3, a0 + 2); } M.fix(tb0); }
+  return M;
+}
+// ---- the rock arch, a rig leg, the ground
+function meshArch(R, r) { const M = new Mesh(); const pts = [], rad = []; const N = 22; for (let k = 0; k <= N; k++) { const a = PI * (k / N * 1.16 - 0.08); pts.push([-cos(a) * R, sin(a) * R * 0.82 - 0.3, 0.5 * sin(a * 2.3)]); rad.push(r * (1.25 - 0.4 * sin(a) + 0.2 * sin(a * 5))); }
+  return M.sweep(pts, rad, 14, pts.map((p) => sm(-0.5, 1.5, p[1]) * 0.6 + 0.4), 0, 0.22).smooth(); }
+function meshLeg(r, H) { const M = new Mesh(); const pts = [], N = 40; for (let k = 0; k <= N; k++) pts.push([0, -6 + (H + 6) * (k / N) ** 1.6, 0]);
+  return M.sweep(pts, pts.map(() => r), 40, pts.map((p) => 0.45 + 0.55 * sm(0, 14, p[1])), 0, 0.035).smooth(); }
+function meshGround() {
+  const M = new Mesh(); const N = 240, X0 = -110, Z0 = -40, S = 1.0;
+  for (let j = 0; j <= N; j++) for (let i = 0; i <= N; i++) { const x = X0 + i * S, z = Z0 + j * S; M.vert([x, fh(x, z), z], [0, 1, 0], 1 - 0.85 * heapMask(x, z), 0); }
+  for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) { const a = j * (N + 1) + i, b = a + 1, c = a + N + 1, d = c + 1; M.i.push(a, c, b, b, c, d); }
+  return M.fix().smooth();
+}
+
+// ============================================================================
+// build the scene: meshes + instances (pos, scale | quaternion | colour, material)
+// materials: 0 silt  1 rock  2 bleached coral  3 bone  4 drum  5 kelp  6 steel leg
+// ============================================================================
+const T0 = performance.now();
+const MESH = {}, INST = {};
+const add = (name, x, y, z, s, q, col, mat) => { (INST[name] ||= []).push(x, y, z, s, q[0], q[1], q[2], q[3], col[0], col[1], col[2], mat); };
+const WHITE = [0.92, 0.91, 0.84];
+seed = 4242; MESH.ground = meshGround(); add('ground', 0, 0, 0, 1, [0, 0, 0, 1], [1, 1, 1], 0);
+seed = 11; MESH.heap0 = meshHeap(8.0, 5.2, 7.0, 6.0);
+seed = 23; MESH.heap1 = meshHeap(5.6, 3.4, 4.8, 6.0);
+seed = 37; MESH.heap2 = meshHeap(3.6, 2.3, 4.2, 6.0);
+seed = 5; MESH.piece = meshPiece();
+seed = 91; MESH.bush = meshBush(); MESH.stump = meshStump(); MESH.table = meshTable(false); MESH.tableB = meshTable(true); MESH.boulder = meshBoulder(1); MESH.boulder2 = meshBoulder(2.3);
+MESH.bones = meshBones(); MESH.drum = meshDrum();
+seed = 301; MESH.kelp0 = meshKelp(17); MESH.kelp1 = meshKelp(11); MESH.kelp2 = meshKelp(23);
+MESH.arch = meshArch(ARCH.R, ARCH.r); MESH.leg = meshLeg(1, 260);
+const taken = [];          // circles on the ground that are already used: nothing fixed may overlap
+const free = (x, z, r) => { for (const t of taken) if (hypot(x - t[0], z - t[1]) < r + t[2]) return false; return true; };
+for (const h of HEAPS) { add('heap' + h.m, h.x, fh(h.x, h.z) + 0.1, h.z, 1, qYaw(-h.yaw), WHITE, 2); taken.push([h.x, h.z, max(h.rx, h.rz) * 1.08]); }
+for (const c of COLS) { add('leg', c[0], 0, c[1], c[2], [0, 0, 0, 1], [1, 1, 1], 6); taken.push([c[0], c[1], c[2] + 1]); }
+for (const c of FAR) add('leg', c[0], -20, c[1], c[2], [0, 0, 0, 1], [1, 1, 1], 6);
+add('arch', ARCH.x, fh(ARCH.x, ARCH.z), ARCH.z, 1, qYaw(ARCH.yaw), [1, 1, 1], 1);
+taken.push([ARCH.x - cos(ARCH.yaw) * ARCH.R, ARCH.z + sin(ARCH.yaw) * ARCH.R, 3], [ARCH.x + cos(ARCH.yaw) * ARCH.R, ARCH.z - sin(ARCH.yaw) * ARCH.R, 3]);
+seed = 777;
+// loose pieces lying round each heap
+for (const h of HEAPS) for (let k = 0; k < 16; k++) { const a = rr(0, 6.283), r = rr(1.0, 1.32); const c = cos(h.yaw), s = sin(h.yaw), u = cos(a) * r * h.rx, v = sin(a) * r * h.rz;
+  const x = h.x + u * c + v * s, z = h.z - u * s + v * c; add('piece', x, fh(x, z) + 0.06, z, rr(0.7, 1.3), qMul(qYaw(rr(0, 6.283)), qAxis([1, 0, 0], rr(-0.2, 0.2))), WHITE, 2); }
+// fish skeletons
+for (const [x, z, s, yaw] of [[-3.5, 12.5, 1.5, 0.6], [-1.5, 27.5, 0.8, 2.2], [12.5, 41, 1.1, -0.4], [-9, 53, 1.9, 1.3], [-19, 31, 0.9, 3.0], [5, 55, 0.7, 0.2], [-30, 52, 1.2, -1.0]]) {
+  add('bones', x, fh(x, z) + 0.02, z, s, qYaw(yaw), [0.86, 0.83, 0.66], 3); taken.push([x, z, 1.3 * s]); }
+// withered kelp: a grove between the heaps, a few more at the sides
+const kelpAt = (x, z) => { if (!free(x, z, 1.0)) return; add('kelp' + floor(rr(0, 3)), x, fh(x, z), z, rr(0.85, 1.15), qYaw(rr(0, 6.283)), [1, 1, 1], 5); taken.push([x, z, 0.9]); };
+for (let k = 0; k < 9; k++) kelpAt(-9 + rr(-5, 5), 22 + rr(-6, 6));
+for (let k = 0; k < 7; k++) kelpAt(13 + rr(-6, 6), 50 + rr(-7, 7));
+for (let k = 0; k < 10; k++) kelpAt(rr(-40, 40), rr(-5, 95));
+// drums: mounds at the feet of the rig legs, a few strays
+const DCOL = [[0.3, 0.12, 0.04], [0.08, 0.14, 0.2], [0.45, 0.38, 0.08], [0.22, 0.1, 0.04], [0.1, 0.17, 0.1]];
+const drumAt = (x, z, lift) => { if (!free(x, z, 0.5)) return; const lying = rnd() < 0.6; add('drum', x, fh(x, z) + (lying ? 0.32 : 0.35) + lift, z, rr(0.9, 1.1),
+  qMul(qYaw(rr(0, 6.283)), qAxis([1, 0, 0], lying ? PI / 2 + rr(-0.15, 0.15) : rr(-0.25, 0.25))), DCOL[floor(rr(0, DCOL.length))], 4); taken.push([x, z, 0.55]); };
+for (const c of COLS) for (let k = 0; k < 46; k++) { const a = rr(0, 6.283), r = c[2] + 1.2 + rr(0, 1) ** 1.6 * 13; drumAt(c[0] + cos(a) * r, c[1] + sin(a) * r, 0); }
+for (let k = 0; k < 16; k++) drumAt(rr(-36, 36), rr(0, 80), 0);
+// the dead reef between everything: big, middle and small things, never two alike side by side
+const REEFC = [[0.86, 0.85, 0.76], [0.78, 0.75, 0.6], [0.72, 0.72, 0.64]];
+for (let k = 0, placed = 0; k < 900 && placed < 78; k++) {
+  const x = rr(-42, 44), z = rr(-2, 100); const u = rnd(); const kind = u < 0.3 ? 'bush' : u < 0.45 ? 'stump' : u < 0.6 ? 'table' : u < 0.74 ? 'tableB' : u < 0.87 ? 'boulder' : 'boulder2';
+  const s = kind[0] === 'b' && kind[1] === 'o' ? rr(0.5, 1.5) : rr(0.75, 1.55); const rad = (kind === 'bush' || kind === 'stump' ? 1.9 : kind[0] === 't' ? 1.9 : 1.0) * s;
+  if (abs(x + 2 - 2 * sin(z * 0.07)) < 3.5 || !free(x, z, rad)) continue;       // keep the way through open
+  const rock = kind[0] === 'b' && kind[1] === 'o';
+  add(kind, x, fh(x, z) - (rock ? 0.1 : 0.05), z, s, qMul(qYaw(rr(0, 6.283)), qAxis([1, 0, 0], kind === 'tableB' ? rr(0.2, 0.5) : rr(-0.08, 0.08))), rock ? [1, 1, 1] : REEFC[floor(rr(0, 3))], rock ? 1 : 2);
+  taken.push([x, z, rad]); placed++;
+}
+// pack everything into two vertex buffers
+let nV = 0, nI = 0, nN = 0; const names = Object.keys(MESH).filter((k) => INST[k]);
+for (const k of names) { const m = MESH[k]; m.v0 = nV; m.i0 = nI; m.n0 = nN; m.cnt = INST[k].length / 12; nV += m.n; nI += m.i.length; nN += m.cnt; }
+const VB = new Float32Array(nV * 8), IB = new Uint32Array(nI), NB = new Float32Array(nN * 12); let tris = 0;
+for (const k of names) { const m = MESH[k]; VB.set(m.v, m.v0 * 8); IB.set(m.i, m.i0); NB.set(INST[k], m.n0 * 12); tris += m.i.length / 3 * m.cnt; }
+console.log('scene built in ' + Math.round(performance.now() - T0) + ' ms, ' + Math.round(tris / 1000) + 'k triangles, ' + nN + ' instances, ' + (VB.byteLength / 1048576).toFixed(1) + ' MB vertices');
+window.STATS = { tris, inst: nN, buildMs: Math.round(performance.now() - T0), mb: VB.byteLength / 1048576 };
+
+// ============================================================================
+// WGSL
+// ============================================================================
+const SH = /*wgsl*/`
+struct U { vp: mat4x4f, lvp: mat4x4f, cam: vec4f, fwd: vec4f, rgt: vec4f, upv: vec4f, mis: vec4f };   // cam.w time, fwd.w tan(fov/2), rgt.w aspect, upv.w lamp, mis.xy size
+@group(0) @binding(0) var<uniform> u: U;
+@group(0) @binding(1) var tSh: texture_depth_2d;
+@group(0) @binding(2) var sSh: sampler_comparison;
+const LDIR = vec3f(0.243, 0.931, 0.272);
+const LCOL = vec3f(0.75, 0.75, 0.33);
+const SIG = vec3f(0.019, 0.015, 0.032) * 1.35;
+const SCAT = vec3f(0.045, 0.06, 0.016);
+fn h31(p0: vec3f) -> f32 { var q = fract(p0 * 0.1031); q += dot(q, q.zyx + 31.32); return fract((q.x + q.y) * q.z); }
+fn n3(p: vec3f) -> f32 {
+  let i = floor(p); var f = fract(p); f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(mix(h31(i), h31(i + vec3f(1.0, 0.0, 0.0)), f.x), mix(h31(i + vec3f(0.0, 1.0, 0.0)), h31(i + vec3f(1.0, 1.0, 0.0)), f.x), f.y),
+             mix(mix(h31(i + vec3f(0.0, 0.0, 1.0)), h31(i + vec3f(1.0, 0.0, 1.0)), f.x), mix(h31(i + vec3f(0.0, 1.0, 1.0)), h31(i + vec3f(1.0, 1.0, 1.0)), f.x), f.y), f.z);
+}
+fn fb3(p: vec3f) -> f32 { return 0.5 * n3(p) + 0.25 * n3(p * 2.03 + 7.1) + 0.125 * n3(p * 4.1 + 3.3) + 0.0625 * n3(p * 8.3); }
+fn qrot(q: vec4f, v: vec3f) -> vec3f { return v + 2.0 * cross(q.xyz, cross(q.xyz, v) + q.w * v); }
+fn murk(rd: vec3f) -> vec3f { return SCAT * (0.45 + 0.55 * smoothstep(-0.4, 0.9, rd.y)); }
+struct VI { @location(0) pos: vec3f, @location(1) nrm: vec3f, @location(2) av: vec2f, @location(3) ia: vec4f, @location(4) iq: vec4f, @location(5) ic: vec4f };
+struct VO { @builtin(position) pos: vec4f, @location(0) wp: vec3f, @location(1) nrm: vec3f, @location(2) av: vec2f, @location(3) col: vec4f, @location(4) op: vec3f };
+fn place(i: VI) -> vec3f {
+  var p = i.pos;
+  if (i.ic.w > 4.5 && i.ic.w < 5.5) {      // kelp: a slow sway that grows with height
+    let t = u.cam.w * 0.35 + i.ia.x * 0.7; p.x += 0.045 * i.av.y * sin(t + i.av.y * 0.16); p.z += 0.035 * i.av.y * cos(t * 0.8 + i.av.y * 0.13);
+  }
+  return i.ia.xyz + qrot(i.iq, p * i.ia.w);
+}
+@vertex fn vs(i: VI) -> VO {
+  var o: VO; let wp = place(i); o.wp = wp; o.pos = u.vp * vec4f(wp, 1.0); o.nrm = qrot(i.iq, i.nrm); o.av = i.av; o.col = i.ic; o.op = i.pos * i.ia.w; return o;
+}
+@vertex fn vsShadow(i: VI) -> @builtin(position) vec4f { return u.lvp * vec4f(place(i), 1.0); }
+fn shadow(p: vec3f, n: vec3f) -> f32 {
+  let s = u.lvp * vec4f(p + n * 0.06, 1.0); let uv = vec2f(s.x * 0.5 + 0.5, 0.5 - s.y * 0.5); let d = s.z - 0.0012;
+  let tx = 1.0 / 4096.0; var a = 0.0;
+  for (var y = -1; y <= 1; y++) { for (var x = -1; x <= 1; x++) { a += textureSampleCompareLevel(tSh, sSh, uv + vec2f(f32(x), f32(y)) * tx * 1.3, d); } }
+  let inside = step(0.0, uv.x) * step(uv.x, 1.0) * step(0.0, uv.y) * step(uv.y, 1.0);
+  return mix(1.0, a / 9.0, inside);
+}
+@fragment fn fs(i: VO) -> @location(0) vec4f {
+  let p = i.wp; let m = i.col.w; var n = normalize(i.nrm); let rd = normalize(p - u.cam.xyz); let dist = length(p - u.cam.xyz);
+  var alb = i.col.rgb; var ao = i.av.x; var white = 0.0;
+  let fine = smoothstep(60.0, 12.0, dist);        // small surface detail fades with distance (it would only shimmer)
+  if (m < 0.5) {                                  // silt: soft, mottled, a little rippled
+    let q = p.xz;
+    let b = vec2f(fb3(vec3f(q * 1.3 + vec2f(0.15, 0.0), 1.0)) - fb3(vec3f(q * 1.3 - vec2f(0.15, 0.0), 1.0)), fb3(vec3f(q * 1.3 + vec2f(0.0, 0.15), 1.0)) - fb3(vec3f(q * 1.3 - vec2f(0.0, 0.15), 1.0)));
+    n = normalize(n - vec3f(b.x, 0.0, b.y) * 1.1 * fine);
+    alb = mix(vec3f(0.105, 0.095, 0.062), vec3f(0.05, 0.05, 0.036), smoothstep(0.3, 0.7, fb3(vec3f(q * 0.11, 3.0)))) * (0.8 + 0.4 * fb3(vec3f(q * 0.9, 7.0)));
+    alb *= 0.92 + 0.16 * smoothstep(0.45, 0.7, fb3(vec3f(q * 5.0, 2.0))) * fine;
+  } else if (m < 1.5) {                           // rock under a skin of silt
+    let f = fb3(p * 1.4); n = normalize(n + (vec3f(fb3(p * 3.0 + 5.0), fb3(p * 3.0 + 11.0), fb3(p * 3.0 + 17.0)) - 0.47) * 0.9 * fine);
+    alb = mix(vec3f(0.085, 0.08, 0.055), vec3f(0.15, 0.14, 0.09), smoothstep(0.2, 0.75, n.y) * (0.5 + f)) * (0.7 + 0.6 * f);
+  } else if (m < 2.5) {                           // bleached coral: chalky, pitted, darker in the gaps; the dark mound underneath has v < 0
+    if (i.av.y < -0.5) { alb = vec3f(0.03, 0.03, 0.02); ao = 0.4; }
+    else { white = 1.0; alb *= 0.86 + 0.2 * n3(i.op * 26.0) * fine + 0.1 * n3(i.op * 5.0); alb = mix(alb * vec3f(0.78, 0.76, 0.62), alb, smoothstep(0.25, 0.8, ao)); }
+  } else if (m < 3.5) { white = 0.7; alb *= 0.8 + 0.3 * n3(i.op * 18.0); }
+  else if (m < 4.5) {                             // drum: paint going to rust
+    let r = smoothstep(0.35, 0.7, fb3(i.op * 4.0 + i.col.rgb * 20.0)); alb = mix(alb, vec3f(0.2, 0.09, 0.035) * (0.6 + 0.8 * n3(i.op * 30.0)), r) * (0.55 + 0.6 * fb3(i.op * 9.0));
+  } else if (m < 5.5) { alb = mix(vec3f(0.2, 0.13, 0.04), vec3f(0.33, 0.24, 0.07), n3(p * 1.7)) * (0.7 + 0.5 * n3(i.op * 9.0)); }
+  else {                                          // steel leg: rust, old growth, silt on every ledge
+    let f = fb3(p * vec3f(0.35, 0.12, 0.35)); n = normalize(n + (vec3f(fb3(p * 0.9 + 5.0), fb3(p * 0.9 + 11.0), fb3(p * 0.9 + 17.0)) - 0.47) * 0.8);
+    alb = mix(vec3f(0.1, 0.085, 0.05), vec3f(0.2, 0.1, 0.04), f) * (0.5 + 0.8 * fb3(p * 1.1));
+  }
+  let amb = mix(vec3f(0.014, 0.016, 0.006), vec3f(0.15, 0.16, 0.06), 0.5 + 0.5 * n.y);
+  let dif = max(dot(n, LDIR), 0.0);
+  var sun = vec3f(0.0); if (dif > 0.0) { sun = LCOL * dif * shadow(p, n); }
+  let ld = p - (u.cam.xyz - u.upv.xyz * 0.25); let lr = length(ld);
+  let lamp = vec3f(1.0, 0.93, 0.8) * u.upv.w * smoothstep(0.55, 0.95, dot(ld / lr, u.fwd.xyz)) / (1.0 + 0.1 * lr * lr) * max(dot(n, -ld / lr), 0.0);
+  var light = amb * mix(ao, ao * ao * 1.1, white) + sun * mix(1.0, 0.35 + 0.65 * ao, white) + lamp;
+  // bleached coral and bone only reflect the light that falls on them (no glow), but they reflect it as white, not as the colour of the murk
+  light = mix(light, vec3f(0.95, 1.0, 1.06) * dot(light, vec3f(0.3, 0.6, 0.1)) * 2.2, white);
+  var col = alb * light;
+  let T = exp(-SIG * dist * 1.45);
+  col = col * mix(T, vec3f(max(T.x, T.y)), white) + murk(rd) * (1.0 - T);
+  return vec4f(col, 1.0);
+}
+// the open water behind everything
+@vertex fn vsSky(@builtin(vertex_index) i: u32) -> @builtin(position) vec4f { return vec4f(f32(i32(i & 1u) * 4 - 1), f32(i32(i >> 1u) * 4 - 1), 1.0, 1.0); }
+@fragment fn fsSky(@builtin(position) fc: vec4f) -> @location(0) vec4f {
+  let ndc = vec2f(fc.x / u.mis.x * 2.0 - 1.0, 1.0 - fc.y / u.mis.y * 2.0);
+  let rd = normalize(u.fwd.xyz + u.rgt.xyz * ndc.x * u.fwd.w * u.rgt.w + u.upv.xyz * ndc.y * u.fwd.w);
+  return vec4f(murk(rd), 1.0);
+}
+// marine snow: slow pale flakes falling through the whole view
+struct SO { @builtin(position) pos: vec4f, @location(0) uv: vec2f, @location(1) a: f32 };
+@vertex fn vsSnow(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32) -> SO {
+  let f = f32(ii); let s = vec3f(h31(vec3f(f, 1.0, 7.0)), h31(vec3f(f, 5.0, 3.0)), h31(vec3f(f, 9.0, 1.0)));
+  let B = 36.0; let t = u.cam.w;
+  var w = s * B + vec3f(0.35 * sin(t * 0.2 + f), -t * (0.1 + 0.08 * s.x), 0.3 * cos(t * 0.17 + f * 1.7));
+  w = u.cam.xyz + (fract((w - u.cam.xyz) / B + 0.5) - 0.5) * B;
+  let d = length(w - u.cam.xyz); let sz = 0.012 + 0.016 * s.z;
+  let c = vec2f(f32(vi & 1u), f32(vi >> 1u)) * 2.0 - 1.0;
+  var o: SO; o.pos = u.vp * vec4f(w + (u.rgt.xyz * c.x + u.upv.xyz * c.y) * sz, 1.0); o.uv = c;
+  o.a = smoothstep(B * 0.5, B * 0.3, d) * smoothstep(0.3, 1.2, d) * exp(-0.03 * d) * (0.5 + 0.5 * s.y); return o;
+}
+@fragment fn fsSnow(i: SO) -> @location(0) vec4f { let k = smoothstep(1.0, 0.2, length(i.uv)) * i.a; return vec4f(vec3f(0.9, 0.9, 0.7) * 0.2 * k, 0.0); }
+`;
+const POST = /*wgsl*/`
+@group(0) @binding(0) var t: texture_2d<f32>;
+@vertex fn vs(@builtin(vertex_index) i: u32) -> @builtin(position) vec4f { return vec4f(f32(i32(i & 1u) * 4 - 1), f32(i32(i >> 1u) * 4 - 1), 0.0, 1.0); }
+@fragment fn fs(@builtin(position) fc: vec4f) -> @location(0) vec4f {
+  var col = textureLoad(t, vec2i(fc.xy), 0).rgb * 1.6;
+  col = clamp(col * (2.51 * col + 0.03) / (col * (2.43 * col + 0.59) + 0.14), vec3f(0.0), vec3f(1.0));
+  let uv = fc.xy / vec2f(textureDimensions(t)) - 0.5;
+  col *= 1.0 - 0.7 * dot(uv, uv);
+  col = pow(col, vec3f(1.0 / 2.2));
+  col += (fract(52.9829189 * fract(dot(fc.xy, vec2f(0.06711056, 0.00583715)))) - 0.5) * 0.012;
+  return vec4f(col, 1.0);
+}
+`;
+
+// ============================================================================
+// GPU set-up
+// ============================================================================
+if (!navigator.gpu) fail('这个页面需要 WebGPU：请用电脑上最新的 Chrome、Edge 或 Safari 打开。');
+const adapter = await navigator.gpu.requestAdapter({ powerPreference: 'high-performance' });
+if (!adapter) fail('没有找到可用的显卡（WebGPU）。');
+const device = await adapter.requestDevice();
+const canvas = $('cv'), ctx = canvas.getContext('webgpu'), FMT = navigator.gpu.getPreferredCanvasFormat();
+ctx.configure({ device, format: FMT, alphaMode: 'opaque' });
+const BU = GPUBufferUsage, TU = GPUTextureUsage, HDR = 'rgba16float', MS = 4, SHN = 4096;
+const mkBuf = (arr, usage) => { const b = device.createBuffer({ size: (arr.byteLength + 3) & ~3, usage: usage | BU.COPY_DST }); device.queue.writeBuffer(b, 0, arr); return b; };
+const vb = mkBuf(VB, BU.VERTEX), ib = mkBuf(IB, BU.INDEX), nb = mkBuf(NB, BU.VERTEX);
+const UD = new Float32Array(52), ubuf = device.createBuffer({ size: 208, usage: BU.UNIFORM | BU.COPY_DST });
+const mod = device.createShaderModule({ code: SH }), modP = device.createShaderModule({ code: POST });
+for (const m of [mod, modP]) { let errs = []; try { errs = (await m.getCompilationInfo()).messages.filter((x) => x.type === 'error'); } catch (e) { /* some drivers drop this call */ }
+  if (errs.length) { console.error(errs.map((x) => x.lineNum + ':' + x.linePos + ' ' + x.message).join('\n')); fail('着色器错误：' + errs[0].lineNum + ' ' + errs[0].message); } }
+const bgl = device.createBindGroupLayout({ entries: [
+  { binding: 0, visibility: GPUShaderStage.VERTEX | GPUShaderStage.FRAGMENT, buffer: {} },
+  { binding: 1, visibility: GPUShaderStage.FRAGMENT, texture: { sampleType: 'depth' } },
+  { binding: 2, visibility: GPUShaderStage.FRAGMENT, sampler: { type: 'comparison' } }] });
+const bglS = device.createBindGroupLayout({ entries: [{ binding: 0, visibility: GPUShaderStage.VERTEX, buffer: {} }] });
+const pl = device.createPipelineLayout({ bindGroupLayouts: [bgl] }), plS = device.createPipelineLayout({ bindGroupLayouts: [bglS] });
+const A = (loc, off, format) => ({ shaderLocation: loc, offset: off, format });
+const buffers = [{ arrayStride: 32, attributes: [A(0, 0, 'float32x3'), A(1, 12, 'float32x3'), A(2, 24, 'float32x2')] },
+  { arrayStride: 48, stepMode: 'instance', attributes: [A(3, 0, 'float32x4'), A(4, 16, 'float32x4'), A(5, 32, 'float32x4')] }];
+const pScene = await device.createRenderPipelineAsync({ layout: pl, vertex: { module: mod, entryPoint: 'vs', buffers }, fragment: { module: mod, entryPoint: 'fs', targets: [{ format: HDR }] },
+  primitive: { cullMode: 'back' }, depthStencil: { format: 'depth24plus', depthWriteEnabled: true, depthCompare: 'less' }, multisample: { count: MS } });
+const pSky = await device.createRenderPipelineAsync({ layout: pl, vertex: { module: mod, entryPoint: 'vsSky' }, fragment: { module: mod, entryPoint: 'fsSky', targets: [{ format: HDR }] },
+  depthStencil: { format: 'depth24plus', depthWriteEnabled: false, depthCompare: 'less-equal' }, multisample: { count: MS } });
+const pSnow = await device.createRenderPipelineAsync({ layout: pl, vertex: { module: mod, entryPoint: 'vsSnow' },
+  fragment: { module: mod, entryPoint: 'fsSnow', targets: [{ format: HDR, blend: { color: { srcFactor: 'one', dstFactor: 'one' }, alpha: { srcFactor: 'one', dstFactor: 'one' } } }] },
+  primitive: { topology: 'triangle-strip' }, depthStencil: { format: 'depth24plus', depthWriteEnabled: false, depthCompare: 'less' }, multisample: { count: MS } });
+const pShadow = await device.createRenderPipelineAsync({ layout: plS, vertex: { module: mod, entryPoint: 'vsShadow', buffers }, primitive: { cullMode: 'none' },
+  depthStencil: { format: 'depth32float', depthWriteEnabled: true, depthCompare: 'less', depthBias: 2, depthBiasSlopeScale: 2.0 } });
+const pPost = (fmt) => device.createRenderPipeline({ layout: 'auto', vertex: { module: modP, entryPoint: 'vs' }, fragment: { module: modP, entryPoint: 'fs', targets: [{ format: fmt }] } });
+const pPostC = pPost(FMT), pPostS = SHOT ? pPost('rgba8unorm') : null;
+const tShadow = device.createTexture({ size: [SHN, SHN], format: 'depth32float', usage: TU.RENDER_ATTACHMENT | TU.TEXTURE_BINDING });
+const bg = device.createBindGroup({ layout: bgl, entries: [{ binding: 0, resource: { buffer: ubuf } }, { binding: 1, resource: tShadow.createView() },
+  { binding: 2, resource: device.createSampler({ compare: 'less', magFilter: 'linear', minFilter: 'linear' }) }] });
+const bgS = device.createBindGroup({ layout: bglS, entries: [{ binding: 0, resource: { buffer: ubuf } }] });
+
+// matrices (column-major, depth 0..1)
+const mat = { mul(a, b) { const o = new Float32Array(16); for (let c = 0; c < 4; c++) for (let r = 0; r < 4; r++) { let s = 0; for (let k = 0; k < 4; k++) s += a[k * 4 + r] * b[c * 4 + k]; o[c * 4 + r] = s; } return o; },
+  persp(tanH, asp, n, f) { return new Float32Array([1 / (tanH * asp), 0, 0, 0, 0, 1 / tanH, 0, 0, 0, 0, f / (n - f), -1, 0, 0, n * f / (n - f), 0]); },
+  ortho(w, h, n, f) { return new Float32Array([1 / w, 0, 0, 0, 0, 1 / h, 0, 0, 0, 0, 1 / (n - f), 0, 0, 0, n / (n - f), 1]); },
+  view(eye, r, up, f) { return new Float32Array([r[0], up[0], -f[0], 0, r[1], up[1], -f[1], 0, r[2], up[2], -f[2], 0, -vdot(r, eye), -vdot(up, eye), vdot(f, eye), 0 + 1]); } };
+// the sun's view: straight along LDIR, covering the part of the floor the scene uses
+const LD = vnorm([0.243, 0.931, 0.272]);
+{ const c = [0, 4, 48], f = vmul(LD, -1), r = vnorm(vcross(f, [0, 0, 1])), up = vcross(r, f), eye = vadd(c, vmul(LD, 150));
+  UD.set(mat.mul(mat.ortho(72, 72, 1, 300), mat.view(eye, r, up, f)), 16); }
+
+let W = 0, H = 0, tMS = null, tDepth = null, tHDR = null, bgPost = null, tOut = null;
+function resize() {
+  const pr = SHOT ? 1 : min(devicePixelRatio || 1, +(Q.get('pr') || 1.5));
+  W = max(320, Math.round(innerWidth * pr)); H = max(180, Math.round(innerHeight * pr));
+  canvas.width = W; canvas.height = H;
+  for (const t of [tMS, tDepth, tHDR, tOut]) if (t) t.destroy();
+  tMS = device.createTexture({ size: [W, H], format: HDR, sampleCount: MS, usage: TU.RENDER_ATTACHMENT });
+  tDepth = device.createTexture({ size: [W, H], format: 'depth24plus', sampleCount: MS, usage: TU.RENDER_ATTACHMENT });
+  tHDR = device.createTexture({ size: [W, H], format: HDR, usage: TU.RENDER_ATTACHMENT | TU.TEXTURE_BINDING });
+  tOut = SHOT ? device.createTexture({ size: [W, H], format: 'rgba8unorm', usage: TU.RENDER_ATTACHMENT | TU.COPY_SRC }) : null;
+  bgPost = device.createBindGroup({ layout: (SHOT ? pPostS : pPostC).getBindGroupLayout(0), entries: [{ binding: 0, resource: tHDR.createView() }] });
+}
+resize(); addEventListener('resize', resize);
+
+// ============================================================================
+// camera: one slow move past the heaps, then it is yours
+// ============================================================================
+const DUR = 26;
+const camPath = (t) => { const s = sm(0, DUR, t) * 0.4 + 0.6 * t / DUR;
+  return { x: -9 + 5 * s + 2.5 * sin(s * 2.6), y: 6.2 - 2.4 * sm(0.1, 0.9, s) + 0.2 * sin(t * 0.7), z: -9 + 30 * s, yaw: 0.72 + 0.25 * sm(0.3, 1, s) - 0.2 * sm(0, 0.3, s), pitch: -0.2 + 0.14 * sm(0.3, 1, s) }; };
+const cam = { x: 0, y: 5, z: 0, yaw: 0, pitch: 0 }; let lampOn = false, frame = 0;
+function setU(t) {
+  const sy = sin(cam.yaw), cy = cos(cam.yaw), sp = sin(cam.pitch), cp = cos(cam.pitch);
+  const f = [sy * cp, sp, cy * cp], r = vnorm(vcross(f, [0, 1, 0])), up = vcross(r, f), eye = [cam.x, cam.y, cam.z]; const tanH = 0.62, asp = W / H;
+  UD.set(mat.mul(mat.persp(tanH, asp, 0.15, 900), mat.view(eye, r, up, f)), 0);
+  UD.set([cam.x, cam.y, cam.z, t, f[0], f[1], f[2], tanH, r[0], r[1], r[2], asp, up[0], up[1], up[2], lampOn ? 1 : 0, W, H, frame++, 0], 32);
+  device.queue.writeBuffer(ubuf, 0, UD);
+}
+function drawMeshes(pass) { pass.setVertexBuffer(0, vb); pass.setVertexBuffer(1, nb); pass.setIndexBuffer(ib, 'uint32');
+  for (const k of names) { const m = MESH[k]; pass.drawIndexed(m.i.length, m.cnt, m.i0, m.v0, m.n0); } }
+// the shadow map is rendered once: nothing in the scene moves except the slow kelp sway
+{ setU(0); const enc = device.createCommandEncoder();
+  const sp = enc.beginRenderPass({ colorAttachments: [], depthStencilAttachment: { view: tShadow.createView(), depthClearValue: 1, depthLoadOp: 'clear', depthStoreOp: 'store' } });
+  sp.setPipeline(pShadow); sp.setBindGroup(0, bgS); drawMeshes(sp); sp.end(); device.queue.submit([enc.finish()]); }
+function draw(t) {
+  setU(t); const enc = device.createCommandEncoder();
+  const pass = enc.beginRenderPass({ colorAttachments: [{ view: tMS.createView(), resolveTarget: tHDR.createView(), loadOp: 'clear', storeOp: 'discard', clearValue: [0, 0, 0, 1] }],
+    depthStencilAttachment: { view: tDepth.createView(), depthClearValue: 1, depthLoadOp: 'clear', depthStoreOp: 'discard' } });
+  pass.setBindGroup(0, bg); pass.setPipeline(pScene); drawMeshes(pass);
+  pass.setPipeline(pSky); pass.draw(3);
+  pass.setPipeline(pSnow); pass.draw(4, 7000);
+  pass.end();
+  const post = enc.beginRenderPass({ colorAttachments: [{ view: (tOut || ctx.getCurrentTexture()).createView(), loadOp: 'clear', storeOp: 'store' }] });
+  post.setPipeline(SHOT ? pPostS : pPostC); post.setBindGroup(0, bgPost); post.draw(3); post.end();
+  return enc;
+}
+
+if (SHOT) {
+  // window.shot([x,y,z,yaw,pitch] or seconds along the camera move) -> JPEG data URL
+  window.shot = async (c, t = 5) => {
+    if (typeof c === 'number') { t = c; Object.assign(cam, camPath(c)); } else [cam.x, cam.y, cam.z, cam.yaw, cam.pitch] = c;
+    const enc = draw(t); const bpr = (W * 4 + 255) & ~255; const buf = device.createBuffer({ size: bpr * H, usage: BU.COPY_DST | BU.MAP_READ });
+    enc.copyTextureToBuffer({ texture: tOut }, { buffer: buf, bytesPerRow: bpr }, [W, H]); device.queue.submit([enc.finish()]);
+    await buf.mapAsync(GPUMapMode.READ); const src = new Uint8Array(buf.getMappedRange()); const img = new ImageData(W, H);
+    for (let y = 0; y < H; y++) img.data.set(src.subarray(y * bpr, y * bpr + W * 4), y * W * 4);
+    buf.unmap(); buf.destroy(); const c2 = document.createElement('canvas'); c2.width = W; c2.height = H; c2.getContext('2d').putImageData(img, 0, 0); return c2.toDataURL('image/jpeg', 0.93);
+  };
+  window.bench = async (c, n) => { [cam.x, cam.y, cam.z, cam.yaw, cam.pitch] = c; const a = performance.now(); for (let i = 0; i < n; i++) device.queue.submit([draw(5).finish()]); await device.queue.onSubmittedWorkDone(); return (performance.now() - a) / n; };
+  for (const id of ['bar', 'hint', 'fps']) $(id).style.display = 'none';
+  document.title = 'READY';
+} else {
+  let t0 = performance.now(), freeCam = false; const keys = {};
+  addEventListener('keydown', (e) => { keys[e.code] = true; if (e.code === 'KeyR') { t0 = performance.now(); freeCam = false; } if (e.code === 'KeyL') lampOn = !lampOn; });
+  addEventListener('keyup', (e) => { keys[e.code] = false; });
+  canvas.onclick = () => { canvas.requestPointerLock(); freeCam = true; };
+  addEventListener('mousemove', (e) => { if (document.pointerLockElement !== canvas || !freeCam) return;
+    cam.yaw += e.movementX * 0.0022; cam.pitch = max(-1.45, min(1.45, cam.pitch - e.movementY * 0.0022)); });
+  let last = performance.now(), fpsN = 0, fpsT = last;
+  const tick = (now) => {
+    const dt = min(0.1, (now - last) / 1000); last = now; const t = (now - t0) / 1000;
+    if (!freeCam) { Object.assign(cam, camPath(min(t, DUR))); if (t > DUR) freeCam = true; }
+    else {
+      const sp = 5 * dt, sy = sin(cam.yaw), cy = cos(cam.yaw), cp = cos(cam.pitch);
+      const fw = (keys.KeyW ? 1 : 0) - (keys.KeyS ? 1 : 0), st = (keys.KeyD ? 1 : 0) - (keys.KeyA ? 1 : 0), ud = (keys.KeyE ? 1 : 0) - (keys.KeyQ ? 1 : 0);
+      cam.x += (sy * cp * fw + cy * st) * sp; cam.z += (cy * cp * fw - sy * st) * sp; cam.y += (sin(cam.pitch) * fw + ud) * sp;
+      cam.y = max(cam.y, fh(cam.x, cam.z) + 0.8);
+    }
+    device.queue.submit([draw(now / 1000).finish()]);
+    fpsN++; if (now - fpsT > 500) { $('fps').textContent = Math.round(fpsN * 1000 / (now - fpsT)) + ' 帧/秒 · ' + W + '×' + H + ' · ' + Math.round(tris / 1000) + 'k 三角形'; fpsN = 0; fpsT = now; }
+    requestAnimationFrame(tick);
+  };
+  requestAnimationFrame(tick);
+}
+</script>
+</body>
+</html>
