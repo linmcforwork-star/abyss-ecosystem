@@ -1006,11 +1006,11 @@ function eyeIntro(t) {
   const breath = 0.014 * Math.sin(o * 2 * Math.PI * 0.42 + 0.6) * smj(0.5, 1.0, o) * (1 - smj(1.2, 3.9, o));   // calmer and calmer: gone by the last blink
   // nothing even: a slit, a little more, then two quick blinks and a slower one, each coming back a bit wider
   // (20 -> 37 -> 44 -> 56 %), and only once the view is sharp the rest of the way
-  const level = 0.12 * sm(0.05, 0.35, o) + 0.08 * sm(1.5, 1.8, o) + 0.17 * sm(2.72, 2.78, o) + 0.07 * sm(3.06, 3.1, o) + 0.12 * sm(3.92, 3.98, o) + 0.44 * sm(5.5, 5.6, o);
+  const level = 0.12 * sm(0.05, 0.35, o) + 0.08 * sm(1.5, 1.8, o) + 0.17 * sm(2.72, 2.78, o) + 0.07 * sm(3.06, 3.1, o) + 0.12 * sm(3.92, 3.98, o) + 0.44 * sm(5.2, 5.3, o);
   // blinks: one quick one while it is still a slit; two quick and a slower one in the blur; and at the moment
   // everything turns sharp one calm, slower blink that opens all the way
   const shut = Math.min(1, 0.95 * bump(1.1, 0.05) + 0.97 * bump(2.75, 0.07) + 0.85 * bump(3.08, 0.045) + 0.95 * bump(3.95, 0.085)
-    + sm(5.3, 5.42, o) * (1 - sm(5.7, 6.25, o)));   // shut hard and fast, open calmly
+    + sm(5.0, 5.08, o) * (1 - sm(5.4, 5.95, o)));   // shut hard and fast, open calmly
   eye.lid = t < 2.3 ? 1 : Math.max(0, (level + shiver + breath) * (1 - shut));
   eye.blur = t < 2.3 ? 0 : 1 - sm(3.2, 5.4, o);
   const g = o - 2.4;
