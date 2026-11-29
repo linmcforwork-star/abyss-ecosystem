@@ -107,7 +107,7 @@ function column(x, z, r, tilt = 0) {
   // tilt (degrees): the top leans to +x, from the tunnel it reads top right to bottom left
   const c = { x, z, r, tx: Math.tan(tilt * Math.PI / 180) };
   c.at = (y) => [c.x + c.tx * (y - TUN_Y), y, c.z];
-  COLS.push(c); seg(c.at(-230), r * 1.06, c.at(8), r * 0.9, 'col'); return c;
+  COLS.push(c); seg(c.at(-226), r * 1.06, c.at(6), r * 0.9, 'col'); return c;
 }
 // overhead: an octahedron on each column (two square pyramids base to base, an X across the middle square)
 function octa(c) {
@@ -154,18 +154,19 @@ function facingNet(ca, cb, yt, yb, sp, hole) {
 }
 
 // ---- the columns. Near the mouth: C1 thick, C2 leaning, C3 thinner and further back
-// (the user: a column should be about half the screen wide when you come out, so radii of 9 - 14 m)
-const C1 = column(22, 36, 14), C2 = column(-30, 58, 11, 12), C3 = column(58, 100, 9);
-const C4 = column(-48, 120, 12), C5 = column(30, 150, 10), C6 = column(70, 176, 9, 8), C7 = column(-36, 196, 9.5),
-  C8 = column(40, 224, 10.5), N1a = column(-34, 256, 10), N1b = column(46, 260, 10.5),
-  C9 = column(-70, 290, 9), C10 = column(82, 284, 9.5, 9), N2a = column(-30, 318, 10), N2b = column(50, 312, 9.5);
+// (the user: a column should be at least half the screen wide when you come out, and one must stand right in
+// front of the mouth, in the middle of the view; radii of 11 - 18 m)
+const C1 = column(1, 48, 18), C1b = column(52, 74, 15), C2 = column(-48, 80, 13, 10), C3 = column(86, 124, 11);
+const C4 = column(-62, 144, 14), C5 = column(36, 162, 12), C6 = column(88, 194, 11, 8), C7 = column(-42, 202, 11.5),
+  C8 = column(48, 228, 12), N1a = column(-36, 256, 11), N1b = column(48, 262, 11.5),
+  C9 = column(-76, 292, 10.5), C10 = column(90, 286, 11, 9), N2a = column(-32, 318, 11), N2b = column(52, 312, 10.5);
 // distant columns at the sides, in the fog
 const HERO = COLS.length;
 for (let tries = 0; tries < 400 && COLS.length < HERO + 22; tries++) {
   const x = -140 + rnd() * 280, z = 26 + rnd() * 334;
-  if (Math.abs(x - 6) < 96 && z < 345) continue;
-  if (COLS.some((c) => Math.hypot(c.x - x, c.z - z) < 46)) continue;
-  column(x, z, 6 + rnd() * 4, rnd() < 0.3 ? 5 + rnd() * 5 : 0);
+  if (Math.abs(x - 6) < 104 && z < 345) continue;
+  if (COLS.some((c) => Math.hypot(c.x - x, c.z - z) < 50)) continue;
+  column(x, z, 7 + rnd() * 4, rnd() < 0.3 ? 5 + rnd() * 5 : 0);
 }
 // ---- overhead: one big continuous jacket lattice. Neighbouring columns are joined by braced panels
 // (horizontals at three levels, an X of diagonals in each bay), all above eye level, so looking up the
@@ -173,7 +174,7 @@ for (let tries = 0; tries < 400 && COLS.length < HERO + 22; tries++) {
 const LV = [-12, -32, -54], PAIRS = new Set();
 for (const c of COLS) {
   const near = COLS.filter((d) => d !== c).map((d) => [Math.hypot(d.x - c.x, d.z - c.z), d]).sort((a, b) => a[0] - b[0]);
-  near.slice(0, 3).forEach(([dist, d]) => { if (dist < 84) PAIRS.add(COLS.indexOf(c) < COLS.indexOf(d) ? c.x + ',' + c.z + '|' + d.x + ',' + d.z : d.x + ',' + d.z + '|' + c.x + ',' + c.z); });
+  near.slice(0, 3).forEach(([dist, d]) => { if (dist < 92) PAIRS.add(COLS.indexOf(c) < COLS.indexOf(d) ? c.x + ',' + c.z + '|' + d.x + ',' + d.z : d.x + ',' + d.z + '|' + c.x + ',' + c.z); });
 }
 const colAt = (k) => COLS.find((c) => c.x + ',' + c.z === k);
 for (const k of PAIRS) {
@@ -233,7 +234,7 @@ function sideWall(x, z0, z1, yb, yt, sp) {
   for (let z = z0; z <= z1 + 0.1; z += sp) if (rnd() < 0.6 * smj(z0 - 20, z0 + 60, z)) seg([x, yb, z], 0.45, [x, yt, z], 0.45, 'pipe');
   for (let z = z0; z + (yt - yb) <= z1; z += sp * 2) if (rnd() < 0.5 * smj(z0, z0 + 80, z)) seg([x, yb, z], 0.4, [x, yt, z + (yt - yb)], 0.4, 'pipe');
 }
-sideWall(-34, 196, 318, LOW, HIGH, 10); sideWall(46, 224, 312, LOW, HIGH, 10);
+sideWall(-36, 202, 318, LOW, HIGH, 10); sideWall(48, 228, 312, LOW, HIGH, 10);
 // facing nets with the holes, x-z planes. First: a hole about 20 m across; second: bigger
 facingNet(N1a, N1b, -50, -110, 3.6, { u: 0.49, y: -80, R: 10 });
 facingNet(N2a, N2b, -48, -114, 3.4, { u: 0.42, y: -86, R: 14 });
@@ -295,6 +296,8 @@ for (const [a, ra, b, rb] of SEG) {
       }
   }
 }
+// the rock overhang above the tunnel mouth (top at -40, out to z = 45) keeps the sun off everything under it
+for (let z = 0; z < SMN; z++) { if (SM0[1] + (z + 0.5) * SMT - SL[1] * 40 > 45) break; for (let x = 0; x < SMN; x++) { const k = x + z * SMN; if (SMAP[k] < -40) SMAP[k] = -40; } }
 // tops of the columns at the surface, for the window in the surface and its mirror
 const COLF = new Float32Array(COLS.length * 4);
 COLS.forEach((c, i) => { const p = c.at(0); COLF.set([p[0], p[2], c.r * 0.92, c.tx], i * 4); });
@@ -385,14 +388,19 @@ fn structure(p: vec3f, det: f32) -> f32 {
 
 // cliff wall with the tunnel from the blue hole
 fn rock(p: vec3f, det: f32) -> f32 {
-  if (p.z > 12.0) { return (p.z - 7.0) * 0.7; }   // far from the wall: a safe bound, skips the noise
+  if (p.z > 62.0) { return (p.z - 56.0) * 0.7; }   // far from the wall: a safe bound, skips the noise
   let n1 = n3(p * 0.035); let n2 = n3(p * 0.11 + 3.0);
   var d = (p.z + 9.0 * (n1 - 0.5) + 3.5 * (n2 - 0.5)) * 0.7;
   let top = -44.0 + 7.0 * (n3(vec3f(p.x * 0.03, 1.0, p.z * 0.03)) - 0.5) + max(-p.z, 0.0) * 0.5;
   d = max(d, (p.y - top) * 0.7);
+  // a thick overhang of rock above the tunnel mouth: coming out you are still in its shadow, the light from
+  // above only shows once you have swum out from under it
+  let edge = 45.0 + 16.0 * (n3(vec3f(p.x * 0.045, 3.0, p.y * 0.06)) - 0.5);
+  let under = -57.0 + 6.0 * (n3(vec3f(p.x * 0.06, 7.0, p.z * 0.06)) - 0.5) - 5.0 * smoothstep(20.0, 0.0, p.z);
+  d = min(d, max(max(p.z - edge, under - p.y), p.y - top) * 0.7);
   if (det > 0.01) { d += det * (0.7 * (n3(p * 0.55) - 0.5) + 0.2 * (n3(p * 1.9) - 0.5)); }
   let c = vec2f(p.x + 2.0 * sin(p.z * 0.05), p.y - TUN_Y + 1.0 * sin(p.z * 0.09));
-  var rt = 7.5 + 2.0 * (n2 - 0.5) + max(p.z + 18.0, 0.0) * 0.45 + 5.0 * (n3(p * 0.22 + 9.0) - 0.5) * smoothstep(-14.0, 0.0, p.z);   // ragged mouth
+  var rt = 7.5 + 2.0 * (n2 - 0.5) + min(max(p.z + 18.0, 0.0) * 0.45, 9.0) + 5.0 * (n3(p * 0.22 + 9.0) - 0.5) * smoothstep(-14.0, 0.0, p.z);   // ragged mouth
   var tc = length(c) - rt;
   tc = max(tc, -(p.z + 75.0));
   return max(d, -tc);
@@ -407,7 +415,9 @@ fn map(p: vec3f, det: f32) -> vec2f {
 // how much of the water around p is closed in by rock (the tunnel); 1 = open water
 fn encl(p: vec3f) -> f32 {
   let behind = smoothstep(4.0, -4.0, p.z) * smoothstep(-50.0, -58.0, p.y);
-  return mix(1.0, 0.03 + 0.97 * pow(smoothstep(-70.0, 6.0, p.z), 2.2), behind);
+  // under the overhang the water is dim too: little scattered light gets in there
+  let shelf = mix(1.0, 0.22 + 0.78 * smoothstep(18.0, 80.0, p.z), smoothstep(-50.0, -58.0, p.y));
+  return mix(1.0, 0.03 + 0.97 * pow(smoothstep(-70.0, 6.0, p.z), 2.2), behind) * shelf;
 }
 
 // moving bright lines of sunlight focused by the waves (caustics)
@@ -904,10 +914,11 @@ const FOV = 72 * Math.PI / 180;
 const KEYS = [
   [0, 0.4, TUN_Y + 0.2, -29, 0.04, 0.03],
   [9, 0.0, TUN_Y + 0.4, -15, 0.0, 0.04],
-  [15, -0.5, TUN_Y + 0.6, -3, -0.05, 0.26],
-  [19, -1.2, TUN_Y + 1.0, 5, -0.12, 0.42],
-  [24, -1.6, TUN_Y + 1.6, 9, -0.2, 0.92],
-  [29, -1.8, TUN_Y + 2.0, 10.5, -0.26, 1.04],
+  [15, -1.0, TUN_Y + 0.6, -2, -0.05, 0.08],
+  [21, -11, TUN_Y + 1.0, 14, -0.42, 0.1],
+  [27, -27, TUN_Y + 1.5, 38, -0.1, 0.22],
+  [33, -29, TUN_Y + 2.0, 62, 0.3, 0.8],
+  [38, -27, TUN_Y + 2.5, 74, 0.42, 1.05],
 ];
 // the fish stays where it woke up until its eyes are open; only then does it swim out
 // the fish starts to drift forward just as the double image is merging, a little faster once the view
@@ -952,7 +963,8 @@ function sdScene(x, y, z) {
   const top = -44 + Math.max(-z, 0) * 0.5;
   let w = Math.max(z + 4, y - top);
   const tx = x + 2 * Math.sin(z * 0.05), ty = y - TUN_Y;
-  const rt = 5.6 + Math.max(z + 18, 0) * 0.45;
+  const rt = 5.6 + Math.min(Math.max(z + 18, 0) * 0.45, 9);
+  w = Math.min(w, Math.max(z - 43, -55 - y, y - top));   // the overhang
   w = Math.max(w, -(rt - Math.hypot(tx, ty)), -(z + 72));
   return Math.min(d, w);
 }
