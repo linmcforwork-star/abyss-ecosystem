@@ -48,8 +48,8 @@ const tDetail = tex(1024, 1024, 'rgba8unorm', TU.RENDER_ATTACHMENT | TU.TEXTURE_
 const tVol = tex(NX / 2, NY / 2, 'rg8unorm', TU.TEXTURE_BINDING | TU.COPY_DST, { d: NZ / 2 });
 const tMap = tex(512, 512, 'rgba8unorm', TU.TEXTURE_BINDING | TU.COPY_DST);
 
-const UB = new Float32Array(68), UBS = new Float32Array(68);
-const ubo = device.createBuffer({ size: 272, usage: BU.UNIFORM | BU.COPY_DST }), uboS = device.createBuffer({ size: 272, usage: BU.UNIFORM | BU.COPY_DST });
+const UB = new Float32Array(76), UBS = new Float32Array(76);
+const ubo = device.createBuffer({ size: 304, usage: BU.UNIFORM | BU.COPY_DST }), uboS = device.createBuffer({ size: 304, usage: BU.UNIFORM | BU.COPY_DST });
 const WT = new Float32Array(4), uboW = device.createBuffer({ size: 16, usage: BU.UNIFORM | BU.COPY_DST });
 
 const VF = SS.VERTEX | SS.FRAGMENT;
@@ -107,6 +107,7 @@ const pManta = scenePipe(mAnim, 'vsManta', 'fsManta', [vbSolid, ibAnim]);
 const mReef = mod(W_REEF), pReef = scenePipe(mReef, 'vsReef', 'fsReef', [vbSolid, ibAnim]), pAnem = scenePipe(mReef, 'vsAnem', 'fsAnem', [vbSolid, ibAnim]), pCrit = scenePipe(mReef, 'vsAnem', 'fsCrit', [vbSolid, ibAnim]);
 const pSurf = scenePipe(mSurf, 'vs', 'fs', [], { strip: true }), pBack = scenePipe(mSurf, 'vsB', 'fsB', [], { strip: true });
 const pBub = scenePipe(mSpr, 'vsBub', 'fsBub', [ibBub], { strip: true, blend: { color: { srcFactor: 'one', dstFactor: 'one-minus-src-alpha' }, alpha: { srcFactor: 'one', dstFactor: 'one-minus-src-alpha' } } });
+const pPuf = scenePipe(mSpr, 'vsPuf', 'fsPuf', [ibBub], { strip: true, blend: { color: { srcFactor: 'one', dstFactor: 'one-minus-src-alpha' }, alpha: { srcFactor: 'one', dstFactor: 'one-minus-src-alpha' } } });
 const ADD = { color: { srcFactor: 'one', dstFactor: 'one' }, alpha: { srcFactor: 'one', dstFactor: 'one' } };
 const pSnow = scenePipe(mSpr, 'vsSnow', 'fsSnow', [ibSnow], { strip: true, blend: ADD });
 const pGl = scenePipe(mLeaf, 'vsGl', 'fsGl', [ibBub], { strip: true, blend: ADD, constants: { ROWS: 7 } });
@@ -423,6 +424,10 @@ if (hasTS) {
 
 // ---------------------------------------------------------------- frame
 let hud = false;
+// reactions of the scene to the swimmer. FXM: which are on (1 kelp pushed aside, 2 particle streaks, 4 sand puffs; keys 7 8 9 in developer mode).
+// DEVFAST: developer mode is on (eco.js), which is the only place Shift still sprints
+let FXM = 7, DEVFAST = false, wkT = 0, wpx = 0, wpy = 0, wpz = 0, wkx = 0, wky = 0, wkz = 0, wks = 0, svx = 0, svy = 0, svz = 0, pufT = 0, pufI = 0;
+const NPUF = 32, PUF = new Float32Array(NPUF * 8).fill(-1e3), ibPuf = buf(PUF, BU.VERTEX);
 let kf = 0, kb = 0, kl = 0, kr = 0, ku = 0, kd = 0, ks = 0, mdx = 0, mdy = 0, lkx = 0, lky = 0, l2x = 0, l2y = 0, hN = 0, hMax = 0, hMin = 1e9, hPer = 1e9, hLate = 0, hTot = 0, tId = -1, tN = 0, tx0 = 0, ty0 = 0, tx = 0, ty = 0;
 const TANH = 0.6, NEAR = 0.1, EXPO = 0.62, RAYS = 0.54;
 const submitList = [null];
@@ -487,6 +492,28 @@ function render() {
     let dx = cx + fx * 6 - lx, dy = cy + fy * 6 - ly, dz = cz + fz * 6 - lz; const dl = Math.hypot(dx, dy, dz); dx /= dl; dy /= dl; dz /= dl;
     m[60] = lx; m[61] = ly; m[62] = lz; m[63] = lamp ? 1 : 0; m[64] = dx; m[65] = dy; m[66] = dz; m[67] = 0;
   }
+  { // the swimmer's wake, from how the camera really moved (so it also works while following an animal): its smoothed velocity
+    // for the particle streaks, a point trailing behind it that pushes the kelp aside, and puffs of sand when it passes low over the floor
+    const tn = F[TIME], dtw = tn - wkT; wkT = tn;
+    if (dtw > 0 && dtw < 0.2) {
+      let ax = (cx - wpx) / dtw, ay = (cy - wpy) / dtw, az = (cz - wpz) / dtw, sp = Math.hypot(ax, ay, az);
+      if (sp > 40) { ax = ay = az = sp = 0; svx = svy = svz = wks = 0; wkx = cx; wky = cy; wkz = cz; } // a jump to a viewpoint is not a swim
+      const a = 1 - exp(-dtw * 6), tg = min(sp / 5, 1.3), b = 1 - exp(-dtw * (tg > wks ? 5 : 0.7)), c = 1 - exp(-dtw * 2.2);
+      svx += (ax - svx) * a; svy += (ay - svy) * a; svz += (az - svz) * a; wks += (tg - wks) * b;
+      wkx += (cx - wkx) * c; wky += (cy - wky) * c; wkz += (cz - wkz) * c;
+      if (FXM & 4 && sp > 1.5 && tn > pufT) {
+        const fl = floorAt(cx, cz), h = cy - fl;
+        if (h > 0 && h < 2) {
+          const o = pufI++ % NPUF * 8, back = 0.25;
+          PUF[o] = cx - svx * back + (Math.random() - 0.5) * 0.8; PUF[o + 1] = fl + 0.05; PUF[o + 2] = cz - svz * back + (Math.random() - 0.5) * 0.8;
+          PUF[o + 3] = (0.22 + 0.2 * Math.random()) * min(sp / 4, 1.2); PUF[o + 4] = tn; PUF[o + 5] = Math.random();
+          Q.writeBuffer(ibPuf, 0, PUF); pufT = tn + 0.07 + 0.05 * Math.random();
+        }
+      }
+    }
+    wpx = cx; wpy = cy; wpz = cz;
+    m[68] = svx; m[69] = svy; m[70] = svz; m[71] = FXM & 2 ? Math.hypot(svx, svy, svz) : 0; m[72] = wkx; m[73] = wky; m[74] = wkz; m[75] = FXM & 1 ? wks : 0;
+  }
   Q.writeBuffer(ubo, 0, UB);
   WT[0] = F[TIME]; Q.writeBuffer(uboW, 0, WT);
 
@@ -542,6 +569,7 @@ function render() {
   r.setPipeline(pSurf); r.draw(4);
   r.setPipeline(pBack); r.draw(4);
   r.setPipeline(pBub); r.setVertexBuffer(0, ibBubbles); r.draw(4, nBub);
+  if (FXM & 4) { r.setPipeline(pPuf); r.setVertexBuffer(0, ibPuf); r.draw(4, NPUF); }
   r.setPipeline(pGl); r.setVertexBuffer(0, ibGl); r.draw(4, nGl);
   r.setPipeline(pSnow); r.setVertexBuffer(0, ibSnowB); r.draw(4, nSnow);
   r.end();
@@ -626,7 +654,9 @@ function frame(now) {
     const ax = lkx * kq, ay = lky * kq; lkx -= ax; lky -= ay; l2x += ax; l2y += ay;
     const dyw = l2x * kq, dpt = l2y * kq; l2x -= dyw; l2y -= dpt;
     const yaw = F[YAW] + dyw; let pitch = F[PIT] - dpt; pitch = pitch < -1.55 ? -1.55 : pitch > 1.55 ? 1.55 : pitch;
-    const sp = ks || tN > 1 ? 26 : 7, k = 1 - exp(-dt * 4.5), mf = tId >= 0 ? 0.7 : kf - kb, mr = kr - kl, mu = ku - kd, cp = cos(pitch), sy = sin(yaw), cw = cos(yaw);
+    const mf = tId >= 0 ? 0.7 : kf - kb, mr = kr - kl, mu = ku - kd;
+    // 5 m/s: slow enough to look around (Shift sprints only in developer mode); letting go, the swimmer glides on a little
+    const sp = DEVFAST && ks ? 26 : 5, k = 1 - exp(-dt * (mf || mr || mu ? 4.5 : 1.8)), cp = cos(pitch), sy = sin(yaw), cw = cos(yaw);
     const vx = F[VX] + ((sy * cp * mf + cw * mr) * sp - F[VX]) * k, vy = F[VY] + ((sin(pitch) * mf + mu) * sp - F[VY]) * k, vz = F[VZ] + ((-cw * cp * mf + sy * mr) * sp - F[VZ]) * k;
     let x = F[CX] + vx * dt, y = F[CY] + vy * dt, z = F[CZ] + vz * dt;
     const rad = sqrt(x * x + z * z); if (rad > 150) { x *= 150 / rad; z *= 150 / rad; }

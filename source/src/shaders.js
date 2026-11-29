@@ -190,7 +190,7 @@ const WK = array<vec3f, 10>(vec3f(1., 2., 1.), vec3f(-2., 1., .9), vec3f(3., 1.,
 
 // ---------------------------------------------------------------- shared scene code
 const S_G = /*wgsl*/`
-struct G { vp: mat4x4f, sm: mat4x4f, cam: vec4f, right: vec4f, up: vec4f, fwd: vec4f, sun: vec4f, res: vec4f, mis: vec4f, lmp: vec4f, lmd: vec4f };
+struct G { vp: mat4x4f, sm: mat4x4f, cam: vec4f, right: vec4f, up: vec4f, fwd: vec4f, sun: vec4f, res: vec4f, mis: vec4f, lmp: vec4f, lmd: vec4f, vel: vec4f, wk: vec4f };
 const SIG = vec3f(.056, .0225, .0185);
 const KD = vec3f(.048, .021, .0148); // clear tropical water: a little less absorption than the original
 const WCOL = vec3f(.10, .50, .95);
@@ -564,6 +564,10 @@ fn pal(h: f32) -> vec3f {
   p += N2 * ruf;
   let sw = sway(i.a.xz, hA + (p.y - i.a.y), t);
   p.x += sw.x; p.z += sw.y;
+  // the swimmer's wake (g.wk: a point trailing the camera, strength): leaves lean away from it, tips most, and wobble as it dies down
+  let wkv = p - g.wk.xyz; let wkd = length(wkv);
+  let wkp = g.wk.w * ss(4.5, .8, wkd) * v * v * min(len, 3.) * .22 * (.75 + .25 * sin(t * 7. - wkd * 2.5 + s1 * 6.));
+  p += vec3f(wkv.x, 0., wkv.z) / max(length(wkv.xz), .2) * wkp;
   o.cp = g.vp * vec4f(p, 1.); o.wp = p; o.n = normalize(N2 + S * u * .55 - T0 * cos(v * 10. + s2 * 30. + t * .6) * u * .7 * nearK); o.uv = vec2f(u, v);
   o.col = col; o.pr = pr; o.sd = vec2f(s1, s2); o.spc = spc;
   return o;
@@ -1242,6 +1246,29 @@ fn quad(i: u32) -> vec2f { return vec2f(f32(i & 1u), f32(i >> 1u)) * 2. - 1.; }
   al *= mix(.35, 1., T);
   return vec4f(min(max(c * al, vec3f(0.)), vec3f(20.)), al);
 }
+// sand kicked up behind the swimmer near the floor (a: where + size, b.x: time of birth, b.y: seed): swells, lifts a little, thins out
+@vertex fn vsPuf(@builtin(vertex_index) vi: u32, @location(0) a: vec4f, @location(1) b: vec4f) -> VO {
+  var o: VO; let q = quad(vi); let t = g.cam.w;
+  let life = (t - b.x) / 3.2;
+  if (life < 0. || life > 1.) { o.cp = vec4f(0., 0., 2., 1.); return o; }
+  let p = a.xyz + vec3f(sin(b.y * 40.) * .5, .25 + .9 * sqrt(life), cos(b.y * 53.) * .5) * life;
+  let sz = a.w * (.45 + 1.9 * sqrt(life));
+  let w = p + (g.right.xyz * q.x + g.up.xyz * q.y) * sz;
+  o.cp = g.vp * vec4f(w, 1.); o.uv = q; o.wp = p;
+  o.pr = vec4f(ss(0., .07, life) * pow(1. - life, 1.6) * .42, shadow1(p), b.y, length(p - g.cam.xyz));
+  return o;
+}
+@fragment fn fsPuf(i: VO) -> @location(0) vec4f {
+  let r = length(i.uv); let an = atan2(i.uv.y, i.uv.x + 1e-4);
+  let m = ss(1., .15, r * (1. + .18 * sin(an * 3. + i.pr.z * 30.) + .1 * sin(an * 7. + i.pr.z * 11.)));
+  let z = zone(i.wp);
+  var c = (sunE(i.wp.y, z) * (.3 + .7 * i.pr.y) * .5 + amb(i.wp, vec3f(0., 1., 0.), 1., z) * .5) * vec3f(.78, .7, .52);
+  let v = i.wp - g.cam.xyz; let d = max(length(v), .01);
+  let T = exp(-SIG.g * d);
+  c = c * T + fogIn(g.cam.xyz, v / d, d, z, g.sun.xyz) * (1. - T);
+  let al = m * i.pr.x * ss(.5, 1.6, d);
+  return vec4f(min(max(c * al, vec3f(0.)), vec3f(20.)), al);
+}
 @vertex fn vsSnow(@builtin(vertex_index) vi: u32, @location(0) a: vec4f) -> VO {
   var o: VO; let q = quad(vi); let t = g.cam.w;
   let B = 44.;
@@ -1249,9 +1276,14 @@ fn quad(i: u32) -> vec2f { return vec2f(f32(i & 1u), f32(i >> 1u)) * 2. - 1.; }
   p = g.cam.xyz + (fract((p - g.cam.xyz) / B + .5) - .5) * B;
   let d = length(p - g.cam.xyz);
   let sz = (.012 + .045 * a.w * a.w * a.w);
-  let w = p + (g.right.xyz * q.x + g.up.xyz * q.y) * max(sz, d * .0011);
+  // swimming fast draws each speck out along its apparent motion (g.vel: smoothed camera velocity, speed), like a long exposure
+  let V = (p - g.cam.xyz) / max(d, .001); let Tv = g.vel.xyz - V * dot(g.vel.xyz, V); let tl = length(Tv);
+  let strk = tl > .3 && g.vel.w > 0.;
+  let Tn = select(g.up.xyz, Tv / max(tl, .001), strk); let Sd = select(g.right.xyz, normalize(cross(V, Tn)), strk);
+  let s0 = max(sz, d * .0011); let ext = select(0., tl * .035 * ss(1.5, 4.5, g.vel.w), strk);
+  let w = p + Sd * (q.x * s0) + Tn * (q.y * (s0 + ext));
   o.cp = g.vp * vec4f(w, 1.); o.uv = q; o.wp = p;
-  let fade = ss(B * .5, B * .32, d) * ss(.6, 2.5, d) * min(1., sz / (d * .0011)) * ss(-.3, -1.5, p.y);
+  let fade = ss(B * .5, B * .32, d) * ss(.6, 2.5, d) * min(1., sz / (d * .0011)) * ss(-.3, -1.5, p.y) * sqrt(s0 / (s0 + ext));
   let tw = .6 + .4 * sin(t * (1. + a.w * 2.) + a.x * 100.);
   o.pr = vec4f(fade * tw, shadow1(p), a.w, d);
   return o;
