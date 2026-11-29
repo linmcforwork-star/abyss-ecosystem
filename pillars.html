@@ -107,7 +107,7 @@ function column(x, z, r, tilt = 0) {
   // tilt (degrees): the top leans to +x, from the tunnel it reads top right to bottom left
   const c = { x, z, r, tx: Math.tan(tilt * Math.PI / 180) };
   c.at = (y) => [c.x + c.tx * (y - TUN_Y), y, c.z];
-  COLS.push(c); seg(c.at(-236), r * 1.06, c.at(14), r * 0.9, 'col'); return c;
+  COLS.push(c); seg(c.at(-230), r * 1.06, c.at(8), r * 0.9, 'col'); return c;
 }
 // overhead: an octahedron on each column (two square pyramids base to base, an X across the middle square)
 function octa(c) {
@@ -154,17 +154,18 @@ function facingNet(ca, cb, yt, yb, sp, hole) {
 }
 
 // ---- the columns. Near the mouth: C1 thick, C2 leaning, C3 thinner and further back
-const C1 = column(16, 32, 7.5), C2 = column(-22, 50, 5.5, 12), C3 = column(46, 88, 4.2);
-const C4 = column(-40, 112, 6.5), C5 = column(12, 142, 5), C6 = column(56, 164, 4.8, 8), C7 = column(-32, 190, 4.6),
-  C8 = column(34, 218, 5.5), N1a = column(-28, 256, 5), N1b = column(40, 260, 5.4),
-  C9 = column(-58, 288, 4.6), C10 = column(70, 282, 5, 9), N2a = column(-24, 318, 5.2), N2b = column(44, 312, 4.8);
+// (the user: a column should be about half the screen wide when you come out, so radii of 9 - 14 m)
+const C1 = column(22, 36, 14), C2 = column(-30, 58, 11, 12), C3 = column(58, 100, 9);
+const C4 = column(-48, 120, 12), C5 = column(30, 150, 10), C6 = column(70, 176, 9, 8), C7 = column(-36, 196, 9.5),
+  C8 = column(40, 224, 10.5), N1a = column(-34, 256, 10), N1b = column(46, 260, 10.5),
+  C9 = column(-70, 290, 9), C10 = column(82, 284, 9.5, 9), N2a = column(-30, 318, 10), N2b = column(50, 312, 9.5);
 // distant columns at the sides, in the fog
 const HERO = COLS.length;
-for (let tries = 0; tries < 400 && COLS.length < HERO + 34; tries++) {
-  const x = -145 + rnd() * 290, z = 22 + rnd() * 340;
-  if (Math.abs(x - 6) < 78 && z < 345) continue;
-  if (COLS.some((c) => Math.hypot(c.x - x, c.z - z) < 36)) continue;
-  column(x, z, 3.2 + rnd() * 3.8, rnd() < 0.3 ? 6 + rnd() * 6 : 0);
+for (let tries = 0; tries < 400 && COLS.length < HERO + 22; tries++) {
+  const x = -140 + rnd() * 280, z = 26 + rnd() * 334;
+  if (Math.abs(x - 6) < 96 && z < 345) continue;
+  if (COLS.some((c) => Math.hypot(c.x - x, c.z - z) < 46)) continue;
+  column(x, z, 6 + rnd() * 4, rnd() < 0.3 ? 5 + rnd() * 5 : 0);
 }
 // ---- overhead: one big continuous jacket lattice. Neighbouring columns are joined by braced panels
 // (horizontals at three levels, an X of diagonals in each bay), all above eye level, so looking up the
@@ -172,7 +173,7 @@ for (let tries = 0; tries < 400 && COLS.length < HERO + 34; tries++) {
 const LV = [-12, -32, -54], PAIRS = new Set();
 for (const c of COLS) {
   const near = COLS.filter((d) => d !== c).map((d) => [Math.hypot(d.x - c.x, d.z - c.z), d]).sort((a, b) => a[0] - b[0]);
-  near.slice(0, 3).forEach(([dist, d]) => { if (dist < 64) PAIRS.add(COLS.indexOf(c) < COLS.indexOf(d) ? c.x + ',' + c.z + '|' + d.x + ',' + d.z : d.x + ',' + d.z + '|' + c.x + ',' + c.z); });
+  near.slice(0, 3).forEach(([dist, d]) => { if (dist < 84) PAIRS.add(COLS.indexOf(c) < COLS.indexOf(d) ? c.x + ',' + c.z + '|' + d.x + ',' + d.z : d.x + ',' + d.z + '|' + c.x + ',' + c.z); });
 }
 const colAt = (k) => COLS.find((c) => c.x + ',' + c.z === k);
 for (const k of PAIRS) {
@@ -215,8 +216,8 @@ function layer(y, x0, x1, z0, z1, sp, pOf, dOf, r, kind) {
   return { P, keep };
 }
 const LOW = -94, HIGH = -62;
-const low = layer(LOW, -62, 78, 96, 336, 10, (z) => 0.06 + 0.8 * smj(100, 230, z), (z) => 0.55 * smj(150, 240, z), 0.55, 'pipe');
-const high = layer(HIGH, -62, 78, 176, 336, 10, (z) => 0.7 * smj(190, 280, z), (z) => 0.45 * smj(220, 300, z), 0.5, 'pipe');
+const low = layer(LOW, -70, 90, 96, 336, 10, (z) => 0.06 + 0.8 * smj(100, 230, z), (z) => 0.55 * smj(150, 240, z), 0.55, 'pipe');
+const high = layer(HIGH, -70, 90, 176, 336, 10, (z) => 0.7 * smj(190, 280, z), (z) => 0.45 * smj(220, 300, z), 0.5, 'pipe');
 // vertical pipes from the floor layer up to the upper one, at joints, more of them further in
 { const seen = new Set(), up = new Set(high.keep.map((n) => high.P(...n)).map((p) => p[0] + ',' + p[2]));
   for (const [i, j] of low.keep) {
@@ -232,7 +233,7 @@ function sideWall(x, z0, z1, yb, yt, sp) {
   for (let z = z0; z <= z1 + 0.1; z += sp) if (rnd() < 0.6 * smj(z0 - 20, z0 + 60, z)) seg([x, yb, z], 0.45, [x, yt, z], 0.45, 'pipe');
   for (let z = z0; z + (yt - yb) <= z1; z += sp * 2) if (rnd() < 0.5 * smj(z0, z0 + 80, z)) seg([x, yb, z], 0.4, [x, yt, z + (yt - yb)], 0.4, 'pipe');
 }
-sideWall(-30, 190, 318, LOW, HIGH, 10); sideWall(42, 218, 312, LOW, HIGH, 10);
+sideWall(-34, 196, 318, LOW, HIGH, 10); sideWall(46, 224, 312, LOW, HIGH, 10);
 // facing nets with the holes, x-z planes. First: a hole about 20 m across; second: bigger
 facingNet(N1a, N1b, -50, -110, 3.6, { u: 0.49, y: -80, R: 10 });
 facingNet(N2a, N2b, -48, -114, 3.4, { u: 0.42, y: -86, R: 14 });
