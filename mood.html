@@ -114,62 +114,83 @@ fn carcass(p: vec3f, c: vec3f, yaw: f32, s: f32) -> f32 {
 
 // ============================================================================
 // the guesses. Each: WGSL (constants, map, colours, light, fog) + a camera move in JS.
-// materials: 1 rock or silt, 2 drum, 3 bone, 4 liquid surface, 5 steel (rig leg or pipe)
+// materials: 1 rock or silt, 2 drum, 3 bone, 5 steel (rig leg or pipe), 6 coral or kelp
 // ============================================================================
 const ZONES = {
   polluted: {
     name: '污染区',
     guesses: {
-      // ------------------------------------------------------------------ A: the poison gulch
+      // ------------------------------------------------------------------ A: the bleached coral garden
       a: {
-        label: 'A 毒沟',
-        mood: '又窄又黑的沟，只有渗出来的毒液在发绿光。压抑、危险、不敢碰地面。（照《黑暗之魂 2》黑溪谷猜的）',
-        lamp: 0.8, dur: 16,
-        audio: { f: 46, ratio: 1.414, cut: 260, noise: 0.5, notes: [92, 97.5, 138], gap: 7, thump: 2.4 },
+        label: 'A 白化珊瑚园',
+        mood: '这里曾经是一片珊瑚花园，现在全白了，像一片白色的树林，有的还带着临死前淡淡的粉紫和淡蓝。白色的碎屑一片一片慢慢往下落。安静、凋零，但是好看。（真实存在：珊瑚白化）',
+        lamp: 0.15, dur: 20,
+        audio: { f: 55, ratio: 1.5, cut: 420, noise: 0.2, notes: [220, 196, 261.6, 164.8, 329.6], gap: 6, thump: 0 },
         cam(t) {
-          const cx = (z) => 9 * Math.sin(z * 0.021) + 4 * Math.sin(z * 0.047 + 1);
-          const s = sm(0, 16, t) * 0.5 + 0.5 * t / 16, z = 4 + 46 * s;
-          const ax = cx(z + 12) - cx(z);
-          return { x: cx(z) + 0.6 * Math.sin(t * 0.5), y: 4.3 + 0.25 * Math.sin(t * 0.9) - 0.8 * sm(9, 16, t), z,
-            yaw: Math.atan2(ax, 12) + 0.08 * Math.sin(t * 0.37), pitch: -0.2 + 0.2 * sm(2, 8, t) + 0.3 * sm(9, 15, t) };
+          const s = sm(0, 20, t) * 0.4 + 0.6 * t / 20;
+          return { x: 2.5 * Math.sin(s * 2.4), y: 4.2 + 0.25 * Math.sin(t * 0.8) + 1.2 * sm(12, 20, t), z: 2 + 30 * s,
+            yaw: 0.12 * Math.sin(t * 0.3), pitch: -0.2 + 0.18 * sm(0, 7, t) + 0.3 * sm(12, 19, t) };
         },
         wgsl: /*wgsl*/`
-const SIG = vec3f(0.075, 0.04, 0.085); const LDIR = vec3f(0.0, 1.0, 0.0); const LCOL = vec3f(0.0); const EXPO = 2.3;
-fn cx(z: f32) -> f32 { return 9.0 * sin(z * 0.021) + 4.0 * sin(z * 0.047 + 1.0); }
-fn seep(xz: vec2f) -> f32 { return n2(xz * 0.1 + 3.0); }
-fn fh(xz: vec2f) -> f32 { let x = xz.x - cx(xz.y); return 1.7 * fbm2(xz * 0.13) + 0.025 * x * x - 0.9 * smoothstep(0.6, 0.72, seep(xz)); }
-fn bden(c: vec2f) -> f32 { return 0.5 * smoothstep(8.0, 3.0, abs(c.x - cx(c.y))); }
-${BARRELS}
+const SIG = vec3f(0.024, 0.017, 0.021); const LDIR = vec3f(0.25, 0.93, 0.27); const LCOL = vec3f(0.8, 0.85, 0.75); const EXPO = 1.9;
+const SNOW = vec3f(3.2, 0.3, 0.3); const SNOWC = vec3f(1.0, 1.0, 0.95);
+fn fh(xz: vec2f) -> f32 { return 1.5 * fbm2(xz * 0.05) + 3.0 * gauss(xz, vec2f(14.0, 44.0), 15.0) + 2.0 * gauss(xz, vec2f(-16.0, 30.0), 10.0); }
+fn cden(c: vec2f) -> f32 { return 0.92 - 0.92 * smoothstep(8.0, 4.5, abs(c.x - 2.5 * sin(c.y * 0.07))); }
+fn tree(p0: vec3f) -> f32 {
+  var p = p0; var L = 1.0; var r = 0.17;
+  var d = sdCap(p, vec3f(0.0), vec3f(0.0, L, 0.0), r * 1.3, r);
+  for (var i = 0; i < 4; i++) {
+    p.y -= L; p.x = abs(p.x); let a = rot(0.6) * p.xy; p = vec3f(a.x, a.y, abs(p.z)); let b = rot(0.45) * p.zy; p = vec3f(p.x, b.y, b.x);
+    L *= 0.74; r *= 0.72;
+    d = min(d, sdCap(p, vec3f(0.0), vec3f(0.0, L, 0.0), r, r * 0.8));
+  }
+  return d;
+}
+fn coral1(p: vec3f, id: vec2f) -> f32 {
+  let C = 9.0; let cc = (id + 0.5) * C;
+  let h1 = h21(id); let h2 = h21(id + 31.7); let h3 = h21(id + 71.3);
+  let dn = cden(cc); if (h1 >= dn) { return 9.0; }
+  let o = cc + (vec2f(h2, h3) - 0.5) * 2.4; let s = 1.2 + 1.3 * h3;
+  var q = (p - vec3f(o.x, fh(o) - 0.15, o.y)) / s;
+  let r1 = rot(h2 * 6.283) * q.xz; q = vec3f(r1.x, q.y, r1.y);
+  var d = 9.0;
+  if (h1 < dn * 0.55) { d = tree(q); }
+  else if (h1 < dn * 0.85) {       // table coral: a wavy plate on a stalk
+    let rim = 1.7 + 0.18 * sin(atan2(q.z, q.x) * 5.0 + h2 * 9.0);
+    d = min(sdCap(q, vec3f(0.0), vec3f(0.15, 1.2, 0.0), 0.3, 0.45), sdCyl(q - vec3f(0.15, 1.3 + 0.12 * length(q.xz), 0.0), 0.07, rim) - 0.03);
+  } else { d = length(q - vec3f(0.0, 0.5, 0.0)) - 1.0 - 0.07 * sin(q.x * 9.0) * sin(q.y * 9.0) * sin(q.z * 9.0); }
+  return d * s;
+}
+fn corals(p: vec3f, hgt: f32) -> f32 {
+  if (hgt > 10.0) { return hgt - 7.6; }
+  let g = p.xz / 9.0 - 0.5; let i0 = floor(g);
+  return min(2.4, min(min(coral1(p, i0), coral1(p, i0 + vec2f(1.0, 0.0))), min(coral1(p, i0 + vec2f(0.0, 1.0)), coral1(p, i0 + vec2f(1.0, 1.0)))));
+}
 fn map(p: vec3f) -> vec2f {
-  let x = p.x - cx(p.z);
-  let w = 5.5 + 3.5 * n2(vec2f(p.z * 0.05, p.y * 0.09)) + 2.2 * sin(p.y * 0.21 + p.z * 0.05);
-  let wall = (w - abs(x) - 3.2 * (n3(p * 0.13) - 0.5) - 1.1 * (n3(p * 0.42 + 5.0) - 0.5)) * 0.6;
-  let hg = p.y - fh(p.xz); var d = smin(hg * 0.7, wall, 1.6); var m = 1.0;
-  let b = barrels(p, hg); if (b < d) { d = b; m = 2.0; }
-  // broken pipes of the rig, fallen across the gulch
-  var s = sdCap(p, vec3f(cx(58.0) - 14.0, 15.0, 54.0), vec3f(cx(58.0) + 14.0, 9.5, 62.0), 1.3, 1.3);
-  s = min(s, sdCap(p, vec3f(cx(72.0) - 15.0, 11.0, 76.0), vec3f(cx(72.0) + 15.0, 20.0, 70.0), 1.0, 1.0));
-  s = min(s, sdCap(p, vec3f(cx(74.0) + 3.0, 16.0, 72.0), vec3f(cx(74.0) + 1.0, 1.0, 78.0), 0.7, 0.7));
+  let hg = p.y - fh(p.xz); var d = hg * 0.6; var m = 1.0;
+  let c = corals(p, hg); if (c < d) { d = c; m = 6.0; }
+  var s = sdCap(p, vec3f(-34.0, -5.0, 105.0), vec3f(-34.0, 260.0, 105.0), 12.0, 12.0);
+  s = min(s, sdCap(p, vec3f(40.0, -5.0, 140.0), vec3f(40.0, 260.0, 140.0), 13.0, 13.0)) + 0.5 * (n3(p * 0.35) - 0.5);
   if (s < d) { d = s; m = 5.0; }
   return vec2f(d, m);
 }
-fn glowMask(p: vec3f) -> f32 { return smoothstep(0.56, 0.74, seep(p.xz)) * exp(-max(p.y - fh(p.xz), 0.0) * 0.1); }
 fn albedo(p: vec3f, n: vec3f, m: f32) -> vec3f {
-  if (m > 4.5) { return vec3f(0.07, 0.06, 0.05) * (0.6 + 0.8 * n3(p * 1.5)); }
-  if (m > 1.5) { return mix(vec3f(0.16, 0.07, 0.03), vec3f(0.05, 0.08, 0.1), step(0.5, h21(floor(p.xz / 5.0) + 9.0))) * (0.5 + n3(p * 6.0)); }
-  return vec3f(0.11, 0.11, 0.1) * (0.5 + 0.9 * n3(p * 1.7));
+  if (m > 5.5) {
+    let id = floor(p.xz / 9.0); let h = h21(id + 3.0); let up = smoothstep(0.3, 3.0, p.y - fh(p.xz));
+    var tint = vec3f(0.74, 0.62, 0.95); if (h > 0.6) { tint = vec3f(0.6, 0.8, 1.0); } if (h > 0.85) { tint = vec3f(1.0, 0.9, 0.6); }
+    return mix(vec3f(0.82, 0.82, 0.78), tint, 0.5 * up * step(0.35, h)) * (0.8 + 0.25 * n3(p * 6.0));
+  }
+  if (m > 4.5) { return vec3f(0.1, 0.1, 0.085) * (0.5 + 0.8 * n3(p * 2.0)); }
+  return mix(vec3f(0.22, 0.23, 0.2), vec3f(0.12, 0.13, 0.115), n2(p.xz * 0.5)) * (0.7 + 0.5 * n3(p * 2.5));
 }
-fn emis(p: vec3f, n: vec3f, m: f32) -> vec3f {
-  if (m > 1.5) { return vec3f(0.0); }
-  let pool = smoothstep(0.66, 0.74, seep(p.xz)) * smoothstep(0.35, 0.0, p.y - fh(p.xz)) * smoothstep(0.2, 0.8, n.y);
-  let drip = smoothstep(0.7, 0.82, n3(vec3f(p.x * 0.7, p.y * 0.05, p.z * 0.7))) * smoothstep(0.6, 0.0, n.y) * (0.4 + 0.6 * n3(p * 3.0 + u.cam.w * 0.3));
-  return vec3f(0.1, 0.6, 0.08) * (pool * (0.35 + 0.65 * n2(p.xz * 1.6 + u.cam.w * 0.25)) * (0.5 + 0.5 * n2(p.xz * 6.0)) + 0.2 * drip);
+fn emis(p: vec3f, n: vec3f, m: f32) -> vec3f { return vec3f(0.0); }
+fn ambient(p: vec3f, n: vec3f) -> vec3f { return mix(vec3f(0.03, 0.045, 0.04), vec3f(0.2, 0.27, 0.24), 0.5 + 0.5 * n.y); }
+fn dens(p: vec3f) -> f32 { return 1.0; }
+fn scatter(p: vec3f, rd: vec3f) -> vec3f {
+  let q = p.xz - LDIR.xz / LDIR.y * p.y;
+  let sh = smoothstep(0.5, 0.8, n2(q * 0.11 + u.cam.w * 0.015));
+  return vec3f(0.04, 0.07, 0.062) * (0.4 + 0.6 * smoothstep(-0.4, 0.9, rd.y)) + vec3f(0.07, 0.085, 0.07) * sh;
 }
-fn ambient(p: vec3f, n: vec3f) -> vec3f {
-  return vec3f(0.02, 0.04, 0.032) + vec3f(0.025, 0.16, 0.022) * glowMask(p) * (0.35 + 0.65 * clamp(0.5 - 0.5 * n.y, 0.0, 1.0));
-}
-fn dens(p: vec3f) -> f32 { return 1.0 + 2.5 * exp(-max(p.y - fh(p.xz), 0.0) * 0.5); }
-fn scatter(p: vec3f, rd: vec3f) -> vec3f { return vec3f(0.002, 0.004, 0.003) + vec3f(0.005, 0.04, 0.006) * glowMask(p); }
 `,
       },
       // ------------------------------------------------------------------ B: the dumping ground
@@ -185,6 +206,7 @@ fn scatter(p: vec3f, rd: vec3f) -> vec3f { return vec3f(0.002, 0.004, 0.003) + v
         },
         wgsl: /*wgsl*/`
 const SIG = vec3f(0.019, 0.015, 0.032); const LDIR = vec3f(0.19, 0.96, 0.19); const LCOL = vec3f(0.55, 0.55, 0.2) * 0.9; const EXPO = 1.5;
+const SNOW = vec3f(1.6, 0.12, 0.45); const SNOWC = vec3f(0.85, 0.85, 0.65);
 fn mounds(xz: vec2f) -> f32 { return 9.0 * gauss(xz, vec2f(-24.0, 78.0), 17.0) + 12.0 * gauss(xz, vec2f(30.0, 104.0), 21.0) + 3.5 * gauss(xz, vec2f(20.0, 46.0), 8.0); }
 fn fh(xz: vec2f) -> f32 { return 1.4 * fbm2(xz * 0.05) + mounds(xz) * (0.8 + 0.4 * n2(xz * 0.3)); }
 fn bden(c: vec2f) -> f32 { return 0.16 + 0.25 * mounds(c); }
@@ -215,50 +237,60 @@ fn dens(p: vec3f) -> f32 { return 1.0 + 1.4 * exp(-max(p.y - fh(p.xz), 0.0) * 0.
 fn scatter(p: vec3f, rd: vec3f) -> vec3f { return vec3f(0.045, 0.06, 0.016) * (0.45 + 0.55 * smoothstep(-0.4, 0.9, rd.y)) * (0.75 + 0.5 * n3(p * 0.06 + vec3f(u.cam.w * 0.02, 0.0, 0.0))); }
 `,
       },
-      // ------------------------------------------------------------------ C: the dead lake under the sea
+      // ------------------------------------------------------------------ C: the withered kelp forest
       c: {
-        label: 'C 死湖',
-        mood: '翻过一道坡，海底下面还有一片一动不动的浑浊的"湖"，湖面飘着薄雾，岸边一圈黄色的结壳和死掉的东西。诡异、安静、像禁地。（真实存在：墨西哥湾的海底盐水湖）',
-        lamp: 0.8, dur: 18,
-        audio: { f: 65.4, ratio: 2.0, cut: 200, noise: 0.15, notes: [1046.5, 1174.7, 1318.5, 1480], gap: 9, thump: 0, glass: 1318.5 },
+        label: 'C 枯萎的海带林',
+        mood: '一片很高的海带林，叶子大多掉光了，剩下的也黄了。琥珀色的光从上面斜着照下来，枯叶一片一片慢慢飘落，像深秋的树林。凋零、安静、有点温柔。',
+        lamp: 0.1, dur: 20,
+        audio: { f: 65.4, ratio: 1.5, cut: 380, noise: 0.15, notes: [261.6, 233.1, 196, 174.6, 311.1], gap: 6, thump: 0 },
         cam(t) {
-          const s = sm(0, 18, t) * 0.5 + 0.5 * t / 18, z = -6 + 46 * s;
-          return { x: 3 * Math.sin(s * 2.2), y: 4.5 + 10.5 * Math.exp(-(((z - 17) / 9) ** 2)) + 2 * sm(0, -6, z) + 3 - 2.5 * sm(26, 40, z) + 0.2 * Math.sin(t), z,
-            yaw: 0.06 * Math.sin(t * 0.4), pitch: 0.25 * (1 - sm(2, 8, t)) - 0.38 * sm(5, 10, t) + 0.3 * sm(12, 18, t) };
+          const s = sm(0, 20, t) * 0.4 + 0.6 * t / 20;
+          return { x: 1.5 * Math.sin(s * 3), y: 4 + 0.3 * Math.sin(t * 0.7) + 2 * s, z: 2 + 26 * s,
+            yaw: 0.1 * Math.sin(t * 0.25), pitch: -0.05 + 0.5 * sm(6, 18, t) };
         },
         wgsl: /*wgsl*/`
-const SIG = vec3f(0.05, 0.034, 0.04); const LDIR = vec3f(-0.25, 0.94, 0.22); const LCOL = vec3f(0.1, 0.17, 0.2) * 2.2; const EXPO = 2.3;
-const LAKE = -2.5;
-fn basin(xz: vec2f) -> f32 { return smoothstep(58.0, 24.0, length((xz - vec2f(0.0, 88.0)) * vec2f(0.8, 1.0))); }
-fn fh(xz: vec2f) -> f32 { return 6.0 * fbm2(xz * 0.03) + 7.0 * exp(-pow((xz.y - 17.0) / 7.0, 2.0)) - 9.5 * basin(xz); }
-fn bden(c: vec2f) -> f32 { return 0.75 * smoothstep(3.5, 0.5, abs(fh(c) - LAKE - 0.3)); }
-${BARRELS}${CARCASS}
+const SIG = vec3f(0.018, 0.019, 0.04); const LDIR = vec3f(-0.3, 0.9, 0.3); const LCOL = vec3f(1.0, 0.72, 0.32) * 1.1; const EXPO = 1.8;
+const SNOW = vec3f(9.0, 0.4, 0.42); const SNOWC = vec3f(0.85, 0.5, 0.14);
+fn fh(xz: vec2f) -> f32 { return 1.6 * fbm2(xz * 0.06); }
+fn kelp1(p: vec3f, id: vec2f) -> f32 {
+  let C = 7.0; let cc = (id + 0.5) * C;
+  let h1 = h21(id); let h2 = h21(id + 31.7); let h3 = h21(id + 71.3);
+  if (h1 > 0.8 - 0.6 * smoothstep(4.0, 1.5, abs(cc.x))) { return 9.0; }
+  let o = cc + (vec2f(h2, h3) - 0.5) * 2.6; let base = fh(o); let H = 16.0 + 26.0 * h2;
+  let y = p.y - base;
+  let sw = vec2f(sin(y * 0.16 + h3 * 6.283), cos(y * 0.13 + h2 * 6.283)) * (0.5 + 0.25 * sin(u.cam.w * 0.35 + h1 * 9.0) * clamp(y / H, 0.0, 1.0));
+  let q = vec3f(p.x - o.x - sw.x, y, p.z - o.y - sw.y);
+  var d = max(length(q.xz) - 0.13, max(y - H, -y - 1.0)) * 0.8;
+  // the few blades that are left hang down limp
+  let yb = clamp(round(y / 2.4) * 2.4, 2.4, H);
+  let hb = h31(vec3f(id.x, yb, id.y));
+  if (hb < 0.5 * smoothstep(0.0, 0.6, yb / H)) {
+    var l = q - vec3f(0.0, yb, 0.0); let r = rot(hb * 40.0) * l.xz; l = vec3f(r.x, l.y, r.y * 4.0);
+    d = min(d, sdCap(l, vec3f(0.0), vec3f(1.3 + hb, -1.5, 0.0), 0.3, 0.07) * 0.25);
+  }
+  return d;
+}
+fn kelps(p: vec3f) -> f32 {
+  let g = p.xz / 7.0 - 0.5; let i0 = floor(g);
+  return min(2.4, min(min(kelp1(p, i0), kelp1(p, i0 + vec2f(1.0, 0.0))), min(kelp1(p, i0 + vec2f(0.0, 1.0)), kelp1(p, i0 + vec2f(1.0, 1.0)))));
+}
 fn map(p: vec3f) -> vec2f {
-  let hg = p.y - fh(p.xz); var d = hg * 0.6; var m = 1.0;
-  let b = barrels(p, hg); if (b < d) { d = b; m = 2.0; }
-  var w = carcass(p, vec3f(-9.0, LAKE - 0.5, 54.0), 2.1, 0.55);
-  w = min(w, carcass(p, vec3f(12.0, LAKE - 0.1, 47.0), -0.9, 0.3));
-  if (w < d) { d = w; m = 3.0; }
-  let s = sdCap(p, vec3f(16.0, -12.0, 104.0), vec3f(16.0, 260.0, 104.0), 12.0, 12.0) + 0.5 * (n3(p * 0.35) - 0.5);
-  if (s < d) { d = s; m = 5.0; }
-  let l = p.y - LAKE; if (l < d) { d = l; m = 4.0; }
+  var d = (p.y - fh(p.xz)) * 0.6; var m = 1.0;
+  let k = kelps(p); if (k < d) { d = k; m = 6.0; }
   return vec2f(d, m);
 }
 fn albedo(p: vec3f, n: vec3f, m: f32) -> vec3f {
-  if (m > 4.5) { return vec3f(0.08, 0.075, 0.06) * (0.5 + 0.8 * n3(p * 2.0)); }
-  if (m > 3.5) { return mix(vec3f(0.2, 0.27, 0.13), vec3f(0.34, 0.4, 0.2), n2(p.xz * 0.08 + u.cam.w * 0.01)); }
-  if (m > 2.5) { return vec3f(0.6, 0.58, 0.45) * (0.7 + 0.4 * n3(p * 5.0)); }
-  if (m > 1.5) { return mix(vec3f(0.22, 0.09, 0.03), vec3f(0.06, 0.1, 0.13), step(0.5, h21(floor(p.xz / 5.0) + 9.0))) * (0.5 + n3(p * 6.0)); }
-  let crust = smoothstep(1.6, 0.0, abs(fh(p.xz) - LAKE - 0.4)) * (0.5 + 0.5 * n2(p.xz * 1.3));
-  return mix(vec3f(0.1, 0.105, 0.11) * (0.6 + 0.8 * n3(p * 1.7)), vec3f(0.5, 0.42, 0.1), crust);
+  if (m > 5.5) { return mix(vec3f(0.16, 0.09, 0.03), vec3f(0.5, 0.3, 0.07), n3(p * 1.3)) * (0.7 + 0.5 * n3(p * 5.0)); }
+  return mix(vec3f(0.2, 0.13, 0.05), vec3f(0.36, 0.24, 0.08), smoothstep(0.35, 0.65, n2(p.xz * 1.6))) * (0.6 + 0.6 * n3(p * 3.0));
 }
-fn emis(p: vec3f, n: vec3f, m: f32) -> vec3f { if (m > 3.5 && m < 4.5) { return vec3f(0.02, 0.035, 0.015); } return vec3f(0.0); }
-fn ambient(p: vec3f, n: vec3f) -> vec3f {
-  return mix(vec3f(0.012, 0.018, 0.02), vec3f(0.07, 0.1, 0.12), 0.5 + 0.5 * n.y) + vec3f(0.06, 0.09, 0.04) * basin(p.xz) * exp(-max(p.y - LAKE, 0.0) * 0.12);
+fn emis(p: vec3f, n: vec3f, m: f32) -> vec3f { return vec3f(0.0); }
+fn ambient(p: vec3f, n: vec3f) -> vec3f { return mix(vec3f(0.035, 0.03, 0.015), vec3f(0.26, 0.2, 0.09), 0.5 + 0.5 * n.y); }
+fn dens(p: vec3f) -> f32 { return 1.0; }
+fn scatter(p: vec3f, rd: vec3f) -> vec3f {
+  let q = p.xz - LDIR.xz / LDIR.y * p.y;
+  let sh = smoothstep(0.45, 0.75, n2(q * 0.13 + u.cam.w * 0.012));
+  return vec3f(0.085, 0.07, 0.025) * (0.35 + 0.65 * smoothstep(-0.4, 0.9, rd.y)) + vec3f(0.22, 0.15, 0.05) * sh * (0.4 + 0.6 * pow(max(dot(rd, LDIR), 0.0), 2.0));
 }
-fn mist(p: vec3f) -> f32 { return basin(p.xz) * smoothstep(3.2, 0.2, p.y - LAKE) * (0.35 + 0.9 * n3(vec3f(p.x * 0.09 + u.cam.w * 0.03, p.y * 0.5, p.z * 0.09))); }
-fn dens(p: vec3f) -> f32 { return 1.0 + 7.0 * mist(p); }
-fn scatter(p: vec3f, rd: vec3f) -> vec3f { return vec3f(0.012, 0.022, 0.03) * (0.4 + 0.6 * smoothstep(-0.2, 0.9, rd.y)) + vec3f(0.1, 0.15, 0.07) * mist(p); }
 `,
       },
     },
@@ -293,12 +325,12 @@ fn snow(ro: vec3f, rd: vec3f, tmax: f32) -> f32 {
   var s = 0.0;
   for (var k = 0; k < 9; k++) {
     let d = 2.0 + f32(k) * 1.5; if (d > tmax) { break; }
-    let w = ro + rd * d + vec3f(0.3 * sin(u.cam.w * 0.2), u.cam.w * 0.06, 0.0);
+    let w = ro + rd * d + vec3f(0.3 * sin(u.cam.w * 0.2), u.cam.w * SNOW.y, 0.0);
     let c = floor(w / 1.5);
-    if (h31(c + 5.0) > 0.45) { continue; }
-    let pc = (c + 0.5 + (vec3f(h31(c), h31(c + 17.0), h31(c + 31.0)) - 0.5) * 0.6) * 1.5 - vec3f(0.3 * sin(u.cam.w * 0.2), u.cam.w * 0.06, 0.0);
+    if (h31(c + 5.0) > SNOW.z) { continue; }
+    let pc = (c + 0.5 + (vec3f(h31(c), h31(c + 17.0), h31(c + 31.0)) - 0.5) * 0.6) * 1.5 - vec3f(0.3 * sin(u.cam.w * 0.2), u.cam.w * SNOW.y, 0.0);
     let v = pc - ro; let perp = length(v - rd * dot(v, rd));
-    s += smoothstep(0.005 + 0.0014 * d, 0.001, perp) * (0.25 + 0.75 * lampAt(pc).a * u.upv.w + 0.3) / (1.0 + 0.05 * d * d);
+    s += smoothstep((0.005 + 0.0014 * d) * SNOW.x, 0.001, perp) * (0.25 + 0.75 * lampAt(pc).a * u.upv.w + 0.3) / (1.0 + 0.05 * d * d);
   }
   return s;
 }
@@ -332,7 +364,7 @@ fn snow(ro: vec3f, rd: vec3f, tmax: f32) -> f32 {
     T *= st;
   }
   col = col * T + acc;
-  col += vec3f(0.8, 0.85, 0.7) * snow(ro, rd, L) * (0.04 + 0.5 * u.upv.w + 6.0 * (acc.r + acc.g + acc.b));
+  col += SNOWC * snow(ro, rd, L) * (0.04 + 0.5 * u.upv.w + 6.0 * (acc.r + acc.g + acc.b)) * T;
   col *= EXPO;
   col = clamp(col * (2.51 * col + 0.03) / (col * (2.43 * col + 0.59) + 0.14), vec3f(0.0), vec3f(1.0));
   let uv = v.pos.xy / u.res.xy - 0.5;
@@ -429,8 +461,8 @@ if (SHOT) {
   document.title = 'READY';
 } else {
   // a rough synthesised ambience for each guess (drone, low rumble, sparse notes): only a sketch of the mood, not music
-  // sound is on by default; browsers only let it start after the first key press or click
-  let ac = null, wantSound = Q.get('snd') !== '0';
+  // sound is off unless asked for (M or ?snd=1): the synthesised sketches did not carry the mood
+  let ac = null, wantSound = Q.get('snd') === '1';
   const stopAudio = () => { if (ac) { ac.close(); ac = null; } };
   const syncSnd = () => { $('snd').className = wantSound ? 'on' : ''; if (wantSound && !ac) startAudio(); if (!wantSound) stopAudio(); };
   const toggleSnd = () => { wantSound = !wantSound; syncSnd(); };
