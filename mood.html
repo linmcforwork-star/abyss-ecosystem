@@ -1,0 +1,480 @@
+<!doctype html>
+<html lang=zh-CN>
+<head>
+<meta charset=utf-8>
+<title>各区域 · 画面猜想</title>
+<meta name=viewport content="width=device-width,initial-scale=1">
+<!--
+  Mood sketches: cheap, fast guesses at what each zone could look like. NOT finished scenes.
+  Each zone has a few very different guesses made only of big shapes, light, fog, colour and one short camera move.
+  The point is to look at them and say "this one has something" or "none of these".
+  It shares no code with index.html or pillars.html and can be deleted on its own.
+  Rendering: one WebGPU full-screen pass, ray-marched signed distance fields; each guess is a small piece of WGSL
+  (shapes + light + fog) plus a camera path in JS.
+  URL: ?z=zone&v=a|b|c   keys: 1/2/3 switch guess, R replay, mouse + WASD after the camera move, L lamp
+       ?shot=1&t=seconds renders one still off screen (for automated screenshots); window.grabAt(t) for more.
+-->
+<style>
+html, body { margin: 0; height: 100%; overflow: hidden; background: #020405; color: #e6efe6;
+  font: 15px/1.5 system-ui, -apple-system, "PingFang SC", sans-serif; -webkit-user-select: none; user-select: none; }
+canvas { position: fixed; inset: 0; width: 100%; height: 100%; display: block; cursor: crosshair; }
+#bar { position: fixed; left: 0; right: 0; bottom: 0; padding: 14px 18px 12px; display: flex; align-items: flex-end; gap: 18px;
+  background: linear-gradient(#0000, #000b); z-index: 2; }
+#bar h1 { margin: 0; font: 400 26px/1.2 "Songti SC", "STSong", "Noto Serif CJK SC", serif; letter-spacing: .2em; }
+#bar p { margin: 2px 0 0; opacity: .8; font-size: 13px; max-width: 46em; }
+#bar .sp { flex: 1; }
+#bar button { padding: 7px 14px; border: 1px solid #cfe6cf55; background: #0c1a1288; color: inherit; font: inherit; cursor: pointer; border-radius: 2px; }
+#bar button.on { background: #cfe6cf; color: #06100a; }
+#hint { position: fixed; left: 16px; top: 10px; font-size: 12px; opacity: .55; text-shadow: 0 1px 3px #000; z-index: 2; }
+#err { position: fixed; inset: 0; display: none; place-content: center; text-align: center; padding: 2em; background: #010608; z-index: 4; }
+</style>
+</head>
+<body>
+<canvas id=cv></canvas>
+<div id=hint>画面猜想（草稿）· 1 / 2 / 3 换一种猜法 · R 重播镜头 · 镜头走完后：点一下画面，鼠标看、WASD 游 · L 手电 · 4 / 5 / 6 清晰度</div>
+<div id=bar><div><h1 id=zn></h1><p id=mood></p></div><span class=sp></span><div id=btns><button id=snd>🔊 声音</button> </div></div>
+<div id=err></div>
+<script type=module>
+const $ = (id) => document.getElementById(id);
+const Q = new URLSearchParams(location.search);
+const SHOT = Q.has('shot');
+function fail(msg) { const e = $('err'); e.style.display = 'grid'; e.textContent = msg; throw new Error(msg); }
+const sm = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+const mix = (a, b, t) => a + (b - a) * t;
+
+// ============================================================================
+// shared WGSL: noise, shapes, barrels, a whale carcass
+// ============================================================================
+const COMMON = /*wgsl*/`
+struct U { cam: vec4f, fwd: vec4f, rgt: vec4f, upv: vec4f, res: vec4f };   // cam.w time, fwd.w tan(fov/2), rgt.w aspect, upv.w lamp, res.z frame
+@group(0) @binding(0) var<uniform> u: U;
+fn h31(p0: vec3f) -> f32 { var q = fract(p0 * 0.1031); q += dot(q, q.zyx + 31.32); return fract((q.x + q.y) * q.z); }
+fn h21(p: vec2f) -> f32 { var q = fract(vec3f(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
+fn n3(x: vec3f) -> f32 {
+  let i = floor(x); let f = fract(x); let w = f * f * (3.0 - 2.0 * f);
+  return mix(mix(mix(h31(i), h31(i + vec3f(1, 0, 0)), w.x), mix(h31(i + vec3f(0, 1, 0)), h31(i + vec3f(1, 1, 0)), w.x), w.y),
+             mix(mix(h31(i + vec3f(0, 0, 1)), h31(i + vec3f(1, 0, 1)), w.x), mix(h31(i + vec3f(0, 1, 1)), h31(i + vec3f(1, 1, 1)), w.x), w.y), w.z);
+}
+fn n2(x: vec2f) -> f32 {
+  let i = floor(x); let f = fract(x); let w = f * f * (3.0 - 2.0 * f);
+  return mix(mix(h21(i), h21(i + vec2f(1, 0)), w.x), mix(h21(i + vec2f(0, 1)), h21(i + vec2f(1, 1)), w.x), w.y);
+}
+fn fbm2(x: vec2f) -> f32 { return 0.6 * n2(x) + 0.3 * n2(x * 2.1 + 7.0) + 0.1 * n2(x * 4.3 + 3.0); }
+fn smin(a: f32, b: f32, k: f32) -> f32 { let h = clamp(0.5 + 0.5 * (b - a) / k, 0.0, 1.0); return mix(b, a, h) - k * h * (1.0 - h); }
+fn rot(a: f32) -> mat2x2f { let c = cos(a); let s = sin(a); return mat2x2f(c, s, -s, c); }
+fn sdCap(p: vec3f, a: vec3f, b: vec3f, ra: f32, rb: f32) -> f32 {
+  let pa = p - a; let ba = b - a; let h = clamp(dot(pa, ba) / dot(ba, ba), 0.0, 1.0); return length(pa - ba * h) - mix(ra, rb, h);
+}
+fn sdCyl(p: vec3f, h: f32, r: f32) -> f32 {
+  let d = vec2f(length(p.xz) - r, abs(p.y) - h); return min(max(d.x, d.y), 0.0) + length(max(d, vec2f(0.0)));
+}
+fn gauss(xz: vec2f, c: vec2f, r: f32) -> f32 { let d = (xz - c) / r; return exp(-dot(d, d)); }
+`;
+// dumped drums scattered on the ground: one per 5 m cell, lying or standing. Needs fh(xz) and bden(xz) from the scene.
+const BARRELS = /*wgsl*/`
+fn barrel1(p: vec3f, id: vec2f) -> f32 {
+  let C = 5.0; let cc = (id + 0.5) * C;
+  let h1 = h21(id); let h2 = h21(id + 31.7); let h3 = h21(id + 71.3);
+  if (h1 >= bden(cc)) { return 9.0; }
+  let o = cc + (vec2f(h2, h3) - 0.5) * 1.8;
+  var q = p - vec3f(o.x, fh(o) + 0.3, o.y);
+  let r1 = rot(h2 * 6.283) * q.xz; q = vec3f(r1.x, q.y, r1.y);
+  let tl = select(1.5708 - (h1 * 7.0 % 0.4), (h3 - 0.5) * 0.9, h3 > 0.62);
+  let r2 = rot(tl) * q.xy; q = vec3f(r2.x, r2.y, q.z);
+  let rib = 0.03 * smoothstep(0.06, 0.0, abs(abs(q.y) - 0.25));
+  return sdCyl(q, 0.72, 0.46 + rib) - 0.02;
+}
+fn barrels(p: vec3f, hgt: f32) -> f32 {      // hgt: height of p above the ground
+  if (hgt > 4.0) { return hgt - 2.2; }
+  let g = p.xz / 5.0 - 0.5; let i0 = floor(g);
+  return min(2.4, min(min(barrel1(p, i0), barrel1(p, i0 + vec2f(1.0, 0.0))), min(barrel1(p, i0 + vec2f(0.0, 1.0)), barrel1(p, i0 + vec2f(1.0, 1.0)))));
+}
+`;
+// a whale skeleton lying on the bottom: ribs, a curved spine, skull and jaws. c = middle of the chest on the ground.
+const CARCASS = /*wgsl*/`
+fn carcass(p: vec3f, c: vec3f, yaw: f32, s: f32) -> f32 {
+  var q = (p - c) / s; let r = rot(yaw) * q.xz; q = vec3f(r.x, q.y, r.y);
+  let far = length(q - vec3f(0.0, 1.5, 0.0));
+  if (far > 15.0) { return (far - 13.0) * s; }
+  let zc = clamp(round(q.z / 1.15) * 1.15, -5.75, 3.45);
+  let R = 2.7 - 0.045 * (zc + 1.0) * (zc + 1.0);
+  var d = length(vec2f(length(q.xy - vec2f(0.0, 0.5)) - R, q.z - zc)) - 0.15;
+  d = max(d, -(q.y - 0.5 + R * 0.55));                // ribs are open underneath
+  let zs = clamp(q.z, -11.0, 5.0);
+  let ys = 0.5 + max(2.7 - 0.045 * (zs + 1.0) * (zs + 1.0), -0.2);
+  d = min(d, (length(vec3f(q.x, q.y - ys, q.z - zs)) - 0.3 - 0.07 * sin(q.z * 5.5)) * 0.7);   // spine
+  d = min(d, sdCap(q, vec3f(0.0, 2.3, 4.9), vec3f(0.0, 0.8, 10.6), 1.15, 0.3));               // skull
+  let qa = vec3f(abs(q.x), q.y, q.z);
+  d = min(d, sdCap(qa, vec3f(1.3, 0.4, 5.0), vec3f(0.25, 0.25, 10.9), 0.22, 0.16));           // jaws
+  return d * s;
+}
+`;
+
+// ============================================================================
+// the guesses. Each: WGSL (constants, map, colours, light, fog) + a camera move in JS.
+// materials: 1 rock or silt, 2 drum, 3 bone, 4 liquid surface, 5 steel (rig leg or pipe)
+// ============================================================================
+const ZONES = {
+  polluted: {
+    name: '污染区',
+    guesses: {
+      // ------------------------------------------------------------------ A: the poison gulch
+      a: {
+        label: 'A 毒沟',
+        mood: '又窄又黑的沟，只有渗出来的毒液在发绿光。压抑、危险、不敢碰地面。（照《黑暗之魂 2》黑溪谷猜的）',
+        lamp: 0.55, dur: 16,
+        audio: { f: 46, ratio: 1.414, cut: 260, noise: 0.5, notes: [92, 97.5, 138], gap: 7, thump: 2.4 },
+        cam(t) {
+          const cx = (z) => 9 * Math.sin(z * 0.021) + 4 * Math.sin(z * 0.047 + 1);
+          const s = sm(0, 16, t) * 0.5 + 0.5 * t / 16, z = 4 + 46 * s;
+          const ax = cx(z + 12) - cx(z);
+          return { x: cx(z) + 0.6 * Math.sin(t * 0.5), y: 4.3 + 0.25 * Math.sin(t * 0.9) - 0.8 * sm(9, 16, t), z,
+            yaw: Math.atan2(ax, 12) + 0.08 * Math.sin(t * 0.37), pitch: -0.2 + 0.2 * sm(2, 8, t) + 0.3 * sm(9, 15, t) };
+        },
+        wgsl: /*wgsl*/`
+const SIG = vec3f(0.075, 0.04, 0.085); const LDIR = vec3f(0.0, 1.0, 0.0); const LCOL = vec3f(0.0); const EXPO = 1.5;
+fn cx(z: f32) -> f32 { return 9.0 * sin(z * 0.021) + 4.0 * sin(z * 0.047 + 1.0); }
+fn seep(xz: vec2f) -> f32 { return n2(xz * 0.1 + 3.0); }
+fn fh(xz: vec2f) -> f32 { let x = xz.x - cx(xz.y); return 1.7 * fbm2(xz * 0.13) + 0.025 * x * x - 0.9 * smoothstep(0.6, 0.72, seep(xz)); }
+fn bden(c: vec2f) -> f32 { return 0.5 * smoothstep(8.0, 3.0, abs(c.x - cx(c.y))); }
+${BARRELS}
+fn map(p: vec3f) -> vec2f {
+  let x = p.x - cx(p.z);
+  let w = 5.5 + 3.5 * n2(vec2f(p.z * 0.05, p.y * 0.09)) + 2.2 * sin(p.y * 0.21 + p.z * 0.05);
+  let wall = (w - abs(x) - 3.2 * (n3(p * 0.13) - 0.5) - 1.1 * (n3(p * 0.42 + 5.0) - 0.5)) * 0.6;
+  let hg = p.y - fh(p.xz); var d = smin(hg * 0.7, wall, 1.6); var m = 1.0;
+  let b = barrels(p, hg); if (b < d) { d = b; m = 2.0; }
+  // broken pipes of the rig, fallen across the gulch
+  var s = sdCap(p, vec3f(cx(58.0) - 14.0, 15.0, 54.0), vec3f(cx(58.0) + 14.0, 9.5, 62.0), 1.3, 1.3);
+  s = min(s, sdCap(p, vec3f(cx(72.0) - 15.0, 11.0, 76.0), vec3f(cx(72.0) + 15.0, 20.0, 70.0), 1.0, 1.0));
+  s = min(s, sdCap(p, vec3f(cx(74.0) + 3.0, 16.0, 72.0), vec3f(cx(74.0) + 1.0, 1.0, 78.0), 0.7, 0.7));
+  if (s < d) { d = s; m = 5.0; }
+  return vec2f(d, m);
+}
+fn glowMask(p: vec3f) -> f32 { return smoothstep(0.56, 0.74, seep(p.xz)) * exp(-max(p.y - fh(p.xz), 0.0) * 0.1); }
+fn albedo(p: vec3f, n: vec3f, m: f32) -> vec3f {
+  if (m > 4.5) { return vec3f(0.07, 0.06, 0.05) * (0.6 + 0.8 * n3(p * 1.5)); }
+  if (m > 1.5) { return mix(vec3f(0.16, 0.07, 0.03), vec3f(0.05, 0.08, 0.1), step(0.5, h21(floor(p.xz / 5.0) + 9.0))) * (0.5 + n3(p * 6.0)); }
+  return vec3f(0.07, 0.07, 0.065) * (0.5 + 0.9 * n3(p * 1.7));
+}
+fn emis(p: vec3f, n: vec3f, m: f32) -> vec3f {
+  if (m > 1.5) { return vec3f(0.0); }
+  let pool = smoothstep(0.66, 0.74, seep(p.xz)) * smoothstep(0.35, 0.0, p.y - fh(p.xz)) * smoothstep(0.2, 0.8, n.y);
+  let drip = smoothstep(0.7, 0.82, n3(vec3f(p.x * 0.7, p.y * 0.05, p.z * 0.7))) * smoothstep(0.6, 0.0, n.y) * (0.4 + 0.6 * n3(p * 3.0 + u.cam.w * 0.3));
+  return vec3f(0.1, 0.6, 0.08) * (pool * (0.35 + 0.65 * n2(p.xz * 1.6 + u.cam.w * 0.25)) * (0.5 + 0.5 * n2(p.xz * 6.0)) + 0.2 * drip);
+}
+fn ambient(p: vec3f, n: vec3f) -> vec3f {
+  return vec3f(0.003, 0.006, 0.005) + vec3f(0.02, 0.13, 0.018) * glowMask(p) * (0.35 + 0.65 * clamp(0.5 - 0.5 * n.y, 0.0, 1.0));
+}
+fn dens(p: vec3f) -> f32 { return 1.0 + 2.5 * exp(-max(p.y - fh(p.xz), 0.0) * 0.5); }
+fn scatter(p: vec3f, rd: vec3f) -> vec3f { return vec3f(0.002, 0.004, 0.003) + vec3f(0.005, 0.04, 0.006) * glowMask(p); }
+`,
+      },
+      // ------------------------------------------------------------------ B: the dumping ground
+      b: {
+        label: 'B 垃圾场',
+        mood: '很宽的浑黄绿色海底，巨柱的柱脚下堆满油桶，一副鲸鱼骨架躺在中间。安静、难过、没人管。',
+        lamp: 0.3, dur: 18,
+        audio: { f: 55, ratio: 1.5, cut: 420, noise: 0.35, notes: [220, 196, 261.6, 164.8, 329.6], gap: 5, thump: 0 },
+        cam(t) {
+          const s = sm(0, 18, t) * 0.4 + 0.6 * t / 18;
+          return { x: 14 - 8 * s, y: 3.4 + 0.25 * Math.sin(t * 0.8) + 1.5 * sm(11, 18, t), z: 6 + 30 * s,
+            yaw: -0.55 + 0.08 * Math.sin(t * 0.3) + 0.25 * sm(10, 18, t), pitch: -0.1 + 0.1 * sm(0, 6, t) + 0.42 * sm(10, 17, t) };
+        },
+        wgsl: /*wgsl*/`
+const SIG = vec3f(0.019, 0.015, 0.032); const LDIR = vec3f(0.19, 0.96, 0.19); const LCOL = vec3f(0.55, 0.55, 0.2) * 0.9; const EXPO = 1.5;
+fn mounds(xz: vec2f) -> f32 { return 9.0 * gauss(xz, vec2f(-24.0, 78.0), 17.0) + 12.0 * gauss(xz, vec2f(30.0, 104.0), 21.0) + 3.5 * gauss(xz, vec2f(20.0, 46.0), 8.0); }
+fn fh(xz: vec2f) -> f32 { return 1.4 * fbm2(xz * 0.05) + mounds(xz) * (0.8 + 0.4 * n2(xz * 0.3)); }
+fn bden(c: vec2f) -> f32 { return 0.16 + 0.25 * mounds(c); }
+${BARRELS}${CARCASS}
+fn map(p: vec3f) -> vec2f {
+  let hg = p.y - fh(p.xz); var d = hg * 0.6; var m = 1.0;
+  let b = barrels(p, hg); if (b < d) { d = b; m = 2.0; }
+  let w = carcass(p, vec3f(-5.0, 0.3, 50.0), 0.75, 1.0); if (w < d) { d = w; m = 3.0; }
+  var s = sdCap(p, vec3f(-26.0, -5.0, 84.0), vec3f(-26.0, 260.0, 84.0), 11.0, 11.0);
+  s = min(s, sdCap(p, vec3f(30.0, -5.0, 112.0), vec3f(30.0, 260.0, 112.0), 13.0, 13.0));
+  s = min(s, sdCap(p, vec3f(-78.0, -5.0, 185.0), vec3f(-78.0, 260.0, 185.0), 12.0, 12.0));
+  s = min(s, sdCap(p, vec3f(98.0, -5.0, 205.0), vec3f(98.0, 260.0, 205.0), 12.0, 12.0));
+  s = min(s, sdCap(p, vec3f(-26.0, 22.0, 84.0), vec3f(30.0, 52.0, 112.0), 2.4, 2.4));
+  s = min(s, sdCap(p, vec3f(22.0, 1.2, 30.0), vec3f(54.0, 6.0, 64.0), 1.5, 1.5));      // a fallen pipe
+  s += 0.5 * (n3(p * 0.35) - 0.5);
+  if (s < d) { d = s; m = 5.0; }
+  return vec2f(d, m);
+}
+fn albedo(p: vec3f, n: vec3f, m: f32) -> vec3f {
+  if (m > 4.5) { return mix(vec3f(0.1, 0.085, 0.05), vec3f(0.2, 0.1, 0.04), n3(p * 0.5)) * (0.5 + 0.8 * n3(p * 2.0)); }
+  if (m > 2.5) { return vec3f(0.62, 0.6, 0.45) * (0.7 + 0.4 * n3(p * 5.0)); }
+  if (m > 1.5) { let h = h21(floor(p.xz / 5.0) + 9.0); return mix(mix(vec3f(0.3, 0.12, 0.04), vec3f(0.08, 0.14, 0.2), step(0.45, h)), vec3f(0.45, 0.38, 0.08), step(0.85, h)) * (0.5 + n3(p * 6.0)); }
+  return mix(vec3f(0.14, 0.13, 0.08), vec3f(0.07, 0.07, 0.05), n2(p.xz * 0.4)) * (0.7 + 0.5 * n3(p * 2.5));
+}
+fn emis(p: vec3f, n: vec3f, m: f32) -> vec3f { return vec3f(0.0); }
+fn ambient(p: vec3f, n: vec3f) -> vec3f { return mix(vec3f(0.012, 0.014, 0.005), vec3f(0.14, 0.15, 0.05), 0.5 + 0.5 * n.y); }
+fn dens(p: vec3f) -> f32 { return 1.0 + 1.4 * exp(-max(p.y - fh(p.xz), 0.0) * 0.18); }
+fn scatter(p: vec3f, rd: vec3f) -> vec3f { return vec3f(0.045, 0.06, 0.016) * (0.45 + 0.55 * smoothstep(-0.4, 0.9, rd.y)) * (0.75 + 0.5 * n3(p * 0.06 + vec3f(u.cam.w * 0.02, 0.0, 0.0))); }
+`,
+      },
+      // ------------------------------------------------------------------ C: the dead lake under the sea
+      c: {
+        label: 'C 死湖',
+        mood: '翻过一道坡，海底下面还有一片一动不动的浑浊的"湖"，湖面飘着薄雾，岸边一圈黄色的结壳和死掉的东西。诡异、安静、像禁地。（真实存在：墨西哥湾的海底盐水湖）',
+        lamp: 0.45, dur: 18,
+        audio: { f: 65.4, ratio: 2.0, cut: 200, noise: 0.15, notes: [1046.5, 1174.7, 1318.5, 1480], gap: 9, thump: 0, glass: 1318.5 },
+        cam(t) {
+          const s = sm(0, 18, t) * 0.5 + 0.5 * t / 18, z = -6 + 46 * s;
+          return { x: 3 * Math.sin(s * 2.2), y: 4.5 + 10.5 * Math.exp(-(((z - 17) / 9) ** 2)) + 2 * sm(0, -6, z) + 3 - 2.5 * sm(26, 40, z) + 0.2 * Math.sin(t), z,
+            yaw: 0.06 * Math.sin(t * 0.4), pitch: 0.25 * (1 - sm(2, 8, t)) - 0.38 * sm(5, 10, t) + 0.3 * sm(12, 18, t) };
+        },
+        wgsl: /*wgsl*/`
+const SIG = vec3f(0.05, 0.034, 0.04); const LDIR = vec3f(-0.25, 0.94, 0.22); const LCOL = vec3f(0.1, 0.17, 0.2) * 0.8; const EXPO = 1.6;
+const LAKE = -2.5;
+fn basin(xz: vec2f) -> f32 { return smoothstep(58.0, 24.0, length((xz - vec2f(0.0, 88.0)) * vec2f(0.8, 1.0))); }
+fn fh(xz: vec2f) -> f32 { return 6.0 * fbm2(xz * 0.03) + 7.0 * exp(-pow((xz.y - 17.0) / 7.0, 2.0)) - 9.5 * basin(xz); }
+fn bden(c: vec2f) -> f32 { return 0.75 * smoothstep(3.5, 0.5, abs(fh(c) - LAKE - 0.3)); }
+${BARRELS}${CARCASS}
+fn map(p: vec3f) -> vec2f {
+  let hg = p.y - fh(p.xz); var d = hg * 0.6; var m = 1.0;
+  let b = barrels(p, hg); if (b < d) { d = b; m = 2.0; }
+  var w = carcass(p, vec3f(-9.0, LAKE - 0.5, 54.0), 2.1, 0.55);
+  w = min(w, carcass(p, vec3f(12.0, LAKE - 0.1, 47.0), -0.9, 0.3));
+  if (w < d) { d = w; m = 3.0; }
+  let s = sdCap(p, vec3f(16.0, -12.0, 104.0), vec3f(16.0, 260.0, 104.0), 12.0, 12.0) + 0.5 * (n3(p * 0.35) - 0.5);
+  if (s < d) { d = s; m = 5.0; }
+  let l = p.y - LAKE; if (l < d) { d = l; m = 4.0; }
+  return vec2f(d, m);
+}
+fn albedo(p: vec3f, n: vec3f, m: f32) -> vec3f {
+  if (m > 4.5) { return vec3f(0.08, 0.075, 0.06) * (0.5 + 0.8 * n3(p * 2.0)); }
+  if (m > 3.5) { return mix(vec3f(0.2, 0.27, 0.13), vec3f(0.34, 0.4, 0.2), n2(p.xz * 0.08 + u.cam.w * 0.01)); }
+  if (m > 2.5) { return vec3f(0.6, 0.58, 0.45) * (0.7 + 0.4 * n3(p * 5.0)); }
+  if (m > 1.5) { return mix(vec3f(0.22, 0.09, 0.03), vec3f(0.06, 0.1, 0.13), step(0.5, h21(floor(p.xz / 5.0) + 9.0))) * (0.5 + n3(p * 6.0)); }
+  let crust = smoothstep(1.6, 0.0, abs(fh(p.xz) - LAKE - 0.4)) * (0.5 + 0.5 * n2(p.xz * 1.3));
+  return mix(vec3f(0.06, 0.065, 0.07) * (0.6 + 0.8 * n3(p * 1.7)), vec3f(0.5, 0.42, 0.1), crust);
+}
+fn emis(p: vec3f, n: vec3f, m: f32) -> vec3f { if (m > 3.5 && m < 4.5) { return vec3f(0.02, 0.035, 0.015); } return vec3f(0.0); }
+fn ambient(p: vec3f, n: vec3f) -> vec3f {
+  return mix(vec3f(0.004, 0.006, 0.007), vec3f(0.03, 0.045, 0.055), 0.5 + 0.5 * n.y) + vec3f(0.03, 0.045, 0.02) * basin(p.xz) * exp(-max(p.y - LAKE, 0.0) * 0.12);
+}
+fn mist(p: vec3f) -> f32 { return basin(p.xz) * smoothstep(3.2, 0.2, p.y - LAKE) * (0.35 + 0.9 * n3(vec3f(p.x * 0.09 + u.cam.w * 0.03, p.y * 0.5, p.z * 0.09))); }
+fn dens(p: vec3f) -> f32 { return 1.0 + 7.0 * mist(p); }
+fn scatter(p: vec3f, rd: vec3f) -> vec3f { return vec3f(0.012, 0.022, 0.03) * (0.4 + 0.6 * smoothstep(-0.2, 0.9, rd.y)) + vec3f(0.1, 0.15, 0.07) * mist(p); }
+`,
+      },
+    },
+  },
+};
+
+// ============================================================================
+// shared WGSL: march, light, fog, drifting particles, tone
+// ============================================================================
+const RENDER = /*wgsl*/`
+struct VO { @builtin(position) pos: vec4f };
+@vertex fn vs(@builtin(vertex_index) i: u32) -> VO {
+  var o: VO; let x = f32((i << 1u) & 2u); let y = f32(i & 2u);
+  o.pos = vec4f(x * 2.0 - 1.0, 1.0 - y * 2.0, 0.0, 1.0); return o;
+}
+const TMAX = 230.0;
+fn nrm(p: vec3f, t: f32) -> vec3f {
+  let e = 0.01 + 0.002 * t; let k = vec2f(1.0, -1.0);
+  return normalize(k.xyy * map(p + k.xyy * e).x + k.yyx * map(p + k.yyx * e).x + k.yxy * map(p + k.yxy * e).x + k.xxx * map(p + k.xxx * e).x);
+}
+fn shadow(p: vec3f) -> f32 {
+  var t = 0.6; var r = 1.0;
+  for (var i = 0; i < 14; i++) { let h = map(p + LDIR * t).x; r = min(r, 6.0 * h / t); t += clamp(h, 0.5, 9.0); if (r < 0.02) { break; } }
+  return clamp(r, 0.0, 1.0);
+}
+fn lampAt(p: vec3f) -> vec4f {      // rgb light, a = cone
+  let d = p - (u.cam.xyz - u.upv.xyz * 0.25); let r = length(d); let l = d / max(r, 0.001);
+  let cone = smoothstep(0.55, 0.95, dot(l, u.fwd.xyz));
+  return vec4f(vec3f(1.0, 0.93, 0.8) * u.upv.w * cone / (1.0 + 0.1 * r * r) * exp(-SIG * r), cone);
+}
+fn snow(ro: vec3f, rd: vec3f, tmax: f32) -> f32 {
+  var s = 0.0;
+  for (var k = 0; k < 9; k++) {
+    let d = 2.0 + f32(k) * 1.5; if (d > tmax) { break; }
+    let w = ro + rd * d + vec3f(0.3 * sin(u.cam.w * 0.2), u.cam.w * 0.06, 0.0);
+    let c = floor(w / 1.5);
+    if (h31(c + 5.0) > 0.45) { continue; }
+    let pc = (c + 0.5 + (vec3f(h31(c), h31(c + 17.0), h31(c + 31.0)) - 0.5) * 0.6) * 1.5 - vec3f(0.3 * sin(u.cam.w * 0.2), u.cam.w * 0.06, 0.0);
+    let v = pc - ro; let perp = length(v - rd * dot(v, rd));
+    s += smoothstep(0.005 + 0.0014 * d, 0.001, perp) * (0.25 + 0.75 * lampAt(pc).a * u.upv.w + 0.3) / (1.0 + 0.05 * d * d);
+  }
+  return s;
+}
+@fragment fn fs(v: VO) -> @location(0) vec4f {
+  let ndc = vec2f(v.pos.x / u.res.x * 2.0 - 1.0, 1.0 - v.pos.y / u.res.y * 2.0);
+  let ro = u.cam.xyz; let rd = normalize(u.fwd.xyz + u.rgt.xyz * ndc.x * u.fwd.w * u.rgt.w + u.upv.xyz * ndc.y * u.fwd.w);
+  var t = 0.05; var mat = 0.0;
+  for (var i = 0; i < 120; i++) {
+    let h = map(ro + rd * t);
+    if (h.x < 0.002 * t + 0.003) { mat = h.y; break; }
+    t += h.x * 0.9;
+    if (t > TMAX) { break; }
+  }
+  var col = vec3f(0.0);
+  if (mat > 0.0) {
+    let p = ro + rd * t; let n = nrm(p, t);
+    let ao = clamp(0.35 + 0.4 * map(p + n * 0.7).x / 0.7 + 0.25 * map(p + n * 2.5).x / 2.5, 0.12, 1.0);
+    var sun = vec3f(0.0); let dif = max(dot(n, LDIR), 0.0);
+    if (dif > 0.0 && LCOL.x + LCOL.y + LCOL.z > 0.0) { sun = LCOL * dif * shadow(p + n * 0.15); }
+    let lp = lampAt(p).rgb * max(dot(n, -normalize(p - ro)), 0.0);
+    col = albedo(p, n, mat) * (ambient(p, n) * ao + sun + lp) + emis(p, n, mat);
+  }
+  // fog: light scattered into the view, including the beam of the lamp
+  let L = min(t, TMAX); let N = 22; let dt = L / f32(N);
+  let jit = fract(52.9829189 * fract(0.06711056 * v.pos.x + 0.00583715 * v.pos.y) + u.res.z * 0.618034);
+  var T = vec3f(1.0); var acc = vec3f(0.0);
+  for (var i = 0; i < N; i++) {
+    let x = ro + rd * (f32(i) + jit) * dt;
+    let st = exp(-SIG * dens(x) * dt);
+    acc += T * (scatter(x, rd) + lampAt(x).rgb * 0.3) * (1.0 - st);
+    T *= st;
+  }
+  col = col * T + acc;
+  col += vec3f(0.8, 0.85, 0.7) * snow(ro, rd, L) * (0.04 + 0.5 * u.upv.w + 6.0 * (acc.r + acc.g + acc.b));
+  col *= EXPO;
+  col = clamp(col * (2.51 * col + 0.03) / (col * (2.43 * col + 0.59) + 0.14), vec3f(0.0), vec3f(1.0));
+  let uv = v.pos.xy / u.res.xy - 0.5;
+  col *= 1.0 - 0.7 * dot(uv, uv);
+  col = pow(col, vec3f(1.0 / 2.2));
+  col += (h21(v.pos.xy + u.res.z * 13.1) - 0.5) * 0.02;
+  return vec4f(col, 1.0);
+}
+`;
+
+// ============================================================================
+// page
+// ============================================================================
+const zKey = ZONES[Q.get('z')] ? Q.get('z') : 'polluted', zone = ZONES[zKey];
+const vKey = zone.guesses[Q.get('v')] ? Q.get('v') : Object.keys(zone.guesses)[0], G = zone.guesses[vKey];
+$('zn').textContent = zone.name + ' · ' + G.label; $('mood').textContent = G.mood;
+const go = (v) => { const q = new URLSearchParams(location.search); q.set('z', zKey); q.set('v', v); location.search = q; };
+for (const [k, g] of Object.entries(zone.guesses)) {
+  const b = document.createElement('button'); b.textContent = g.label; if (k === vKey) b.className = 'on'; b.onclick = () => go(k); $('btns').append(b, ' ');
+}
+if (SHOT) { $('bar').style.display = 'none'; $('hint').style.display = 'none'; }
+
+if (!navigator.gpu) fail('这个页面需要 WebGPU：请用电脑上最新的 Chrome、Edge 或 Safari 打开。');
+const adapter = await navigator.gpu.requestAdapter({ powerPreference: 'high-performance' });
+if (!adapter) fail('没有找到可用的显卡（WebGPU）。');
+const device = await adapter.requestDevice();
+const canvas = $('cv'), ctx = canvas.getContext('webgpu'), FMT = navigator.gpu.getPreferredCanvasFormat();
+ctx.configure({ device, format: FMT, alphaMode: 'opaque' });
+const mod = device.createShaderModule({ code: COMMON + G.wgsl + RENDER });
+const errs = (await mod.getCompilationInfo()).messages.filter((m) => m.type === 'error');
+if (errs.length) { console.error(errs.map((m) => m.lineNum + ':' + m.linePos + ' ' + m.message).join('\n')); fail('着色器错误：' + errs[0].lineNum + ' ' + errs[0].message); }
+const pipeline = device.createRenderPipeline({ layout: 'auto', vertex: { module: mod, entryPoint: 'vs' }, fragment: { module: mod, entryPoint: 'fs', targets: [{ format: FMT }] } });
+const ubuf = device.createBuffer({ size: 80, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
+const bind = device.createBindGroup({ layout: pipeline.getBindGroupLayout(0), entries: [{ binding: 0, resource: { buffer: ubuf } }] });
+const UD = new Float32Array(20);
+
+let W = 960, H = 540, scale = +(Q.get('s') || 0.75), tOut = null, frame = 0;
+function resize() {
+  if (SHOT) { W = innerWidth; H = innerHeight; } else { W = Math.max(320, Math.round(innerWidth * scale)); H = Math.max(180, Math.round(innerHeight * scale)); }
+  canvas.width = W; canvas.height = H;
+}
+addEventListener('resize', resize); resize();
+
+const cam = { x: 0, y: 0, z: 0, yaw: 0, pitch: 0 };
+let lampOn = Q.get('lamp') !== '0', t0 = performance.now(), free = false;
+const keys = {};
+function draw(time) {
+  const cp = Math.cos(cam.pitch), f = [Math.sin(cam.yaw) * cp, Math.sin(cam.pitch), Math.cos(cam.yaw) * cp];
+  const r = [Math.cos(cam.yaw), 0, -Math.sin(cam.yaw)];
+  const up = [f[1] * r[2] - f[2] * r[1], f[2] * r[0] - f[0] * r[2], f[0] * r[1] - f[1] * r[0]];
+  UD.set([cam.x, cam.y, cam.z, time, ...f, Math.tan(0.6), ...r, W / H, ...up, lampOn ? G.lamp : 0, W, H, frame++, 0]);
+  device.queue.writeBuffer(ubuf, 0, UD);
+  const enc = device.createCommandEncoder();
+  const pass = enc.beginRenderPass({ colorAttachments: [{ view: (tOut || ctx.getCurrentTexture()).createView(), loadOp: 'clear', storeOp: 'store' }] });
+  pass.setPipeline(pipeline); pass.setBindGroup(0, bind); pass.draw(3); pass.end();
+  device.queue.submit([enc.finish()]);
+}
+
+if (SHOT) {
+  tOut = device.createTexture({ size: [W, H], format: FMT, usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.COPY_SRC });
+  const bpr = Math.ceil(W * 4 / 256) * 256, bgra = FMT.startsWith('bgra');
+  const c2 = document.createElement('canvas'); c2.width = W; c2.height = H; c2.style.cssText = 'position:fixed;inset:0;width:100%;height:100%';
+  document.body.append(c2);
+  window.grabAt = async (t) => {
+    Object.assign(cam, G.cam(Math.min(t, G.dur)));
+    if (Q.has('cam')) { const [x, y, z, yaw, pitch] = Q.get('cam').split(',').map(Number); Object.assign(cam, { x, y, z, yaw, pitch }); }
+    draw(t);
+    const rb = device.createBuffer({ size: bpr * H, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ });
+    const enc = device.createCommandEncoder();
+    enc.copyTextureToBuffer({ texture: tOut }, { buffer: rb, bytesPerRow: bpr }, [W, H]);
+    device.queue.submit([enc.finish()]);
+    await rb.mapAsync(GPUMapMode.READ);
+    const src = new Uint8Array(rb.getMappedRange()), img = new ImageData(W, H);
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+      const i = y * bpr + x * 4, o = (y * W + x) * 4;
+      img.data[o] = src[i + (bgra ? 2 : 0)]; img.data[o + 1] = src[i + 1]; img.data[o + 2] = src[i + (bgra ? 0 : 2)]; img.data[o + 3] = 255;
+    }
+    rb.destroy(); c2.getContext('2d').putImageData(img, 0, 0);
+    return c2.toDataURL('image/jpeg', 0.85);
+  };
+  await window.grabAt(+(Q.get('t') || 0));
+  document.title = 'READY';
+} else {
+  // a rough synthesised ambience for each guess (drone, low rumble, sparse notes): only a sketch of the mood, not music
+  let ac = null;
+  $('snd').onclick = () => {
+    if (ac) { ac.close(); ac = null; $('snd').className = ''; return; }
+    $('snd').className = 'on';
+    const A = G.audio; ac = new AudioContext();
+    const out = ac.createGain(); out.gain.value = 0.6; out.connect(ac.destination);
+    const dl = ac.createDelay(2); dl.delayTime.value = 0.83; const fb = ac.createGain(); fb.gain.value = 0.55; dl.connect(fb); fb.connect(dl); dl.connect(out);
+    const lp = ac.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = A.cut; lp.connect(out);
+    const lfo = ac.createOscillator(); lfo.frequency.value = 0.07; const lg = ac.createGain(); lg.gain.value = A.cut * 0.4; lfo.connect(lg); lg.connect(lp.frequency); lfo.start();
+    for (const [m, g] of [[1, 0.2], [1.005, 0.14], [A.ratio, 0.1], [A.ratio * 2.003, 0.05], [0.5, 0.2]]) {
+      const o = ac.createOscillator(); o.type = 'sawtooth'; o.frequency.value = A.f * m; const gn = ac.createGain(); gn.gain.value = g; o.connect(gn); gn.connect(lp); o.start();
+    }
+    const nb = ac.createBuffer(1, ac.sampleRate * 4, ac.sampleRate), nd = nb.getChannelData(0); let b = 0;
+    for (let i = 0; i < nd.length; i++) { b = (b + 0.02 * (Math.random() * 2 - 1)) / 1.02; nd[i] = b * 3.5; }
+    const ns = ac.createBufferSource(); ns.buffer = nb; ns.loop = true; const ng = ac.createGain(); ng.gain.value = A.noise; ns.connect(ng); ng.connect(out); ns.start();
+    if (A.glass) { const o = ac.createOscillator(); o.frequency.value = A.glass; const v = ac.createOscillator(); v.frequency.value = 0.13; const vg = ac.createGain(); vg.gain.value = 5; v.connect(vg); vg.connect(o.frequency); v.start();
+      const gn = ac.createGain(); gn.gain.value = 0.012; o.connect(gn); gn.connect(out); gn.connect(dl); o.start(); }
+    const ctx0 = ac;
+    const note = () => {
+      if (ac !== ctx0) return;
+      const f = A.notes[Math.floor(Math.random() * A.notes.length)], t = ac.currentTime, o = ac.createOscillator(), gn = ac.createGain();
+      o.frequency.value = f; gn.gain.setValueAtTime(0, t); gn.gain.linearRampToValueAtTime(f > 800 ? 0.03 : 0.09, t + 0.6); gn.gain.exponentialRampToValueAtTime(0.0005, t + 6);
+      o.connect(gn); gn.connect(out); gn.connect(dl); o.start(t); o.stop(t + 6.2);
+      setTimeout(note, (A.gap * (0.6 + 0.8 * Math.random())) * 1000);
+    };
+    setTimeout(note, 2500);
+    if (A.thump) {
+      const th = () => { if (ac !== ctx0) return; const t = ac.currentTime, o = ac.createOscillator(), gn = ac.createGain();
+        o.frequency.setValueAtTime(70, t); o.frequency.exponentialRampToValueAtTime(32, t + 0.35); gn.gain.setValueAtTime(0.5, t); gn.gain.exponentialRampToValueAtTime(0.001, t + 0.7);
+        o.connect(gn); gn.connect(out); o.start(t); o.stop(t + 0.8); setTimeout(th, A.thump * 1000); };
+      setTimeout(th, 1500);
+    }
+  };
+  addEventListener('keydown', (e) => {
+    keys[e.code] = true;
+    if (e.code === 'Digit1' || e.code === 'Digit2' || e.code === 'Digit3') { const k = Object.keys(zone.guesses)[+e.code.slice(5) - 1]; if (k && k !== vKey) go(k); }
+    if (e.code === 'KeyR') { t0 = performance.now(); free = false; }
+    if (e.code === 'KeyL') lampOn = !lampOn;
+    if (e.code === 'Digit4') { scale = 1; resize(); } if (e.code === 'Digit5') { scale = 0.75; resize(); } if (e.code === 'Digit6') { scale = 0.5; resize(); }
+  });
+  addEventListener('keyup', (e) => { keys[e.code] = false; });
+  canvas.onclick = () => canvas.requestPointerLock();
+  addEventListener('mousemove', (e) => {
+    if (document.pointerLockElement !== canvas || !free) return;
+    cam.yaw += e.movementX * 0.0022; cam.pitch = Math.max(-1.45, Math.min(1.45, cam.pitch - e.movementY * 0.0022));
+  });
+  let last = performance.now();
+  const tick = (now) => {
+    const dt = Math.min(0.1, (now - last) / 1000); last = now; const t = (now - t0) / 1000;
+    if (!free) { Object.assign(cam, G.cam(Math.min(t, G.dur))); if (t > G.dur) free = true; }
+    else {
+      const sp = 3 * dt, sy = Math.sin(cam.yaw), cy = Math.cos(cam.yaw), cp = Math.cos(cam.pitch);
+      const fw = (keys.KeyW ? 1 : 0) - (keys.KeyS ? 1 : 0), st = (keys.KeyD ? 1 : 0) - (keys.KeyA ? 1 : 0);
+      cam.x += (sy * cp * fw + cy * st) * sp; cam.z += (cy * cp * fw - sy * st) * sp; cam.y += Math.sin(cam.pitch) * fw * sp;
+    }
+    draw(t);
+    requestAnimationFrame(tick);
+  };
+  requestAnimationFrame(tick);
+}
+</script>
+</body>
+</html>
