@@ -14,7 +14,7 @@ const NPC_MOODS = ['自己玩', '发现你', '好奇', '跟你玩', '带路', '�
 const M_SELF = 0, M_NOTICE = 1, M_CURIOUS = 2, M_PLAY = 3, M_LEAD = 4, M_WAIT = 5, M_BORED = 6, M_AFRAID = 7;
 const npc = { id: -1, mood: M_SELF, t: 0, x: 0, y: 0, z: 0, yaw: 0, pit: 0, v: 0, w: 0, gx: 0, gy: 0, gz: 0, hox: 0, hoy: 0, hoz: 0, wx: 0, wy: 0, wz: 0,
   lx: 0, lz: 0, from: 0, jolt: 0, loop: 0, dash: 0, dashed: 0, near: 0, urge: 0, met: 0, still: 0, moved: 0, fast: 0, lamp: 0, leg: 0, wand: 0, dir: 1,
-  ph: 0, per: 1.5, pk: 3, arr: 0, quiet: 0, flipT: 3, lapT: 8, lap: 0, lookT: 4, look: 0, rj: 0.3, hj: 0, pause: 0, paused: 0, lowN: 0, snapT: 0, snapW: 0, fx: 0, fz: 0, wj: 2, wk: 1.8, bq: 25, wp: 0, wt: 0, log: [] };
+  ph: 0, per: 1.5, pk: 3, arr: 0, quiet: 0, flipT: 3, lapT: 8, lap: 0, lookT: 4, look: 0, rj: 0.3, hj: 0, pause: 0, paused: 0, lowN: 0, snapT: 0, snapW: 0, fx: 0, fz: 0, wj: 2, wk: 1.8, bq: 25, wp: 0, wt: 0, sym: '', symT: -9, log: [] };
 const npcRnd = (a, b) => a + Math.random() * (b - a);
 let npcBubT = 0; // when the jolt's three bubbles (NPCB, main.js) are put away again
 
@@ -37,7 +37,10 @@ function npcInit() {
   lookAt(x, fl + 1.8, z + 11, x, fl + 1.6, z);
   devEl.className = 'on';
 }
-const npcSet = (m) => { if (npc.mood !== m) { npc.mood = m; npc.t = 0; npc.moved = 0; npc.log.push(NPC_MOODS[m]); if (npc.log.length > 40) npc.log.shift(); } };
+// 漫符: the manga mark that pops over its head when its mood changes (drawn by whoever shows the fish; '' = none)
+const NPC_SYM = ['', '!', '?', '♪', '💡', '…?', '…', '💦'];
+const npcMark = (m) => { npc.sym = NPC_SYM[m]; npc.symT = F[TIME]; };
+const npcSet = (m) => { if (npc.mood !== m) { npc.mood = m; npc.t = 0; npc.moved = 0; npcMark(m); npc.log.push(NPC_MOODS[m]); if (npc.log.length > 40) npc.log.shift(); } };
 // 一顿: stops dead for a moment, fins spread (a strong beat), three small bubbles from the head
 function npcJolt() {
   const n = npc, t = F[TIME], hx = Math.cos(n.yaw), hz = Math.sin(n.yaw), big = clamp(Math.hypot(F[CX] - n.x, F[CZ] - n.z) / 4, 1, 2.2); n.jolt = 0.45; // (bubbles drawn bigger from afar so the jolt still reads)
@@ -112,22 +115,25 @@ function npcStep(dt) {
       break;
     case M_CURIOUS: // comes over and passes to and fro in front of the swimmer, hanging a moment at each end; a flick of the lamp startles it, then draws it closer
       pace = dist > 4.5 ? 1.9 : 1.25; npcArc(max(n.near > 0 ? 1.4 : 2.8, dist - 0.8), 0.75, dist < 3.6);
-      if (lampFlip) { npcJolt(); n.near = 4; } n.near -= dt;
+      if (lampFlip) { npcJolt(); npcMark(M_NOTICE); n.near = 4; } n.near -= dt;
       if (n.moved > 0.8 || (n.t > 8 && n.near <= 0)) { n.met = 1; npcSet(M_PLAY); }
       break;
     case M_PLAY: { // keeps the swimmer company: lively passes while they hang still, at their side (now left, now right) while they swim, a lap round them when happy
-      if (lampFlip) { npcJolt(); n.near = 4; } n.near -= dt;
+      if (lampFlip) { npcJolt(); npcMark(M_NOTICE); n.near = 4; } n.near -= dt;
       if (pv > 3.5) n.fast += dt; else if (pv < 3) n.fast = 0;
       if (pv < 0.6) { pace = dist > 4.5 ? 2.2 : 1.7; npcArc(n.near > 0 ? 1.4 : 2.3, 0.9, 1); }
       else { // beside them and a little ahead, three-quarter view; it cannot keep a sprint up for long and drops back until they ease off
         if ((n.flipT -= dt) < 0) { n.flipT = npcRnd(3, 5); n.dir = -n.dir; }
         // (it steers at a point well ahead of its place so its heading follows the swimmer's course, and makes up the gap with speed)
-        const ah = (n.fast > 0 && n.fast < 2.5 ? 2.6 : 1.6) + 0.6 * Math.sin(F[TIME] * 0.5), sd = n.dir * 1.5, sx = cx + F[FX] * ah + F[RX] * sd - n.x, sz = cz + F[FZ] * ah + F[RZ] * sd - n.z;
+        const ah = (n.fast > 0 && n.fast < 2.5 ? 3.4 : 2.8) + 0.6 * Math.sin(F[TIME] * 0.5), sd = n.dir * 1.2, // (far enough ahead to be well inside the picture)
+           sx = cx + F[FX] * ah + F[RX] * sd - n.x, sz = cz + F[FZ] * ah + F[RZ] * sd - n.z;
         n.gx = n.x + sx + F[FX] * 3.5; n.gy = cy + F[FY] * ah - 0.1; n.gz = n.z + sz + F[FZ] * 3.5; steady = pv > 1.6;
-        pace = clamp(pv + clamp((sx * F[FX] + sz * F[FZ]) * 1.2, -1, 1.2), 0.6, n.fast < 2.5 ? 5.8 : max(4.6, 5.8 - (n.fast - 2.5) * 0.8)); // a sprint only for a moment, then it slowly drops back
+        const lag = sx * F[FX] + sz * F[FZ], out = (n.x - cx) * F[FX] + (n.z - cz) * F[FZ] < 1; // out: beside or behind the swimmer, where they cannot see it
+        pace = clamp(pv + clamp(lag * 1.2, -1, out ? 3 : 1.2), 0.6, out ? 8 : n.fast < 2.5 ? 5.8 : max(4.6, 5.8 - (n.fast - 2.5) * 0.8)); // out of their sight it sprints to get back in front; // a sprint only for a moment, then it slowly drops back
       }
-      if ((n.lapT -= dt) < 0) { n.lap = 4.5; n.lapT = npcRnd(9, 14); }
-      if (n.lap > 0) { n.lap -= dt; if (dist < 4.5 && pv < 1.5) { pace = 2.7; npcOrbit(cx, cy - 0.1, cz, 2); } else n.lap = 0; }
+      // (no lap round the swimmer: in first person it would only vanish behind them. When happy it does a quick, close pass across their view instead, with a ♪)
+      if ((n.lapT -= dt) < 0) { n.lap = 3; n.lapT = npcRnd(9, 14); if (dist < 4.5 && pv < 1.5) npcMark(M_PLAY); }
+      if (n.lap > 0) { n.lap -= dt; if (dist < 4.5 && pv < 1.5) { pace = 2.7; npcArc(1.6, 0.9); } else n.lap = 0; }
       if (dist > 11 || (n.fast > 3 && dist > 7)) { n.wx = n.x; n.wy = n.y; n.wz = n.z; n.from = M_PLAY; n.urge = 0; n.fast = 0; n.lookT = 3; npcSet(M_WAIT); }
       else if (n.t > 20) { // 带路: somewhere ahead of where the swimmer is looking
         const a = Math.atan2(F[FZ], F[FX]) + npcRnd(-1, 1); n.lx = n.x + Math.cos(a) * 18; n.lz = n.z + Math.sin(a) * 18;
@@ -177,7 +183,7 @@ function npcStep(dt) {
         n.gx = n.x - dx / dist * 4 + n.fx * 3; n.gy = n.y; n.gz = n.z - dz / dist * 4 + n.fz * 3; turn = 8; steady = true;
         pace = hunted ? 5.6 : 1.6 + 3.4 * exp(-n.t * 2.5); if (hunted && n.t > 0.4) bend = 0.45 * Math.sin(n.t * 5); // a weave
       }
-      else { pace = 0.7; npcOrbit(cx, n.y, cz, max(dist, 6.5)); } // then it curves round to keep its distance, broadside, watching
+      else { pace = dist > 9 ? 1.6 : 0.7; npcArc(clamp(dist, 6.5, 8), 0.6); } // then it keeps its distance in front of the swimmer (never behind them, where they could not see it), broadside, watching
       if ((n.still > 5 && n.t > 2) || n.t > 12) npcSet(M_CURIOUS); else if (n.t > 4 && dist > 7 && rclose < 0.5 && n.met) npcSet(M_PLAY); // it was only in the way: the fright passes quickly
       break;
   }

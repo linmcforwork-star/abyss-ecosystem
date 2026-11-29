@@ -12,6 +12,7 @@
   #log { position: fixed; left: 16px; bottom: 12px; right: 16px; opacity: 0.7; font-size: 13px; text-shadow: 0 1px 3px #000; }
   #help { position: fixed; right: 16px; top: 12px; text-align: right; opacity: 0.8; font-size: 13px; text-shadow: 0 1px 3px #000; white-space: pre; }
   #tag { position: fixed; transform: translate(-50%, -100%); padding: 1px 8px; border-radius: 10px; background: #000a; font-size: 14px; pointer-events: none; white-space: nowrap; }
+  #sym { position: fixed; transform: translate(-50%, -100%); font-weight: 900; color: #fff; -webkit-text-stroke: 2px #111; paint-order: stroke fill; text-shadow: 0 2px 0 #111; pointer-events: none; white-space: nowrap; display: none; }
   #arrow { position: fixed; width: 0; height: 0; border-left: 8px solid transparent; border-right: 8px solid transparent; border-bottom: 34px solid #ffb347; pointer-events: none; display: none; margin: -17px 0 0 -8px; }
   #start { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; background: #0008; font-size: 22px; text-align: center; cursor: pointer; }
   #start small { display: block; font-size: 14px; opacity: 0.8; margin-top: 10px; }
@@ -24,9 +25,10 @@
 <div id="info"></div>
 <div id="log"></div>
 <div id="help">W A S D 游动 · E 上浮 · Q 下潜 · 鼠标转头
-L 开关灯 · T 轨迹线 · N 头顶标签
+L 开关灯 · T 轨迹线 · N 心情标签 · M 漫符
 R 重新开始 · Esc 放开鼠标</div>
 <div id="tag"></div>
+<div id="sym"></div>
 <div id="arrow"></div>
 <div id="start"><div>点一下画面开始<small>空白测试间：只有一块格子地板和一条代替用的方块鱼，用来看 NPC 的动作</small></div></div>
 <div id="err"></div>
@@ -57,7 +59,7 @@ const lookAt = (x, y, z, tx, ty, tz) => { F[CX] = x; F[CY] = y; F[CZ] = z; F[YAW
 
 // ---- the swimmer: same speeds as the game (5 m/s, quick to start, a glide to stop) ----
 const START = 6.5; // metres from the fish at the start: it is in the middle of the picture, and it notices you at once
-let kf = 0, kb = 0, kl = 0, kr = 0, ku = 0, kd = 0, trailOn = true, tagOn = true;
+let kf = 0, kb = 0, kl = 0, kr = 0, ku = 0, kd = 0, trailOn = true, tagOn = true, symOn = true;
 const K = { KeyW: (v) => (kf = v), KeyS: (v) => (kb = v), KeyA: (v) => (kl = v), KeyD: (v) => (kr = v), KeyE: (v) => (ku = v), KeyQ: (v) => (kd = v) };
 function reset() {
   Object.assign(npc, { id: -1, mood: 0, t: 0, v: 0, w: 0, yaw: 0, pit: 0, met: 0, urge: 0, leg: 0, quiet: 0, jolt: 0, loop: 0, dash: 0, lap: 0, look: 0, arr: 0, near: 0, fast: 0, still: 0, moved: 0, snapT: 0, pause: 0, lowN: 0 });
@@ -71,6 +73,7 @@ addEventListener('keydown', (e) => {
   else if (e.code === 'KeyL') lamp = !lamp;
   else if (e.code === 'KeyT') trailOn = !trailOn;
   else if (e.code === 'KeyN') tagOn = !tagOn;
+  else if (e.code === 'KeyM') symOn = !symOn;
   else if (e.code === 'KeyR') reset();
 });
 addEventListener('keyup', (e) => { if (K[e.code]) K[e.code](0); });
@@ -173,6 +176,14 @@ function overlay(vp, w, h) {
   const tag = $('tag'), arrow = $('arrow'), x = npc.x, y = npc.y + 0.45, z = npc.z;
   const cw = vp[3] * x + vp[7] * y + vp[11] * z + vp[15], sx = (vp[0] * x + vp[4] * y + vp[8] * z + vp[12]) / abs(cw || 1e-6), sy = (vp[1] * x + vp[5] * y + vp[9] * z + vp[13]) / abs(cw || 1e-6);
   const seen = cw > 0 && abs(sx) < 0.97 && abs(sy) < 0.97;
+  // 漫符: pops up over the head (a quick overshoot), holds, fades; bigger when the fish is near, never tiny
+  const sym = $('sym'), st = F[TIME] - npc.symT, show = symOn && seen && npc.sym && st < 1.8;
+  sym.style.display = show ? 'block' : 'none';
+  if (show) {
+    const pop = st < 0.12 ? st / 0.12 * 1.35 : st < 0.22 ? 1.35 - (st - 0.12) * 3.5 : 1, px = clamp(520 / cw, 30, 96) * pop;
+    sym.textContent = npc.sym; sym.style.fontSize = px + 'px'; sym.style.opacity = st > 1.4 ? (1.8 - st) / 0.4 : 1;
+    sym.style.left = (sx * 0.5 + 0.5) * w + 'px'; sym.style.top = (0.5 - sy * 0.5) * h - (tagOn ? 30 : 4) - min(st, 0.3) * 20 + 'px';
+  }
   tag.style.display = seen && tagOn ? 'block' : 'none'; arrow.style.display = seen ? 'none' : 'block';
   if (seen) { tag.style.left = (sx * 0.5 + 0.5) * w + 'px'; tag.style.top = (0.5 - sy * 0.5) * h - 6 + 'px'; tag.textContent = NPC_MOODS[npc.mood]; const c = MOODC[npc.mood]; tag.style.color = `rgb(${c.map((v) => Math.round(v * 255))})`; }
   else { // behind the swimmer the projected point is mirrored, so flip it; then push it out to the edge
