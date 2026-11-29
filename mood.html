@@ -50,6 +50,21 @@ const mix = (a, b, t) => a + (b - a) * t;
 const COMMON = /*wgsl*/`
 struct U { cam: vec4f, fwd: vec4f, rgt: vec4f, upv: vec4f, res: vec4f };   // cam.w time, fwd.w tan(fov/2), rgt.w aspect, upv.w lamp, res.z frame
 @group(0) @binding(0) var<uniform> u: U;
+// the ground height of the scene, worked out once into a texture when the guess loads (fh0 is the scene's own formula)
+@group(0) @binding(1) var hmap: texture_2d<f32>;
+const HM0 = vec2f(-128.0, -64.0); const HMS = 4.0;
+fn fh1(xz: vec2f) -> f32 {       // nearest texel: cheap, for where an object stands
+  let i = vec2i(floor((xz - HM0) * HMS));
+  if (any(i < vec2i(0)) || any(i >= vec2i(1024))) { return fh0(xz); }
+  return textureLoad(hmap, i, 0).r;
+}
+fn fh(xz: vec2f) -> f32 {
+  let g = (xz - HM0) * HMS - 0.5; let i = vec2i(floor(g));
+  if (any(i < vec2i(0)) || any(i >= vec2i(1023))) { return fh0(xz); }
+  let f = fract(g);
+  return mix(mix(textureLoad(hmap, i, 0).r, textureLoad(hmap, i + vec2i(1, 0), 0).r, f.x),
+             mix(textureLoad(hmap, i + vec2i(0, 1), 0).r, textureLoad(hmap, i + vec2i(1, 1), 0).r, f.x), f.y);
+}
 fn h31(p0: vec3f) -> f32 { var q = fract(p0 * 0.1031); q += dot(q, q.zyx + 31.32); return fract((q.x + q.y) * q.z); }
 fn h21(p: vec2f) -> f32 { var q = fract(vec3f(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
 fn n3(x: vec3f) -> f32 {
@@ -79,7 +94,8 @@ fn barrel1(p: vec3f, id: vec2f) -> f32 {
   let h1 = h21(id); let h2 = h21(id + 31.7); let h3 = h21(id + 71.3);
   if (h1 >= bden(cc)) { return 9.0; }
   let o = cc + (vec2f(h2, h3) - 0.5) * 1.8;
-  var q = p - vec3f(o.x, fh(o) + 0.3, o.y);
+  var q = p - vec3f(o.x, fh1(o) + 0.3, o.y);
+  let bd = length(q) - 1.0; if (bd > 1.3) { return bd; }
   let r1 = rot(h2 * 6.283) * q.xz; q = vec3f(r1.x, q.y, r1.y);
   let tl = select(1.5708 - (h1 * 7.0 % 0.4), (h3 - 0.5) * 0.9, h3 > 0.62);
   let r2 = rot(tl) * q.xy; q = vec3f(r2.x, r2.y, q.z);
@@ -116,28 +132,46 @@ fn carcass(p: vec3f, c: vec3f, yaw: f32, s: f32) -> f32 {
 // (whole or broken in half and tipped over), boulder corals, limp anemones, a few bare kelp stalks, rock arches.
 // Needs from the scene: fh(xz), cden(xz) coral density, kden(xz) kelp density, wreck(xz) 0..1 how smashed things are here.
 const REEF = /*wgsl*/`
+const RA = mat2x2f(0.8253, 0.5646, -0.5646, 0.8253); const RB = mat2x2f(0.9004, 0.4350, -0.4350, 0.9004);
 fn tree(p0: vec3f) -> f32 {
   var p = p0; var L = 1.0; var r = 0.17;
   var d = sdCap(p, vec3f(0.0), vec3f(0.0, L, 0.0), r * 1.3, r);
   for (var i = 0; i < 4; i++) {
-    p.y -= L; p.x = abs(p.x); let a = rot(0.6) * p.xy; p = vec3f(a.x, a.y, abs(p.z)); let b = rot(0.45) * p.zy; p = vec3f(p.x, b.y, b.x);
+    p.y -= L; p.x = abs(p.x); let a = RA * p.xy; p = vec3f(a.x, a.y, abs(p.z)); let b = RB * p.zy; p = vec3f(p.x, b.y, b.x);
     L *= 0.74; r *= 0.72;
     d = min(d, sdCap(p, vec3f(0.0), vec3f(0.0, L, 0.0), r, r * 0.8));
   }
   return d;
 }
+fn anemone(q: vec3f) -> f32 {
+  let a = atan2(q.z, q.x); let ak = round(a / 0.6283) * 0.6283; let rr = rot(-ak) * q.xz; let t = vec3f(rr.x, q.y, rr.y);
+  return smin(length(q * vec3f(1.0, 1.5, 1.0) - vec3f(0.0, 0.5, 0.0)) - 0.55, sdCap(t, vec3f(0.35, 0.55, 0.0), vec3f(1.15, 0.12, 0.0), 0.1, 0.05), 0.15);
+}
+// one piece standing at c (c.y = how far it is sunk in), behind a bounding ball
+fn anemAt(p: vec3f, c: vec3f, s: f32) -> f32 {
+  let q = (p - vec3f(c.x, fh1(c.xz) - c.y * 0.2, c.z)) / s; let b = (length(q - vec3f(0.0, 0.5, 0.0)) - 1.5) * s;
+  if (b > 1.3) { return b; } return anemone(q) * s;
+}
+fn treeAt(p: vec3f, c: vec3f, s: f32) -> f32 {
+  let q = (p - vec3f(c.x, fh1(c.xz) - c.y, c.z)) / s; let b = (length(q - vec3f(0.0, 1.6, 0.0)) - 2.6) * s;
+  if (b > 1.3) { return b; } return tree(q) * s;
+}
 fn reef1(p: vec3f, id: vec2f) -> vec2f {
-  let C = 9.0; let cc = (id + 0.5) * C;
+  let C = 12.0; let cc = (id + 0.5) * C;
   let h1 = h21(id); let h2 = h21(id + 31.7); let h3 = h21(id + 71.3); let h4 = h21(id + 113.1);
   let dn = cden(cc); if (h1 >= dn) { return vec2f(9.0, 6.0); }
   let o = cc + (vec2f(h2, h3) - 0.5) * 2.4; let s = 0.9 + 0.8 * h3;
-  var q = (p - vec3f(o.x, fh(o) - 0.15, o.y)) / s;
+  var q = (p - vec3f(o.x, fh1(o) - 0.15, o.y)) / s;
   let r1 = rot(h2 * 6.283) * q.xz; q = vec3f(r1.x, q.y, r1.y);
   let broken = h4 < wreck(cc);
   var d = 9.0; var m = 6.0; let k = h1 / dn;
+  // far from this colony its bounding ball is enough
+  var bc = vec4f(0.0, 1.6, 0.0, 3.4);
+  if (k >= 0.4) { bc = vec4f(0.0, 0.9, 0.0, 2.2); } if (k >= 0.62) { bc = vec4f(0.0, 0.5, 0.0, 1.5); }
+  let bd = (length(q - bc.xyz) - bc.w) * s; if (bd > 1.3) { return vec2f(bd, 6.0); }
   if (k < 0.4) {
     if (broken) {       // snapped: a stump, and the crown lying next to it
-      d = max(tree(q), q.y - 1.25 - 0.4 * q.x);
+      d = max(sdCap(q, vec3f(0.0), vec3f(0.0, 1.6, 0.0), 0.24, 0.2), q.y - 1.1 - 0.4 * q.x);
       let f = vec3f(q.y - 0.3, q.x - 1.3, q.z);
       d = min(d, max(tree(f + vec3f(0.0, 1.3, 0.0)), -f.y));
     } else { d = tree(q); }
@@ -152,49 +186,52 @@ fn reef1(p: vec3f, id: vec2f) -> vec2f {
     d = length(q - vec3f(0.0, 0.45, 0.0)) - 0.95 - 0.07 * sin(q.x * 9.0) * sin(q.y * 9.0) * sin(q.z * 9.0);
     if (broken) { d = max(d, -(length(q - vec3f(0.7, 1.0, 0.2)) - 0.8)); }
   } else {              // an anemone: a soft body with tentacles hanging limp to the ground
-    let a = atan2(q.z, q.x); let ak = round(a / 0.6283) * 0.6283; let rr = rot(-ak) * q.xz; let t = vec3f(rr.x, q.y, rr.y);
-    d = smin(length(q * vec3f(1.0, 1.5, 1.0) - vec3f(0.0, 0.5, 0.0)) - 0.55, sdCap(t, vec3f(0.35, 0.55, 0.0), vec3f(1.15, 0.12, 0.0), 0.1, 0.05), 0.15);
-    m = 7.0;
+    d = anemone(q); m = 7.0;
   }
   return vec2f(d * s, m);
 }
 fn reef(p: vec3f, hgt: f32) -> vec2f {
-  if (hgt > 9.0) { return vec2f(hgt - 6.6, 6.0); }
-  let g = p.xz / 9.0 - 0.5; let i0 = floor(g);
+  if (hgt > 7.0) { return vec2f(hgt - 5.2, 6.0); }
+  let g = p.xz / 12.0 - 0.5; let i0 = floor(g);
   var a = reef1(p, i0); var b = reef1(p, i0 + vec2f(1.0, 0.0)); if (b.x < a.x) { a = b; }
   b = reef1(p, i0 + vec2f(0.0, 1.0)); if (b.x < a.x) { a = b; }
   b = reef1(p, i0 + vec2f(1.0, 1.0)); if (b.x < a.x) { a = b; }
-  return vec2f(min(a.x, 2.4), a.y);
+  return vec2f(min(a.x, 5.0), a.y);
 }
-fn kelp1(p: vec3f, id: vec2f) -> f32 {
-  let C = 7.0; let cc = (id + 0.5) * C;
-  let h1 = h21(id + 200.0); let h2 = h21(id + 231.7); let h3 = h21(id + 271.3);
-  if (h1 > kden(cc)) { return 9.0; }
-  let o = cc + (vec2f(h2, h3) - 0.5) * 2.6; let base = fh(o); let H = 7.0 + 16.0 * h2;
-  let y = p.y - base;
-  let sw = vec2f(sin(y * 0.16 + h3 * 6.283), cos(y * 0.13 + h2 * 6.283)) * (0.5 + 0.25 * sin(u.cam.w * 0.35 + h1 * 9.0) * clamp(y / H, 0.0, 1.0)) + vec2f(h3 - 0.5, h2 - 0.5) * y * 0.35;
-  let q = vec3f(p.x - o.x - sw.x, y, p.z - o.y - sw.y);
-  var d = max(length(q.xz) - 0.12, max(y - H, -y - 1.0)) * 0.75;
-  let yb = clamp(round(y / 2.4) * 2.4, 2.4, H);
-  let hb = h31(vec3f(id.x, yb, id.y));
-  if (hb < 0.45) {
-    var l = q - vec3f(0.0, yb, 0.0); let r = rot(hb * 40.0) * l.xz; l = vec3f(r.x, l.y, r.y * 4.0);
-    d = min(d, sdCap(l, vec3f(0.0), vec3f(1.2 + hb, -1.5, 0.0), 0.3, 0.07) * 0.25);
+// a handful of bare kelp stalks, placed one by one inside the scene's KBOX (x0, z0, x1, z1)
+fn kelps(p: vec3f, hgt: f32) -> f32 {
+  if (hgt > 26.0) { return hgt - 23.4; }
+  var d = 9.0;
+  for (var i = 0; i < 9; i++) {
+    let id = vec2f(f32(i) * 7.3 + 1.0, f32(i) * 3.1 + 5.0);
+    let h1 = h21(id + 200.0); let h2 = h21(id + 231.7); let h3 = h21(id + 271.3);
+    var o = mix(KBOX.xy, KBOX.zw, vec2f(h1, fract(h3 * 7.0 + f32(i) * 0.37)));
+    if (kden(o) < 0.1) { o.x += select(-11.0, 11.0, h2 > 0.5); }
+    let lat = length(p.xz - o) - 3.2 - 0.2 * max(hgt, 0.0);
+    if (lat > 1.5) { d = min(d, lat * 0.9); continue; }
+    let base = fh1(o); let H = 7.0 + 16.0 * h2; let y = p.y - base;
+    let sw = vec2f(sin(y * 0.16 + h3 * 6.283), cos(y * 0.13 + h2 * 6.283)) * (0.5 + 0.25 * sin(u.cam.w * 0.35 + h1 * 9.0) * clamp(y / H, 0.0, 1.0)) + vec2f(h3 - 0.5, h2 - 0.5) * y * 0.35;
+    let q = vec3f(p.x - o.x - sw.x, y, p.z - o.y - sw.y);
+    d = min(d, max(length(q.xz) - 0.12, max(y - H, -y - 1.0)) * 0.75);
+    let yb = clamp(round(y / 2.4) * 2.4, 2.4, H);
+    let hb = h31(vec3f(id.x, yb, id.y));
+    if (hb < 0.45) {
+      var l = q - vec3f(0.0, yb, 0.0); let r = rot(hb * 40.0) * l.xz; l = vec3f(r.x, l.y, r.y * 4.0);
+      d = min(d, sdCap(l, vec3f(0.0), vec3f(1.2 + hb, -1.5, 0.0), 0.3, 0.07) * 0.25);
+    }
   }
   return d;
-}
-fn kelps(p: vec3f) -> f32 {
-  let g = p.xz / 7.0 - 0.5; let i0 = floor(g);
-  return min(2.4, min(min(kelp1(p, i0), kelp1(p, i0 + vec2f(1.0, 0.0))), min(kelp1(p, i0 + vec2f(0.0, 1.0)), kelp1(p, i0 + vec2f(1.0, 1.0)))));
 }
 // a rock arch standing on the ground: a ring in the plane across "yaw"
 fn arch(p: vec3f, c: vec3f, R: f32, r: f32, yaw: f32) -> f32 {
   var q = p - c; let a = rot(yaw) * q.xz; q = vec3f(a.x, q.y, a.y);
-  return (length(vec2f(length(q.xy) - R, q.z)) - r - 1.0 * (n3(p * 0.22) - 0.5) - 0.35 * (n3(p * 0.8) - 0.5)) * 0.75;
+  let d = length(vec2f(length(q.xy) - R, q.z)) - r;
+  if (d > 2.5) { return d - 1.2; }
+  return (d - 1.0 * (n3(p * 0.22) - 0.5) - 0.35 * (n3(p * 0.8) - 0.5)) * 0.75;
 }
 // colours of the reef: alive (0..1) keeps each colony's own colour, dead is bone and grey with a little algae
 fn reefCol(p: vec3f, n: vec3f, m: f32, alive: f32) -> vec3f {
-  let id = floor(p.xz / 9.0 + 0.3); let h = h21(id + 3.0);
+  let id = floor(p.xz / 12.0 + 0.3); let h = h21(id + 3.0);
   if (m > 7.5) { return mix(mix(vec3f(0.15, 0.09, 0.035), vec3f(0.42, 0.27, 0.07), n3(p * 1.3)), vec3f(0.12, 0.3, 0.06), alive) * (0.7 + 0.5 * n3(p * 5.0)); }
   var live = vec3f(0.95, 0.36, 0.5); if (h > 0.3) { live = vec3f(1.0, 0.5, 0.13); } if (h > 0.55) { live = vec3f(0.6, 0.38, 0.95); } if (h > 0.8) { live = vec3f(0.95, 0.82, 0.22); }
   if (m > 6.5) { live = mix(vec3f(0.95, 0.3, 0.6), vec3f(0.35, 0.85, 0.4), step(0.5, h)); }
@@ -213,53 +250,76 @@ const ZONES = {
       // ------------------------------------------------------------------ A: bone-white coral heaps in the murk of the dumping ground
       a: {
         label: 'A 白骨珊瑚堆',
-        mood: '和垃圾场一样浑黄绿的水、远处的巨柱。地上是一堆一堆白色的枝状珊瑚，枝桠叉在一起，像白骨堆。中间散着鱼骨头、蔫掉的海葵、只剩杆子的海带，还有一道石拱门。这里热闹过，现在只剩骨架。',
+        mood: '和垃圾场一样浑黄绿的水、远处的巨柱。路边是一大堆鲜白的枝状珊瑚，整堆隆起来，枝桠朝外叉着，像白骨堆。中间散着鱼骨头、蔫掉的海葵、只剩杆子的海带，还有一道石拱门。这里热闹过，现在只剩骨架。',
         lamp: 0.2, dur: 22,
         audio: { f: 55, ratio: 1.5, cut: 420, noise: 0.2, notes: [220, 196, 261.6, 164.8, 329.6], gap: 6, thump: 0 },
         cam(t) {
           const s = sm(0, 22, t) * 0.4 + 0.6 * t / 22;
-          return { x: -1 + 2 * Math.sin(s * 2.6), y: 4.6 + 0.25 * Math.sin(t * 0.8) + 2.0 * sm(14, 22, t), z: 1 + 36 * s,
-            yaw: 0.25 - 0.45 * sm(4, 12, t) + 0.4 * sm(13, 21, t), pitch: -0.3 + 0.12 * sm(0, 7, t) + 0.4 * sm(14, 21, t) };
+          return { x: -3 + 2 * Math.sin(s * 2.6), y: 5.0 + 0.25 * Math.sin(t * 0.8) - 0.8 * sm(12, 20, t), z: 1 + 24 * s,
+            yaw: 0.5 - 0.1 * sm(2, 9, t) - 0.45 * sm(11, 20, t), pitch: -0.26 + 0.1 * sm(0, 7, t) + 0.3 * sm(14, 21, t) };
         },
         wgsl: /*wgsl*/`
 const SIG = vec3f(0.019, 0.015, 0.032); const LDIR = vec3f(0.19, 0.96, 0.19); const LCOL = vec3f(0.75, 0.75, 0.33); const EXPO = 1.6;
 const SNOW = vec3f(1.8, 0.14, 0.45); const SNOWC = vec3f(0.9, 0.9, 0.7);
-// where the heaps of branching coral are
-fn heaps(xz: vec2f) -> f32 {
-  return gauss(xz, vec2f(8.5, 15.0), 6.5) + gauss(xz, vec2f(-11.0, 27.0), 8.0) + gauss(xz, vec2f(9.0, 40.0), 9.0) + gauss(xz, vec2f(-14.0, 55.0), 10.0)
-       + gauss(xz, vec2f(24.0, 66.0), 12.0) + 0.5 * gauss(xz, vec2f(-30.0, 20.0), 9.0);
-}
-fn fh(xz: vec2f) -> f32 {
-  return 2.0 * fbm2(xz * 0.05) + 6.0 * smoothstep(12.0, 38.0, abs(xz.x + 2.0)) * n2(xz * 0.04 + 9.0) + 3.4 * min(heaps(xz), 1.0) * (0.75 + 0.5 * n2(xz * 0.25))
+// one big heap of branching coral beside the way in: a single colony, bright white, like a pile of bones
+const HC = vec3f(8.5, 0.6, 21.0); const HR = vec3f(8.0, 3.6, 7.0);
+fn heaps(xz: vec2f) -> f32 { return gauss(xz, HC.xz, 8.0); }
+fn fh0(xz: vec2f) -> f32 {
+  return 2.0 * fbm2(xz * 0.05) + 6.0 * smoothstep(12.0, 38.0, abs(xz.x + 2.0)) * n2(xz * 0.04 + 9.0)
        + 9.0 * gauss(xz, vec2f(-30.0, 92.0), 17.0) + 11.0 * gauss(xz, vec2f(34.0, 118.0), 20.0);
 }
 fn wreck(c: vec2f) -> f32 { return 0.8; }
-fn cden(c: vec2f) -> f32 { return (0.5 - 0.5 * smoothstep(7.0, 4.0, abs(c.x + 1.0 - 2.0 * sin(c.y * 0.07)))) * (1.0 - min(heaps(c) * 2.0, 1.0)); }
-fn kden(c: vec2f) -> f32 { return 0.2 * smoothstep(4.0, 9.0, abs(c.x + 1.0)); }
+fn cden(c: vec2f) -> f32 { return (0.95 - 0.95 * smoothstep(7.0, 4.0, abs(c.x + 1.0 - 2.0 * sin(c.y * 0.07)))) * (1.0 - min(heaps(c) * 1.6, 1.0)); }
+fn kden(c: vec2f) -> f32 { return smoothstep(4.0, 9.0, abs(c.x + 1.0)); }
+const KBOX = vec4f(-22.0, 6.0, 22.0, 60.0);
 fn bden(c: vec2f) -> f32 { return 0.14 + 0.5 * gauss(c, vec2f(-30.0, 92.0), 17.0) + 0.5 * gauss(c, vec2f(34.0, 118.0), 20.0); }
 ${BARRELS}${CARCASS}${REEF}
-// a heap: many small branching colonies packed together and tangled
-fn twig1(p: vec3f, id: vec2f) -> f32 {
-  let C = 1.9; let cc = (id + 0.5) * C;
-  if (heaps(cc) < 0.3) { return 9.0; }
-  let h2 = h21(id + 31.7); let h3 = h21(id + 71.3);
-  let o = cc + (vec2f(h2, h3) - 0.5) * 0.5; let s = 0.5 + 0.18 * h3;
-  var q = (p - vec3f(o.x, fh(o) - 0.35, o.y)) / s;
-  let r1 = rot(h2 * 6.283) * q.xz; q = vec3f(r1.x, q.y, r1.y);
-  let r2 = rot((h3 - 0.5) * 0.9) * q.xy; q = vec3f(r2.x, r2.y, q.z);
-  return tree(q) * s;
+// the heap: a white dome, bristling all over with short antler branches that point outward
+fn twig(p0: vec3f) -> f32 {
+  var p = p0; var L = 0.8; var r = 0.1;
+  var d = sdCap(p, vec3f(0.0, -0.4, 0.0), vec3f(0.0, L, 0.0), r * 1.2, r);
+  for (var i = 0; i < 3; i++) {
+    p.y -= L; p.x = abs(p.x); let a = RA * p.xy; p = vec3f(a.x, a.y, abs(p.z)); let b = RB * p.zy; p = vec3f(p.x, b.y, b.x);
+    L *= 0.78; r *= 0.8;
+    d = min(d, sdCap(p, vec3f(0.0), vec3f(0.0, L, 0.0), r, r * 0.75));
+  }
+  return d;
 }
-fn twigs(p: vec3f, hgt: f32) -> f32 {
-  if (hgt > 3.2) { return hgt - 2.4; }
-  let g = p.xz / 1.9 - 0.5; let i0 = floor(g);
-  return min(0.45, min(min(twig1(p, i0), twig1(p, i0 + vec2f(1.0, 0.0))), min(twig1(p, i0 + vec2f(0.0, 1.0)), twig1(p, i0 + vec2f(1.0, 1.0)))));
+fn twig1b(p: vec3f, id: vec2f) -> f32 { return twigC(p - vec3f(60.75, 0.0, 60.75), id, vec2f(-60.75)); }
+fn twig1(p: vec3f, id: vec2f) -> f32 { return twigC(p, id, vec2f(0.0)); }
+fn twigC(p: vec3f, id: vec2f, off: vec2f) -> f32 {
+  let C = 1.5; let cc = (id + 0.5) * C + off;
+  let h2 = h21(id + 31.7); let h3 = h21(id + 71.3);
+  let o = cc + (vec2f(h2, h3) - 0.5) * 0.4;
+  let e = (o - HC.xz) / HR.xz; let k = dot(e, e); if (k > 0.98) { return 9.0; }
+  let top = HC.y + HR.y * sqrt(1.0 - k);
+  let s = 0.62 + 0.16 * h3;
+  var q = (p - vec3f(o.x, top - 0.45, o.y)) / s;
+  // lean outward, the more the nearer the rim
+  let out = normalize(e + vec2f(0.0001, 0.0)); let ya = atan2(out.y, out.x);
+  let r1 = rot(-ya) * q.xz; q = vec3f(r1.x, q.y, r1.y);
+  let r2 = rot(-(1.25 * sqrt(k) + (h2 - 0.5) * 0.5)) * q.xy; q = vec3f(r2.x, r2.y, q.z);
+  let r3 = rot(h3 * 6.283) * q.xz; q = vec3f(r3.x, q.y, r3.y);
+  return twig(q) * s;
+}
+fn twigs(p: vec3f) -> f32 {
+  let q = (p - HC) / HR; let de = (length(q) - 1.0) * 3.6;     // never more than the true distance to the dome
+  if (de > 3.2) { return de - 1.8; }
+  let core = (length(q) - 0.9) * 3.4 * 0.5 + 0.12 * sin(p.x * 3.0) * sin(p.z * 3.0);
+  let g = p.xz / 1.5 - 0.5; let i0 = floor(g);
+  var t = min(min(twig1(p, i0), twig1(p, i0 + vec2f(1.0, 0.0))), min(twig1(p, i0 + vec2f(0.0, 1.0)), twig1(p, i0 + vec2f(1.0, 1.0))));
+  // a second layer, shifted half a cell, so the branches cross and tangle
+  let p2 = p + vec3f(0.75, 0.0, 0.75); let j0 = floor(p2.xz / 1.5 - 0.5) + 40.0;
+  let q2 = p2 + vec3f(60.0, 0.0, 60.0);
+  t = min(t, min(min(twig1b(q2, j0), twig1b(q2, j0 + vec2f(1.0, 0.0))), min(twig1b(q2, j0 + vec2f(0.0, 1.0)), twig1b(q2, j0 + vec2f(1.0, 1.0)))));
+  return min(core, min(t, 0.3));
 }
 fn map(p: vec3f) -> vec2f {
   let hg = p.y - fh(p.xz); var d = hg * 0.6; var m = 1.0;
   d = smin(d, arch(p, vec3f(-1.0, 0.0, 30.0), 8.0, 1.6, 0.15), 0.8);
-  let tw = twigs(p, hg); if (tw < d) { d = tw; m = 6.0; }
+  let tw = twigs(p); if (tw < d) { d = tw; m = 6.0; }
   let r = reef(p, hg); if (r.x < d) { d = r.x; m = r.y; }
-  let k = kelps(p); if (k < d) { d = k; m = 8.0; }
+  let k = kelps(p, hg); if (k < d) { d = k; m = 8.0; }
   let b = barrels(p, hg); if (b < d) { d = b; m = 2.0; }
   var w = carcass(p, vec3f(-4.5, 1.2, 12.0), 1.9, 0.16);
   w = min(w, carcass(p, vec3f(3.5, 1.0, 22.0), 0.6, 0.13));
@@ -267,7 +327,7 @@ fn map(p: vec3f) -> vec2f {
   if (w < d) { d = w; m = 3.0; }
   var s = sdCap(p, vec3f(-30.0, -5.0, 98.0), vec3f(-30.0, 260.0, 98.0), 11.0, 11.0);
   s = min(s, sdCap(p, vec3f(34.0, -5.0, 126.0), vec3f(34.0, 260.0, 126.0), 13.0, 13.0));
-  s = min(s, sdCap(p, vec3f(-30.0, 24.0, 98.0), vec3f(34.0, 56.0, 126.0), 2.4, 2.4)) + 0.5 * (n3(p * 0.35) - 0.5);
+  s = min(s, sdCap(p, vec3f(-30.0, 24.0, 98.0), vec3f(34.0, 56.0, 126.0), 2.4, 2.4)); if (s < 1.5) { s += 0.5 * (n3(p * 0.35) - 0.5); }
   if (s < d) { d = s; m = 5.0; }
   return vec2f(d, m);
 }
@@ -300,7 +360,7 @@ fn scatter(p: vec3f, rd: vec3f) -> vec3f { return vec3f(0.045, 0.06, 0.016) * (0
 const SIG = vec3f(0.019, 0.015, 0.032); const LDIR = vec3f(0.19, 0.96, 0.19); const LCOL = vec3f(0.55, 0.55, 0.2) * 0.9; const EXPO = 1.5;
 const SNOW = vec3f(1.6, 0.12, 0.45); const SNOWC = vec3f(0.85, 0.85, 0.65);
 fn mounds(xz: vec2f) -> f32 { return 9.0 * gauss(xz, vec2f(-24.0, 78.0), 17.0) + 12.0 * gauss(xz, vec2f(30.0, 104.0), 21.0) + 3.5 * gauss(xz, vec2f(20.0, 46.0), 8.0); }
-fn fh(xz: vec2f) -> f32 { return 1.4 * fbm2(xz * 0.05) + mounds(xz) * (0.8 + 0.4 * n2(xz * 0.3)); }
+fn fh0(xz: vec2f) -> f32 { return 1.4 * fbm2(xz * 0.05) + mounds(xz) * (0.8 + 0.4 * n2(xz * 0.3)); }
 fn bden(c: vec2f) -> f32 { return 0.16 + 0.25 * mounds(c); }
 ${BARRELS}${CARCASS}
 fn map(p: vec3f) -> vec2f {
@@ -329,57 +389,75 @@ fn dens(p: vec3f) -> f32 { return 1.0 + 1.4 * exp(-max(p.y - fh(p.xz), 0.0) * 0.
 fn scatter(p: vec3f, rd: vec3f) -> vec3f { return vec3f(0.045, 0.06, 0.016) * (0.45 + 0.55 * smoothstep(-0.4, 0.9, rd.y)) * (0.75 + 0.5 * n3(p * 0.06 + vec3f(u.cam.w * 0.02, 0.0, 0.0))); }
 `,
       },
-      // ------------------------------------------------------------------ C: the last colour
+      // ------------------------------------------------------------------ C: the clownfish home, withered; the last colour drains as you come near
       c: {
-        label: 'C 最后一点颜色',
-        mood: '同样是一片热闹过的花园，现在盖着一层灰白的沉积，像落了雪，什么都褪了色。只有一小块地方，一束光照着，几株珊瑚和一只海葵还活着，还是彩色的。安静、惋惜，又留着一点温柔。',
-        lamp: 0.1, dur: 22,
+        label: 'C 凋零的小丑鱼之家',
+        mood: '和浅水区的小丑鱼之家一样的石拱门、海葵、珊瑚，只是全都白了、蔫了、断了。拱门后面是一根粗得像山一样的巨柱。拱门下只剩一丛还带着颜色，已经白了一半。你游过去，它就在你眼前褪成白色。',
+        lamp: 0.2, dur: 27, fade: (t) => sm(19.5, 26.5, t),
         audio: { f: 65.4, ratio: 1.5, cut: 380, noise: 0.15, notes: [261.6, 233.1, 196, 174.6, 311.1], gap: 6, thump: 0 },
         cam(t) {
-          const s = sm(0, 22, t) * 0.5 + 0.5 * t / 22;
-          return { x: -9 + 9 * s, y: 5.2 + 0.25 * Math.sin(t * 0.8) - 0.6 * sm(12, 22, t), z: 2 + 25 * s,
-            yaw: 0.42 - 0.2 * sm(8, 20, t) + 0.06 * Math.sin(t * 0.3), pitch: 0.12 - 0.3 * sm(3, 14, t) };
+          const tt = Math.min(t, 19), s = sm(0, 19, tt) * 0.6 + 0.4 * tt / 19;
+          return { x: -5 + 5.5 * s, y: 5.4 + 0.2 * Math.sin(t * 0.8) - 1.6 * sm(8, 19, t), z: 1 + 26 * s,
+            yaw: 0.14 - 0.14 * sm(4, 16, t), pitch: 0.16 - 0.36 * sm(3, 16, t) };
         },
         wgsl: /*wgsl*/`
-const SIG = vec3f(0.024, 0.02, 0.022); const LDIR = vec3f(0.2, 0.95, 0.22); const LCOL = vec3f(1.0, 0.95, 0.8); const EXPO = 1.8;
-const SNOW = vec3f(2.6, 0.22, 0.5); const SNOWC = vec3f(0.9, 0.9, 0.9);
-const SPOT = vec2f(4.0, 42.0);
-fn fh(xz: vec2f) -> f32 { return 2.6 * fbm2(xz * 0.05) + 5.0 * smoothstep(14.0, 40.0, abs(xz.x - 2.0)) * n2(xz * 0.04 + 4.0) + 1.2 * gauss(xz, SPOT, 7.0); }
-fn wreck(c: vec2f) -> f32 { return 0.3; }
-fn cden(c: vec2f) -> f32 { return max(0.9 - 0.9 * smoothstep(6.0, 3.0, abs(c.x + 6.0 - 0.3 * c.y)), 1.3 * gauss(c, SPOT, 15.0)); }
-fn kden(c: vec2f) -> f32 { return 0.18; }
-fn bden(c: vec2f) -> f32 { return 0.08; }
-fn light(xz: vec2f) -> f32 { return gauss(xz, SPOT, 10.0); }
-fn alive(xz: vec2f) -> f32 { return smoothstep(0.25, 0.7, light(xz)); }
-${BARRELS}${REEF}
+const SIG = vec3f(0.017, 0.014, 0.027); const LDIR = vec3f(0.19, 0.96, 0.19); const LCOL = vec3f(0.5, 0.52, 0.28); const EXPO = 1.6;
+const SNOW = vec3f(2.2, 0.2, 0.5); const SNOWC = vec3f(0.9, 0.9, 0.8);
+const SPOT = vec2f(0.5, 35.0);
+fn fh0(xz: vec2f) -> f32 { return 2.4 * fbm2(xz * 0.05) + 7.0 * smoothstep(14.0, 42.0, abs(xz.x - 1.0)) * n2(xz * 0.04 + 4.0) + 1.0 * gauss(xz, SPOT, 6.0); }
+fn wreck(c: vec2f) -> f32 { return 0.55; }
+fn cden(c: vec2f) -> f32 { return 1.0 - smoothstep(6.5, 4.0, abs(c.x + 2.5 - 0.09 * c.y)); }
+fn kden(c: vec2f) -> f32 { return smoothstep(5.0, 10.0, abs(c.x)); }
+const KBOX = vec4f(-24.0, 8.0, 24.0, 62.0);
+fn bden(c: vec2f) -> f32 { return 0.1; }
+// how much colour is left: only the clump under the arch. The white comes across it from one side like a brush,
+// with a ragged edge, and eats the colour: u.res.w 0 = half is still coloured, 1 = all of it is white
+fn alive(p: vec3f) -> f32 {
+  let side = dot(p - vec3f(SPOT.x, 2.0, SPOT.y), normalize(vec3f(0.85, 0.5, -0.15))) + 1.1 * (n3(p * 0.9) - 0.5) + 0.35 * (n3(p * 3.5) - 0.5);
+  let front = mix(-0.6, 7.5, u.res.w);
+  return smoothstep(0.2, 0.9, gauss(p.xz, SPOT, 5.0)) * smoothstep(-0.12, 0.12, side - front);
+}
+${BARRELS}${CARCASS}${REEF}
 fn map(p: vec3f) -> vec2f {
   let hg = p.y - fh(p.xz); var d = hg * 0.6; var m = 1.0;
-  d = smin(d, arch(p, vec3f(22.0, 0.5, 58.0), 9.0, 1.9, -0.5), 0.8);
+  d = smin(d, arch(p, vec3f(0.5, 0.0, 39.0), 9.5, 1.9, 0.1), 0.8);
   let r = reef(p, hg); if (r.x < d) { d = r.x; m = r.y; }
-  let k = kelps(p); if (k < d) { d = k; m = 8.0; }
+  let k = kelps(p, hg); if (k < d) { d = k; m = 8.0; }
   let b = barrels(p, hg); if (b < d) { d = b; m = 2.0; }
-  let s = sdCap(p, vec3f(-40.0, -8.0, 110.0), vec3f(-40.0, 260.0, 110.0), 12.0, 12.0) + 0.5 * (n3(p * 0.35) - 0.5);
+  // the home itself: the big anemone in the doorway with two corals, smaller anemones at the feet of the arch
+  let hb = length(p - vec3f(SPOT.x, 3.0, SPOT.y)) - 13.0;
+  if (hb < d) {
+    var h = anemAt(p, vec3f(SPOT.x, 0.9, SPOT.y), 2.3); var hm = 7.0;
+    h = min(h, anemAt(p, vec3f(-8.0, 0.1, 37.0), 1.5));
+    h = min(h, anemAt(p, vec3f(9.0, 0.1, 37.5), 1.7));
+    h = min(h, anemAt(p, vec3f(4.5, 0.1, 31.5), 1.1));
+    let t1 = treeAt(p, vec3f(-3.2, 0.2, 34.0), 1.3);
+    let t2 = treeAt(p.zyx, vec3f(36.5, 0.2, 3.6), 1.0);
+    if (min(t1, t2) < h) { h = min(t1, t2); hm = 6.0; }
+    if (h < d) { d = h; m = hm; }
+    var w = carcass(p, vec3f(-2.0, fh1(vec2f(-2.0, 30.5)) + 0.1, 30.5), 1.9, 0.07);
+    w = min(w, carcass(p, vec3f(2.4, fh1(vec2f(2.4, 32.0)) + 0.1, 32.0), 0.4, 0.06));
+    w = min(w, carcass(p, vec3f(-5.5, fh1(vec2f(-5.5, 33.0)) + 0.1, 33.0), -0.9, 0.08));
+    if (w < d) { d = w; m = 3.0; }
+  }
+  var s = sdCap(p, vec3f(10.0, -8.0, 104.0), vec3f(10.0, 300.0, 104.0), 30.0, 30.0);
+  s = min(s, sdCap(p, vec3f(-95.0, -8.0, 175.0), vec3f(-95.0, 300.0, 175.0), 26.0, 26.0));
+  if (s < 2.0) { s += 0.8 * (n3(p * 0.2) - 0.5); }
   if (s < d) { d = s; m = 5.0; }
   return vec2f(d, m);
 }
 fn albedo(p: vec3f, n: vec3f, m: f32) -> vec3f {
-  let al = alive(p.xz);
-  // the grey-white silt that has settled on everything that faces up
-  let ash = smoothstep(0.1, 0.75, n.y + 0.35 * (n3(p * 1.5) - 0.5)) * (1.0 - al);
-  var c = vec3f(0.0);
-  if (m > 5.5) { c = reefCol(p, n, m, al); }
-  else if (m > 4.5) { c = vec3f(0.1, 0.1, 0.09) * (0.5 + 0.8 * n3(p * 2.0)); }
-  else if (m > 1.5) { c = vec3f(0.2, 0.12, 0.07) * (0.5 + n3(p * 6.0)); }
-  else { c = mix(vec3f(0.17, 0.17, 0.16), mix(vec3f(0.3, 0.27, 0.2), vec3f(0.2, 0.26, 0.16), n2(p.xz * 0.6)), al) * (0.7 + 0.5 * n3(p * 2.5)); }
-  return mix(c, vec3f(0.5, 0.5, 0.49) * (0.85 + 0.2 * n3(p * 3.0)), ash * 0.85);
+  if (m > 7.5) { return reefCol(p, n, m, 0.0); }
+  if (m > 5.5) { return reefCol(p, n, m, alive(p)); }
+  if (m > 4.5) { return mix(vec3f(0.1, 0.085, 0.05), vec3f(0.2, 0.1, 0.04), n3(p * 0.5)) * (0.5 + 0.8 * n3(p * 2.0)); }
+  if (m > 2.5) { return vec3f(0.8, 0.78, 0.6) * (0.7 + 0.4 * n3(p * 5.0)); }
+  if (m > 1.5) { let h = h21(floor(p.xz / 5.0) + 9.0); return mix(vec3f(0.3, 0.12, 0.04), vec3f(0.08, 0.14, 0.2), step(0.45, h)) * (0.5 + n3(p * 6.0)); }
+  return mix(vec3f(0.15, 0.145, 0.1), vec3f(0.08, 0.08, 0.06), n2(p.xz * 0.4)) * (0.7 + 0.5 * n3(p * 2.5));
 }
 fn emis(p: vec3f, n: vec3f, m: f32) -> vec3f { return vec3f(0.0); }
-fn ambient(p: vec3f, n: vec3f) -> vec3f { return mix(vec3f(0.02, 0.028, 0.032), vec3f(0.1, 0.13, 0.145), 0.5 + 0.5 * n.y) + vec3f(0.5, 0.45, 0.32) * light(p.xz - LDIR.xz / LDIR.y * (p.y - 2.0)); }
+fn ambient(p: vec3f, n: vec3f) -> vec3f { return mix(vec3f(0.012, 0.015, 0.008), vec3f(0.12, 0.135, 0.065), 0.5 + 0.5 * n.y); }
 fn dens(p: vec3f) -> f32 { return 1.0; }
-fn scatter(p: vec3f, rd: vec3f) -> vec3f {
-  let q = p.xz - LDIR.xz / LDIR.y * (p.y - 2.0);
-  return vec3f(0.03, 0.042, 0.048) * (0.4 + 0.6 * smoothstep(-0.4, 0.9, rd.y)) + vec3f(0.3, 0.28, 0.2) * gauss(q, SPOT, 8.0) * (0.6 + 0.4 * n2(q * 0.5 + u.cam.w * 0.03));
-}
+fn scatter(p: vec3f, rd: vec3f) -> vec3f { return vec3f(0.036, 0.05, 0.019) * (0.5 + 0.5 * smoothstep(-0.4, 0.9, rd.y)) * (0.75 + 0.5 * n3(p * 0.06 + vec3f(u.cam.w * 0.02, 0.0, 0.0))); }
 `,
       },
     },
@@ -396,13 +474,14 @@ struct VO { @builtin(position) pos: vec4f };
   o.pos = vec4f(x * 2.0 - 1.0, 1.0 - y * 2.0, 0.0, 1.0); return o;
 }
 const TMAX = 230.0;
+@fragment fn fsBake(v: VO) -> @location(0) vec4f { return vec4f(fh0(HM0 + v.pos.xy / HMS), 0.0, 0.0, 1.0); }
 fn nrm(p: vec3f, t: f32) -> vec3f {
   let e = 0.01 + 0.002 * t; let k = vec2f(1.0, -1.0);
   return normalize(k.xyy * map(p + k.xyy * e).x + k.yyx * map(p + k.yyx * e).x + k.yxy * map(p + k.yxy * e).x + k.xxx * map(p + k.xxx * e).x);
 }
 fn shadow(p: vec3f) -> f32 {
   var t = 0.6; var r = 1.0;
-  for (var i = 0; i < 14; i++) { let h = map(p + LDIR * t).x; r = min(r, 6.0 * h / t); t += clamp(h, 0.5, 9.0); if (r < 0.02) { break; } }
+  for (var i = 0; i < 10; i++) { let h = map(p + LDIR * t).x; r = min(r, 6.0 * h / t); t += clamp(h, 0.5, 9.0); if (r < 0.02) { break; } }
   return clamp(r, 0.0, 1.0);
 }
 fn lampAt(p: vec3f) -> vec4f {      // rgb light, a = cone
@@ -412,7 +491,7 @@ fn lampAt(p: vec3f) -> vec4f {      // rgb light, a = cone
 }
 fn snow(ro: vec3f, rd: vec3f, tmax: f32) -> f32 {
   var s = 0.0;
-  for (var k = 0; k < 9; k++) {
+  for (var k = 0; k < 6; k++) {
     let d = 2.0 + f32(k) * 1.5; if (d > tmax) { break; }
     let w = ro + rd * d + vec3f(0.3 * sin(u.cam.w * 0.2), u.cam.w * SNOW.y, 0.0);
     let c = floor(w / 1.5);
@@ -427,7 +506,7 @@ fn snow(ro: vec3f, rd: vec3f, tmax: f32) -> f32 {
   let ndc = vec2f(v.pos.x / u.res.x * 2.0 - 1.0, 1.0 - v.pos.y / u.res.y * 2.0);
   let ro = u.cam.xyz; let rd = normalize(u.fwd.xyz + u.rgt.xyz * ndc.x * u.fwd.w * u.rgt.w + u.upv.xyz * ndc.y * u.fwd.w);
   var t = 0.05; var mat = 0.0;
-  for (var i = 0; i < 120; i++) {
+  for (var i = 0; i < 100; i++) {
     let h = map(ro + rd * t);
     if (h.x < 0.002 * t + 0.003) { mat = h.y; break; }
     t += h.x * 0.9;
@@ -436,14 +515,14 @@ fn snow(ro: vec3f, rd: vec3f, tmax: f32) -> f32 {
   var col = vec3f(0.0);
   if (mat > 0.0) {
     let p = ro + rd * t; let n = nrm(p, t);
-    let ao = clamp(0.35 + 0.4 * map(p + n * 0.7).x / 0.7 + 0.25 * map(p + n * 2.5).x / 2.5, 0.12, 1.0);
+    let ao = clamp(0.35 + 0.4 * map(p + n * 0.5).x / 0.5 + 0.25 * map(p + n * 1.2).x / 1.2, 0.12, 1.0);
     var sun = vec3f(0.0); let dif = max(dot(n, LDIR), 0.0);
     if (dif > 0.0 && LCOL.x + LCOL.y + LCOL.z > 0.0) { sun = LCOL * dif * shadow(p + n * 0.15); }
     let lp = lampAt(p).rgb * max(dot(n, -normalize(p - ro)), 0.0);
     col = albedo(p, n, mat) * (ambient(p, n) * ao + sun + lp) + emis(p, n, mat);
   }
   // fog: light scattered into the view, including the beam of the lamp
-  let L = min(t, TMAX); let N = 22; let dt = L / f32(N);
+  let L = min(t, TMAX); let N = 14; let dt = L / f32(N);
   let jit = fract(52.9829189 * fract(0.06711056 * v.pos.x + 0.00583715 * v.pos.y) + u.res.z * 0.618034);
   var T = vec3f(1.0); var acc = vec3f(0.0);
   for (var i = 0; i < N; i++) {
@@ -492,7 +571,12 @@ async function load(k) {
     let errs = []; try { errs = (await mod.getCompilationInfo()).messages.filter((m) => m.type === 'error'); } catch (e) { /* some drivers drop this call; pipeline creation below still reports errors */ }
     if (errs.length) { console.error(errs.map((m) => m.lineNum + ':' + m.linePos + ' ' + m.message).join('\n')); fail('着色器错误：' + errs[0].lineNum + ' ' + errs[0].message); }
     const p = await device.createRenderPipelineAsync({ layout: 'auto', vertex: { module: mod, entryPoint: 'vs' }, fragment: { module: mod, entryPoint: 'fs', targets: [{ format: FMT }] } });
-    built[k] = { p, b: device.createBindGroup({ layout: p.getBindGroupLayout(0), entries: [{ binding: 0, resource: { buffer: ubuf } }] }) };
+    const hm = device.createTexture({ size: [1024, 1024], format: 'r32float', usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING });
+    const pb = await device.createRenderPipelineAsync({ layout: 'auto', vertex: { module: mod, entryPoint: 'vs' }, fragment: { module: mod, entryPoint: 'fsBake', targets: [{ format: 'r32float' }] } });
+    const enc = device.createCommandEncoder();
+    const bp = enc.beginRenderPass({ colorAttachments: [{ view: hm.createView(), loadOp: 'clear', storeOp: 'store' }] });
+    bp.setPipeline(pb); bp.draw(3); bp.end(); device.queue.submit([enc.finish()]);
+    built[k] = { p, b: device.createBindGroup({ layout: p.getBindGroupLayout(0), entries: [{ binding: 0, resource: { buffer: ubuf } }, { binding: 1, resource: hm.createView() }] }) };
   }
   vKey = k; G = zone.guesses[k]; pipeline = built[k].p; bind = built[k].b;
   $('zn').textContent = zone.name + ' · ' + G.label; $('mood').textContent = G.mood;
@@ -502,7 +586,7 @@ async function load(k) {
 await load(vKey);
 const UD = new Float32Array(20);
 
-let W = 960, H = 540, scale = +(Q.get('s') || 0.75), tOut = null, frame = 0;
+let W = 960, H = 540, scale = +(Q.get('s') || 0.5), tOut = null, frame = 0;
 function resize() {
   if (SHOT) { W = innerWidth; H = innerHeight; } else { W = Math.max(320, Math.round(innerWidth * scale)); H = Math.max(180, Math.round(innerHeight * scale)); }
   canvas.width = W; canvas.height = H;
@@ -516,7 +600,7 @@ function draw(time) {
   const cp = Math.cos(cam.pitch), f = [Math.sin(cam.yaw) * cp, Math.sin(cam.pitch), Math.cos(cam.yaw) * cp];
   const r = [Math.cos(cam.yaw), 0, -Math.sin(cam.yaw)];
   const up = [f[1] * r[2] - f[2] * r[1], f[2] * r[0] - f[0] * r[2], f[0] * r[1] - f[1] * r[0]];
-  UD.set([cam.x, cam.y, cam.z, time, ...f, Math.tan(0.6), ...r, W / H, ...up, lampOn ? G.lamp : 0, W, H, frame++, 0]);
+  UD.set([cam.x, cam.y, cam.z, time, ...f, Math.tan(0.6), ...r, W / H, ...up, lampOn ? G.lamp : 0, W, H, frame++, G.fade ? G.fade(time) : 0]);
   device.queue.writeBuffer(ubuf, 0, UD);
   const enc = device.createCommandEncoder();
   const pass = enc.beginRenderPass({ colorAttachments: [{ view: (tOut || ctx.getCurrentTexture()).createView(), loadOp: 'clear', storeOp: 'store' }] });
@@ -546,6 +630,7 @@ if (SHOT) {
     rb.destroy(); c2.getContext('2d').putImageData(img, 0, 0);
     return c2.toDataURL('image/jpeg', 0.85);
   };
+  window.bench = async (t, n) => { Object.assign(cam, G.cam(t)); const a = performance.now(); for (let i = 0; i < n; i++) draw(t); await device.queue.onSubmittedWorkDone(); return (performance.now() - a) / n; };
   await window.grabAt(+(Q.get('t') || 0));
   document.title = 'READY';
 } else {
@@ -595,7 +680,7 @@ if (SHOT) {
     if (e.code === 'Digit1' || e.code === 'Digit2' || e.code === 'Digit3') { const k = Object.keys(zone.guesses)[+e.code.slice(5) - 1]; if (k) go(k); }
     if (e.code === 'KeyR') { t0 = performance.now(); free = false; }
     if (e.code === 'KeyL') lampOn = !lampOn;
-    if (e.code === 'Digit4') { scale = 1; resize(); } if (e.code === 'Digit5') { scale = 0.75; resize(); } if (e.code === 'Digit6') { scale = 0.5; resize(); }
+    if (e.code === 'Digit4') { scale = 1; resize(); } if (e.code === 'Digit5') { scale = 0.7; resize(); } if (e.code === 'Digit6') { scale = 0.5; resize(); }
   });
   addEventListener('keyup', (e) => { keys[e.code] = false; });
   canvas.onclick = () => canvas.requestPointerLock();
