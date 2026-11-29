@@ -307,7 +307,12 @@ MESH.boulder = meshBoulder(1, 1.0, 0.75, 0.9); MESH.boulder2 = meshBoulder(2.3, 
 seed = 61; MESH.rubble = meshRubble(); MESH.rubble2 = meshRubble(); MESH.bones = meshBones(); MESH.drum = meshDrum();
 seed = 301; MESH.kelp0 = meshKelp(17); MESH.kelp1 = meshKelp(11); MESH.kelp2 = meshKelp(23);
 MESH.arch = meshArch(ARCH.R, ARCH.r); MESH.leg = meshLeg(); MESH.frame = meshFrame(); add('frame', 0, 0, 0, 1, [0, 0, 0, 1], [1, 1, 1], 6);
+// the camera's one slow move past the heaps (defined here so that nothing gets placed in its way)
+const DUR = 26;
+const camPath = (t) => { const s = sm(0, DUR, t) * 0.4 + 0.6 * t / DUR;
+  return { x: -9 + 5 * s + 2.5 * sin(s * 2.6), y: 6.2 - 2.4 * sm(0.1, 0.9, s) + 0.2 * sin(t * 0.7), z: -9 + 30 * s, yaw: 0.72 + 0.25 * sm(0.3, 1, s) - 0.2 * sm(0, 0.3, s), pitch: -0.2 + 0.14 * sm(0.3, 1, s) }; };
 const taken = [];          // circles on the ground that are already used: nothing fixed may overlap
+for (let t = 0; t <= DUR; t += 0.5) { const c = camPath(t); taken.push([c.x, c.z, 5.0, 1]); }
 const free = (x, z, r) => { for (const t of taken) if (hypot(x - t[0], z - t[1]) < r + t[2]) return false; return true; };
 for (const h of HEAPS) { add('heap' + h.m, h.x, fh(h.x, h.z) + 0.1, h.z, 1, qYaw(-h.yaw), WHITE, 2); taken.push([h.x, h.z, max(h.rx, h.rz) * 1.2]); }
 for (const c of COLS) { add('leg', c[0], 0, c[1], c[2], [0, 0, 0, 1], [1, 1, 1], 6); taken.push([c[0], c[1], c[2] + 1]); }
@@ -346,7 +351,7 @@ for (let k = 0, placed = 0; k < 1400 && placed < 96; k++) {
   taken.push([x, z, rad]); placed++;
 }
 // rubble: thick round the heaps and the dead corals, thin elsewhere (the small layer)
-{ const spots = taken.filter((t) => t[2] > 1.2 && t[2] < 11); const DULL = [[0.7, 0.69, 0.6], [0.6, 0.58, 0.47], [0.5, 0.5, 0.43]];
+{ const spots = taken.filter((t) => t[2] > 1.2 && t[2] < 11 && !t[3]); const DULL = [[0.7, 0.69, 0.6], [0.6, 0.58, 0.47], [0.5, 0.5, 0.43]];
   for (let k = 0; k < 520; k++) { const t = spots[floor(rr(0, spots.length))], a = rr(0, 6.283), r = t[2] * rr(0.8, 1.25) + rr(0, 1) ** 2 * 2.5; const x = t[0] + cos(a) * r, z = t[1] + sin(a) * r;
     if (rnd() < 0.22) add('piece', x, fh(x, z) + 0.03, z, rr(0.25, 0.6), qMul(qYaw(rr(0, 6.283)), qAxis([1, 0, 0], rr(-0.25, 0.25))), DULL[0], 2);
     else add(rnd() < 0.5 ? 'rubble' : 'rubble2', x, fh(x, z) - rr(0, 0.02), z, rr(0.6, 1) ** 2 * 2.4, qYaw(rr(0, 6.283)), DULL[floor(rr(0, 3))], 2); }
@@ -563,9 +568,6 @@ resize(); addEventListener('resize', resize);
 // ============================================================================
 // camera: one slow move past the heaps, then it is yours
 // ============================================================================
-const DUR = 26;
-const camPath = (t) => { const s = sm(0, DUR, t) * 0.4 + 0.6 * t / DUR;
-  return { x: -9 + 5 * s + 2.5 * sin(s * 2.6), y: 6.2 - 2.4 * sm(0.1, 0.9, s) + 0.2 * sin(t * 0.7), z: -9 + 30 * s, yaw: 0.72 + 0.25 * sm(0.3, 1, s) - 0.2 * sm(0, 0.3, s), pitch: -0.2 + 0.14 * sm(0.3, 1, s) }; };
 const cam = { x: 0, y: 5, z: 0, yaw: 0, pitch: 0 }; let lampOn = false, frame = 0;
 function setU(t) {
   const sy = sin(cam.yaw), cy = cos(cam.yaw), sp = sin(cam.pitch), cp = cos(cam.pitch);
