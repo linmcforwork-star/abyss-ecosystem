@@ -733,21 +733,24 @@ fn dirF(rd: vec3f) -> f32 { return mix(0.05, 0.42, smoothstep(-1.0, 0.05, rd.y))
 // ---------------------------------------------------------------- waking up: eyelids, blur, double vision
 @group(0) @binding(9) var texP: texture_2d<f32>;
 fn tapP(p: vec2f) -> vec3f { return textureLoad(texP, clamp(vec2i(p), vec2i(0), vec2i(u.res.xy) - 1), 0).rgb; }
+// colour fringes of dazed eyes (chromatic aberration): red and blue slide apart toward the edges of the view
+fn tapCA(p: vec2f, off: vec2f) -> vec3f { return vec3f(tapP(p + off).r, tapP(p).g, tapP(p - off).b); }
 @fragment fn fsEye(v: VO) -> @location(0) vec4f {
   let uv = v.pos.xy / u.res.xy - 0.5;
   var col = tapP(v.pos.xy);
   if (u.ey.y > 0.002 || u.ey.w > 0.002) {
+    let ca = (v.pos.xy - 0.5 * u.res.xy) * 0.03 * u.ey.w;   // grows with distance from the centre, gone when the images merge
     // soft blur: a ring of taps whose radius shrinks as the eyes focus
     let r = u.ey.y * 0.018 * u.res.y;
-    var acc = col;
+    var acc = tapCA(v.pos.xy, ca);
     for (var i = 0; i < 12; i++) {
       let a = f32(i) * 0.5236 + 0.3; let k = select(0.55, 1.0, (i & 1) == 1);
-      acc += tapP(v.pos.xy + vec2f(cos(a), sin(a)) * r * k);
+      acc += tapCA(v.pos.xy + vec2f(cos(a), sin(a)) * r * k, ca);
     }
     col = acc / 13.0;
     // the double image: a second copy shifted sideways that slides back into place
     let gp = v.pos.xy + vec2f(u.ey.z * u.res.x, u.ey.z * 0.15 * u.res.y);
-    let gh = (tapP(gp) + tapP(gp + vec2f(r, 0.0)) + tapP(gp - vec2f(r, 0.0))) / 3.0;
+    let gh = (tapCA(gp, ca) + tapCA(gp + vec2f(r, 0.0), ca) + tapCA(gp - vec2f(r, 0.0), ca)) / 3.0;
     col = mix(col, gh, 0.45 * u.ey.w);
   }
   // eyelids: a slit opens from the middle of the screen and pushes the dark up and down
