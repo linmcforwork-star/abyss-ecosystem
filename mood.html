@@ -26,13 +26,15 @@ canvas { position: fixed; inset: 0; width: 100%; height: 100%; display: block; c
 #bar button { padding: 7px 14px; border: 1px solid #cfe6cf55; background: #0c1a1288; color: inherit; font: inherit; cursor: pointer; border-radius: 2px; }
 #bar button.on { background: #cfe6cf; color: #06100a; }
 #hint { position: fixed; left: 16px; top: 10px; font-size: 12px; opacity: .55; text-shadow: 0 1px 3px #000; z-index: 2; }
+#fps { position: fixed; right: 12px; top: 8px; font: 13px/1.4 ui-monospace, Menlo, monospace; text-shadow: 0 1px 2px #000; z-index: 2; opacity: .85; }
 #err { position: fixed; inset: 0; display: none; place-content: center; text-align: center; padding: 2em; background: #010608; z-index: 4; }
 </style>
 </head>
 <body>
 <canvas id=cv></canvas>
-<div id=hint>画面猜想（草稿）· 1 / 2 / 3 换一种猜法 · R 重播镜头 · 镜头走完后：点一下画面，鼠标看、WASD 游 · L 手电 · 4 / 5 / 6 清晰度</div>
-<div id=bar><div><h1 id=zn></h1><p id=mood></p></div><span class=sp></span><div id=btns><button id=snd>🔊 声音</button> </div></div>
+<div id=hint>画面猜想（草稿）· 1 / 2 / 3 换一种猜法 · R 重播镜头 · M 声音开关 · 镜头走完后：点一下画面，鼠标看、WASD 游 · L 手电 · 4 / 5 / 6 清晰度</div>
+<div id=bar><div><h1 id=zn></h1><p id=mood></p></div><span class=sp></span><div id=btns><button id=snd>🔊 声音 M</button> </div></div>
+<div id=fps></div>
 <div id=err></div>
 <script type=module>
 const $ = (id) => document.getElementById(id);
@@ -122,7 +124,7 @@ const ZONES = {
       a: {
         label: 'A 毒沟',
         mood: '又窄又黑的沟，只有渗出来的毒液在发绿光。压抑、危险、不敢碰地面。（照《黑暗之魂 2》黑溪谷猜的）',
-        lamp: 0.55, dur: 16,
+        lamp: 0.8, dur: 16,
         audio: { f: 46, ratio: 1.414, cut: 260, noise: 0.5, notes: [92, 97.5, 138], gap: 7, thump: 2.4 },
         cam(t) {
           const cx = (z) => 9 * Math.sin(z * 0.021) + 4 * Math.sin(z * 0.047 + 1);
@@ -132,7 +134,7 @@ const ZONES = {
             yaw: Math.atan2(ax, 12) + 0.08 * Math.sin(t * 0.37), pitch: -0.2 + 0.2 * sm(2, 8, t) + 0.3 * sm(9, 15, t) };
         },
         wgsl: /*wgsl*/`
-const SIG = vec3f(0.075, 0.04, 0.085); const LDIR = vec3f(0.0, 1.0, 0.0); const LCOL = vec3f(0.0); const EXPO = 1.5;
+const SIG = vec3f(0.075, 0.04, 0.085); const LDIR = vec3f(0.0, 1.0, 0.0); const LCOL = vec3f(0.0); const EXPO = 2.3;
 fn cx(z: f32) -> f32 { return 9.0 * sin(z * 0.021) + 4.0 * sin(z * 0.047 + 1.0); }
 fn seep(xz: vec2f) -> f32 { return n2(xz * 0.1 + 3.0); }
 fn fh(xz: vec2f) -> f32 { let x = xz.x - cx(xz.y); return 1.7 * fbm2(xz * 0.13) + 0.025 * x * x - 0.9 * smoothstep(0.6, 0.72, seep(xz)); }
@@ -155,7 +157,7 @@ fn glowMask(p: vec3f) -> f32 { return smoothstep(0.56, 0.74, seep(p.xz)) * exp(-
 fn albedo(p: vec3f, n: vec3f, m: f32) -> vec3f {
   if (m > 4.5) { return vec3f(0.07, 0.06, 0.05) * (0.6 + 0.8 * n3(p * 1.5)); }
   if (m > 1.5) { return mix(vec3f(0.16, 0.07, 0.03), vec3f(0.05, 0.08, 0.1), step(0.5, h21(floor(p.xz / 5.0) + 9.0))) * (0.5 + n3(p * 6.0)); }
-  return vec3f(0.07, 0.07, 0.065) * (0.5 + 0.9 * n3(p * 1.7));
+  return vec3f(0.11, 0.11, 0.1) * (0.5 + 0.9 * n3(p * 1.7));
 }
 fn emis(p: vec3f, n: vec3f, m: f32) -> vec3f {
   if (m > 1.5) { return vec3f(0.0); }
@@ -164,7 +166,7 @@ fn emis(p: vec3f, n: vec3f, m: f32) -> vec3f {
   return vec3f(0.1, 0.6, 0.08) * (pool * (0.35 + 0.65 * n2(p.xz * 1.6 + u.cam.w * 0.25)) * (0.5 + 0.5 * n2(p.xz * 6.0)) + 0.2 * drip);
 }
 fn ambient(p: vec3f, n: vec3f) -> vec3f {
-  return vec3f(0.003, 0.006, 0.005) + vec3f(0.02, 0.13, 0.018) * glowMask(p) * (0.35 + 0.65 * clamp(0.5 - 0.5 * n.y, 0.0, 1.0));
+  return vec3f(0.02, 0.04, 0.032) + vec3f(0.025, 0.16, 0.022) * glowMask(p) * (0.35 + 0.65 * clamp(0.5 - 0.5 * n.y, 0.0, 1.0));
 }
 fn dens(p: vec3f) -> f32 { return 1.0 + 2.5 * exp(-max(p.y - fh(p.xz), 0.0) * 0.5); }
 fn scatter(p: vec3f, rd: vec3f) -> vec3f { return vec3f(0.002, 0.004, 0.003) + vec3f(0.005, 0.04, 0.006) * glowMask(p); }
@@ -217,7 +219,7 @@ fn scatter(p: vec3f, rd: vec3f) -> vec3f { return vec3f(0.045, 0.06, 0.016) * (0
       c: {
         label: 'C 死湖',
         mood: '翻过一道坡，海底下面还有一片一动不动的浑浊的"湖"，湖面飘着薄雾，岸边一圈黄色的结壳和死掉的东西。诡异、安静、像禁地。（真实存在：墨西哥湾的海底盐水湖）',
-        lamp: 0.45, dur: 18,
+        lamp: 0.8, dur: 18,
         audio: { f: 65.4, ratio: 2.0, cut: 200, noise: 0.15, notes: [1046.5, 1174.7, 1318.5, 1480], gap: 9, thump: 0, glass: 1318.5 },
         cam(t) {
           const s = sm(0, 18, t) * 0.5 + 0.5 * t / 18, z = -6 + 46 * s;
@@ -225,7 +227,7 @@ fn scatter(p: vec3f, rd: vec3f) -> vec3f { return vec3f(0.045, 0.06, 0.016) * (0
             yaw: 0.06 * Math.sin(t * 0.4), pitch: 0.25 * (1 - sm(2, 8, t)) - 0.38 * sm(5, 10, t) + 0.3 * sm(12, 18, t) };
         },
         wgsl: /*wgsl*/`
-const SIG = vec3f(0.05, 0.034, 0.04); const LDIR = vec3f(-0.25, 0.94, 0.22); const LCOL = vec3f(0.1, 0.17, 0.2) * 0.8; const EXPO = 1.6;
+const SIG = vec3f(0.05, 0.034, 0.04); const LDIR = vec3f(-0.25, 0.94, 0.22); const LCOL = vec3f(0.1, 0.17, 0.2) * 2.2; const EXPO = 2.3;
 const LAKE = -2.5;
 fn basin(xz: vec2f) -> f32 { return smoothstep(58.0, 24.0, length((xz - vec2f(0.0, 88.0)) * vec2f(0.8, 1.0))); }
 fn fh(xz: vec2f) -> f32 { return 6.0 * fbm2(xz * 0.03) + 7.0 * exp(-pow((xz.y - 17.0) / 7.0, 2.0)) - 9.5 * basin(xz); }
@@ -248,11 +250,11 @@ fn albedo(p: vec3f, n: vec3f, m: f32) -> vec3f {
   if (m > 2.5) { return vec3f(0.6, 0.58, 0.45) * (0.7 + 0.4 * n3(p * 5.0)); }
   if (m > 1.5) { return mix(vec3f(0.22, 0.09, 0.03), vec3f(0.06, 0.1, 0.13), step(0.5, h21(floor(p.xz / 5.0) + 9.0))) * (0.5 + n3(p * 6.0)); }
   let crust = smoothstep(1.6, 0.0, abs(fh(p.xz) - LAKE - 0.4)) * (0.5 + 0.5 * n2(p.xz * 1.3));
-  return mix(vec3f(0.06, 0.065, 0.07) * (0.6 + 0.8 * n3(p * 1.7)), vec3f(0.5, 0.42, 0.1), crust);
+  return mix(vec3f(0.1, 0.105, 0.11) * (0.6 + 0.8 * n3(p * 1.7)), vec3f(0.5, 0.42, 0.1), crust);
 }
 fn emis(p: vec3f, n: vec3f, m: f32) -> vec3f { if (m > 3.5 && m < 4.5) { return vec3f(0.02, 0.035, 0.015); } return vec3f(0.0); }
 fn ambient(p: vec3f, n: vec3f) -> vec3f {
-  return mix(vec3f(0.004, 0.006, 0.007), vec3f(0.03, 0.045, 0.055), 0.5 + 0.5 * n.y) + vec3f(0.03, 0.045, 0.02) * basin(p.xz) * exp(-max(p.y - LAKE, 0.0) * 0.12);
+  return mix(vec3f(0.012, 0.018, 0.02), vec3f(0.07, 0.1, 0.12), 0.5 + 0.5 * n.y) + vec3f(0.06, 0.09, 0.04) * basin(p.xz) * exp(-max(p.y - LAKE, 0.0) * 0.12);
 }
 fn mist(p: vec3f) -> f32 { return basin(p.xz) * smoothstep(3.2, 0.2, p.y - LAKE) * (0.35 + 0.9 * n3(vec3f(p.x * 0.09 + u.cam.w * 0.03, p.y * 0.5, p.z * 0.09))); }
 fn dens(p: vec3f) -> f32 { return 1.0 + 7.0 * mist(p); }
@@ -326,7 +328,7 @@ fn snow(ro: vec3f, rd: vec3f, tmax: f32) -> f32 {
   for (var i = 0; i < N; i++) {
     let x = ro + rd * (f32(i) + jit) * dt;
     let st = exp(-SIG * dens(x) * dt);
-    acc += T * (scatter(x, rd) + lampAt(x).rgb * 0.3) * (1.0 - st);
+    acc += T * (scatter(x, rd) + lampAt(x).rgb * 0.1) * (1.0 - st);
     T *= st;
   }
   col = col * T + acc;
@@ -345,13 +347,13 @@ fn snow(ro: vec3f, rd: vec3f, tmax: f32) -> f32 {
 // page
 // ============================================================================
 const zKey = ZONES[Q.get('z')] ? Q.get('z') : 'polluted', zone = ZONES[zKey];
-const vKey = zone.guesses[Q.get('v')] ? Q.get('v') : Object.keys(zone.guesses)[0], G = zone.guesses[vKey];
-$('zn').textContent = zone.name + ' · ' + G.label; $('mood').textContent = G.mood;
-const go = (v) => { const q = new URLSearchParams(location.search); q.set('z', zKey); q.set('v', v); location.search = q; };
+let vKey = zone.guesses[Q.get('v')] ? Q.get('v') : Object.keys(zone.guesses)[0], G = zone.guesses[vKey];
+let go = () => {};
+const vBtn = {};
 for (const [k, g] of Object.entries(zone.guesses)) {
-  const b = document.createElement('button'); b.textContent = g.label; if (k === vKey) b.className = 'on'; b.onclick = () => go(k); $('btns').append(b, ' ');
+  const b = document.createElement('button'); b.textContent = g.label; b.onclick = () => go(k); $('btns').append(b, ' '); vBtn[k] = b;
 }
-if (SHOT) { $('bar').style.display = 'none'; $('hint').style.display = 'none'; }
+if (SHOT) { $('bar').style.display = 'none'; $('hint').style.display = 'none'; $('fps').style.display = 'none'; }
 
 if (!navigator.gpu) fail('这个页面需要 WebGPU：请用电脑上最新的 Chrome、Edge 或 Safari 打开。');
 const adapter = await navigator.gpu.requestAdapter({ powerPreference: 'high-performance' });
@@ -359,12 +361,24 @@ if (!adapter) fail('没有找到可用的显卡（WebGPU）。');
 const device = await adapter.requestDevice();
 const canvas = $('cv'), ctx = canvas.getContext('webgpu'), FMT = navigator.gpu.getPreferredCanvasFormat();
 ctx.configure({ device, format: FMT, alphaMode: 'opaque' });
-const mod = device.createShaderModule({ code: COMMON + G.wgsl + RENDER });
-const errs = (await mod.getCompilationInfo()).messages.filter((m) => m.type === 'error');
-if (errs.length) { console.error(errs.map((m) => m.lineNum + ':' + m.linePos + ' ' + m.message).join('\n')); fail('着色器错误：' + errs[0].lineNum + ' ' + errs[0].message); }
-const pipeline = device.createRenderPipeline({ layout: 'auto', vertex: { module: mod, entryPoint: 'vs' }, fragment: { module: mod, entryPoint: 'fs', targets: [{ format: FMT }] } });
 const ubuf = device.createBuffer({ size: 80, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
-const bind = device.createBindGroup({ layout: pipeline.getBindGroupLayout(0), entries: [{ binding: 0, resource: { buffer: ubuf } }] });
+let pipeline = null, bind = null;
+const built = {};
+// compile one guess (kept, so switching back is instant) and make it the current one
+async function load(k) {
+  if (!built[k]) {
+    const mod = device.createShaderModule({ code: COMMON + zone.guesses[k].wgsl + RENDER });
+    let errs = []; try { errs = (await mod.getCompilationInfo()).messages.filter((m) => m.type === 'error'); } catch (e) { /* some drivers drop this call; pipeline creation below still reports errors */ }
+    if (errs.length) { console.error(errs.map((m) => m.lineNum + ':' + m.linePos + ' ' + m.message).join('\n')); fail('着色器错误：' + errs[0].lineNum + ' ' + errs[0].message); }
+    const p = await device.createRenderPipelineAsync({ layout: 'auto', vertex: { module: mod, entryPoint: 'vs' }, fragment: { module: mod, entryPoint: 'fs', targets: [{ format: FMT }] } });
+    built[k] = { p, b: device.createBindGroup({ layout: p.getBindGroupLayout(0), entries: [{ binding: 0, resource: { buffer: ubuf } }] }) };
+  }
+  vKey = k; G = zone.guesses[k]; pipeline = built[k].p; bind = built[k].b;
+  $('zn').textContent = zone.name + ' · ' + G.label; $('mood').textContent = G.mood;
+  for (const [n, b] of Object.entries(vBtn)) b.className = n === k ? 'on' : '';
+  history.replaceState(null, '', '?z=' + zKey + '&v=' + k);
+}
+await load(vKey);
 const UD = new Float32Array(20);
 
 let W = 960, H = 540, scale = +(Q.get('s') || 0.75), tOut = null, frame = 0;
@@ -415,10 +429,15 @@ if (SHOT) {
   document.title = 'READY';
 } else {
   // a rough synthesised ambience for each guess (drone, low rumble, sparse notes): only a sketch of the mood, not music
-  let ac = null;
-  $('snd').onclick = () => {
-    if (ac) { ac.close(); ac = null; $('snd').className = ''; return; }
-    $('snd').className = 'on';
+  // sound is on by default; browsers only let it start after the first key press or click
+  let ac = null, wantSound = Q.get('snd') !== '0';
+  const stopAudio = () => { if (ac) { ac.close(); ac = null; } };
+  const syncSnd = () => { $('snd').className = wantSound ? 'on' : ''; if (wantSound && !ac) startAudio(); if (!wantSound) stopAudio(); };
+  const toggleSnd = () => { wantSound = !wantSound; syncSnd(); };
+  $('snd').onclick = toggleSnd; $('snd').className = wantSound ? 'on' : '';
+  addEventListener('pointerdown', () => { if (wantSound && !ac) startAudio(); });
+  go = async (k) => { if (k === vKey) return; await load(k); t0 = performance.now(); free = false; stopAudio(); syncSnd(); };
+  function startAudio() {
     const A = G.audio; ac = new AudioContext();
     const out = ac.createGain(); out.gain.value = 0.6; out.connect(ac.destination);
     const dl = ac.createDelay(2); dl.delayTime.value = 0.83; const fb = ac.createGain(); fb.gain.value = 0.55; dl.connect(fb); fb.connect(dl); dl.connect(out);
@@ -448,10 +467,11 @@ if (SHOT) {
         o.connect(gn); gn.connect(out); o.start(t); o.stop(t + 0.8); setTimeout(th, A.thump * 1000); };
       setTimeout(th, 1500);
     }
-  };
+  }
   addEventListener('keydown', (e) => {
     keys[e.code] = true;
-    if (e.code === 'Digit1' || e.code === 'Digit2' || e.code === 'Digit3') { const k = Object.keys(zone.guesses)[+e.code.slice(5) - 1]; if (k && k !== vKey) go(k); }
+    if (e.code === 'KeyM') toggleSnd(); else if (wantSound && !ac) startAudio();
+    if (e.code === 'Digit1' || e.code === 'Digit2' || e.code === 'Digit3') { const k = Object.keys(zone.guesses)[+e.code.slice(5) - 1]; if (k) go(k); }
     if (e.code === 'KeyR') { t0 = performance.now(); free = false; }
     if (e.code === 'KeyL') lampOn = !lampOn;
     if (e.code === 'Digit4') { scale = 1; resize(); } if (e.code === 'Digit5') { scale = 0.75; resize(); } if (e.code === 'Digit6') { scale = 0.5; resize(); }
@@ -462,7 +482,7 @@ if (SHOT) {
     if (document.pointerLockElement !== canvas || !free) return;
     cam.yaw += e.movementX * 0.0022; cam.pitch = Math.max(-1.45, Math.min(1.45, cam.pitch - e.movementY * 0.0022));
   });
-  let last = performance.now();
+  let last = performance.now(), fpsN = 0, fpsT = last;
   const tick = (now) => {
     const dt = Math.min(0.1, (now - last) / 1000); last = now; const t = (now - t0) / 1000;
     if (!free) { Object.assign(cam, G.cam(Math.min(t, G.dur))); if (t > G.dur) free = true; }
@@ -472,6 +492,7 @@ if (SHOT) {
       cam.x += (sy * cp * fw + cy * st) * sp; cam.z += (cy * cp * fw - sy * st) * sp; cam.y += Math.sin(cam.pitch) * fw * sp;
     }
     draw(t);
+    fpsN++; if (now - fpsT > 500) { $('fps').textContent = Math.round(fpsN * 1000 / (now - fpsT)) + ' 帧/秒 · ' + W + '×' + H; fpsN = 0; fpsT = now; }
     requestAnimationFrame(tick);
   };
   requestAnimationFrame(tick);
