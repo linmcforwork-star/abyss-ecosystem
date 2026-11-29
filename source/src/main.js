@@ -427,6 +427,8 @@ let hud = false;
 // reactions of the scene to the swimmer. FXM: which are on (1 kelp pushed aside, 2 particle streaks, 4 sand puffs; keys 7 8 9 in developer mode).
 // DEVFAST: developer mode is on (eco.js), which is the only place Shift still sprints
 let FXM = 7, DEVFAST = false, wkT = 0, wpx = 0, wpy = 0, wpz = 0, wkx = 0, wky = 0, wkz = 0, wks = 0, svx = 0, svy = 0, svz = 0, pufT = 0, pufI = 0;
+// the curious fish of npc.js (?npc): on or off, and the three bubbles of its jolt (a size of 0 hides one), drawn with the bubble pipeline
+const NPC_ON = /[?&]npc\b/.test(location.search), NPCB = new Float32Array(3 * 8), ibNpcB = NPC_ON ? buf(NPCB, BU.VERTEX) : null;
 const NPUF = 32, PUF = new Float32Array(NPUF * 8).fill(-1e3), ibPuf = buf(PUF, BU.VERTEX);
 let kf = 0, kb = 0, kl = 0, kr = 0, ku = 0, kd = 0, ks = 0, mdx = 0, mdy = 0, lkx = 0, lky = 0, l2x = 0, l2y = 0, hN = 0, hMax = 0, hMin = 1e9, hPer = 1e9, hLate = 0, hTot = 0, tId = -1, tN = 0, tx0 = 0, ty0 = 0, tx = 0, ty = 0;
 const TANH = 0.6, NEAR = 0.1, EXPO = 0.62, RAYS = 0.54;
@@ -569,6 +571,7 @@ function render() {
   r.setPipeline(pSurf); r.draw(4);
   r.setPipeline(pBack); r.draw(4);
   r.setPipeline(pBub); r.setVertexBuffer(0, ibBubbles); r.draw(4, nBub);
+  if (NPC_ON) { r.setPipeline(pBub); r.setVertexBuffer(0, ibNpcB); r.draw(4, 3); }
   if (FXM & 4) { r.setPipeline(pPuf); r.setVertexBuffer(0, ibPuf); r.draw(4, NPUF); }
   r.setPipeline(pGl); r.setVertexBuffer(0, ibGl); r.draw(4, nGl);
   r.setPipeline(pSnow); r.setVertexBuffer(0, ibSnowB); r.draw(4, nSnow);

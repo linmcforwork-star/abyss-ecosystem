@@ -289,12 +289,13 @@ function ecoFrame(dtIn) {
   const ca = ecoT * 0.01; CUR[0] = cos(ca) * 0.1; CUR[2] = sin(ca) * 0.1;
   const cx = F[CX], cy = F[CY], cz = F[CZ];
   for (let g = 0; g < nG; g++) groupStep(g, dt);
+  npcStep(dtIn);
   for (let i = 0; i < nA; i++) {
     // far from the diver: every 4th frame is enough
     const far = d2(i, cx, cy, cz) > 4900;
     if (far && (frameN + i) % 4) continue;
     const st = far ? dt * 4 : dt;
-    if (FROZ[i]) { BEAT[i] = 0.5; continue; } // (dev: held still for a portrait)
+    if (FROZ[i]) { if (FROZ[i] < 2) BEAT[i] = 0.5; continue; } // held still for a portrait (dev), or 2: moved by npc.js
     switch (SP[i]) {
       case 0: clown(i, st); break; case 1: chromis(i, st); break; case 2: cleaner(i, st); break;
       case 3: case 4: case 6: grouper(i, st); break; case 5: trout(i, st); break; case 7: shark(i, st); break; case 8: moray(i, st); break; case 9: manta(i); break;
