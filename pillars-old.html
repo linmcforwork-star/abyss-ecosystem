@@ -1,0 +1,1200 @@
+<!doctype html>
+<html lang=zh-CN>
+<head>
+<meta charset=utf-8>
+<title>巨柱区 · 试验场景</title>
+<meta name=viewport content="width=device-width,initial-scale=1">
+<!--
+  Standalone experiment: the giant-pillar hall (巨柱区).
+  Tests ONE thing: coming out of the side tunnel (from the blue hole) into a hall of huge rig legs,
+  the camera tilting up to the crossing pipe lattice with kelp and light from above.
+  It shares no code with index.html and can be deleted on its own.
+  Rendering: one WebGPU ray-marched pass for rock, legs and pipes (signed distance fields), a raster pass
+  for kelp and fish into the same targets, then a composite pass that integrates fog and light shafts.
+  Keys: mouse look, WASD swim, Q/E down/up, Shift faster, L lamp, Space skips the intro, R replays it,
+        P performance line, 1/2/3 quality high/medium/low.
+  URL: ?q=0|1|2 quality, ?shot=1&cam=x,y,z,yaw,pitch&t=seconds (still frames for reviews), ?intro=seconds
+-->
+<style>
+html, body { margin: 0; height: 100%; overflow: hidden; background: #02090c; color: #dff6f4;
+  font: 15px/1.5 system-ui, -apple-system, "PingFang SC", sans-serif; -webkit-user-select: none; user-select: none; }
+canvas { position: fixed; inset: 0; width: 100%; height: 100%; display: block; cursor: crosshair; }
+#start { position: fixed; inset: 0; display: grid; place-content: center; justify-items: center; gap: 18px;
+  background: radial-gradient(#06222a, #010608 75%); text-align: center; transition: opacity 1.2s; z-index: 3; }
+#start h1 { margin: 0; font: 400 44px/1.2 "Songti SC", "STSong", "Noto Serif CJK SC", "Source Han Serif SC", serif; letter-spacing: .35em; }
+#start p { margin: 0; opacity: .75; max-width: 34em; }
+#start button { margin-top: 10px; padding: 12px 34px; border: 1px solid #9fd8d488; background: #0b2c3088; color: #e8fffd;
+  font: inherit; letter-spacing: .2em; cursor: pointer; border-radius: 2px; }
+#start button:hover { background: #134a50aa; }
+#start.hide { opacity: 0; pointer-events: none; }
+#title { position: fixed; left: 0; right: 0; top: 40%; display: flex; align-items: center; justify-content: center; gap: 28px;
+  opacity: 0; transition: opacity 2.2s ease; pointer-events: none; z-index: 2; }
+#title.on { opacity: 1; }
+#title span { font: 400 40px/1 "Songti SC", "STSong", "Noto Serif CJK SC", "Source Han Serif SC", serif; letter-spacing: .5em;
+  padding-left: .5em; color: #f1f6ee; text-shadow: 0 0 18px #000a, 0 0 2px #000; }
+#title i { display: block; width: 22vw; height: 1px; }
+#title i:first-child { background: linear-gradient(90deg, #fff0, #f1f6eecc); }
+#title i:last-child { background: linear-gradient(90deg, #f1f6eecc, #fff0); }
+#hint { position: fixed; left: 16px; bottom: 12px; font-size: 13px; opacity: 0; transition: opacity 1.5s; text-shadow: 0 1px 3px #000; z-index: 2; }
+#hint.on { opacity: .6; }
+#perf { position: fixed; left: 8px; top: 6px; font: 12px/1.4 ui-monospace, Menlo, monospace; text-shadow: 0 1px 2px #000; z-index: 2; white-space: pre; }
+#err { position: fixed; inset: 0; display: none; place-content: center; text-align: center; padding: 2em; background: #010608; z-index: 4; }
+</style>
+</head>
+<body>
+<canvas id=cv></canvas>
+<div id=start>
+  <h1>巨柱区</h1>
+  <p>试验场景：从蓝洞侧面的隧道游出来，进入巨柱大厅。<br>开头约 35 秒是自动镜头，按空格可以跳过，之后用鼠标和 WASD 自由游动。</p>
+  <button id=go>开始</button>
+</div>
+<div id=title><i></i><span>巨柱区</span><i></i></div>
+<div id=hint>鼠标 看 · WASD 游 · Q / E 下 / 上 · Shift 快 · L 手电 · R 重播开头 · P 性能 · 1 / 2 / 3 画质 高 / 中 / 低</div>
+<div id=perf></div>
+<div id=err></div>
+<script type=module>
+// ============================================================================
+// scene constants (metres). Surface y = 0. The hall wall is the plane z = 0, the hall is z > 0.
+// ============================================================================
+const TUN_Y = -80;                              // tunnel axis height, it opens into the hall at z = 0
+const Q = new URLSearchParams(location.search);
+const SHOT = Q.has('shot');
+const $ = (id) => document.getElementById(id);
+const fail = (m) => { $('err').style.display = 'grid'; $('err').textContent = m; throw new Error(m); };
+
+// quality: march steps, fog steps, shadow steps, surface detail, kelp share, resolution scale
+const QUAL = [
+  { name: '高', march: 120, fog: 28, shadow: 14, detail: 1, kelp: 1, scale: 1.0 },
+  { name: '中', march: 90, fog: 18, shadow: 8, detail: 1, kelp: 0.7, scale: 0.8 },
+  { name: '低', march: 64, fog: 12, shadow: 0, detail: 0, kelp: 0.45, scale: 0.6 },
+];
+let qi = Q.has('q') ? +Q.get('q') : 1;
+
+// ============================================================================
+// hash shared by the shader and the CPU (collision, kelp placement); f32 maths so both agree
+// ============================================================================
+const f = Math.fround, fr = (x) => f(x - Math.floor(x));
+function h31(x, y, z) {
+  let a = fr(f(x * f(0.1031))), b = fr(f(y * f(0.1031))), c = fr(f(z * f(0.1031)));
+  const d = f(f(a * f(c + 31.32)) + f(b * f(b + 31.32)) + f(c * f(a + 31.32)));
+  a = f(a + d); b = f(b + d); c = f(c + d);
+  return fr(f(f(a + b) * c));
+}
+const hc = (a, b, c) => h31(a * 1.7 + 0.3, b * 2.3 + 0.9, c * 1.3 + 0.5);
+// ============================================================================
+// the structure. Words used here (the user's): 桩柱 = the thick upright columns, 管网 = the thin pipes
+// between them. Everything is a list of tapered capsules [a, ra, b, rb].
+// From the tunnel mouth forward (+z):
+//   z < 95    two or three thick columns, NO pipes between them; overhead a regular diamond net
+//   95..190   pipes appear in a flat layer below eye level (like a floor), few at first, then denser
+//   150..250  the layer gets diagonals, vertical pipes start, a second layer above eye level
+//   200..330  vertical pipe planes: side walls (y-z) and facing nets (x-z); a facing net with a hole
+//             punched through (broken pipes bent away), further on a second, bigger hole
+// Angles are kept to 0 / 45 / 90 degrees: asymmetric, but not random.
+// ============================================================================
+let rs = 11;
+const rnd = () => { rs = (rs * 16807) % 2147483647; return rs / 2147483647; };
+const V = {
+  add: (a, b) => [a[0] + b[0], a[1] + b[1], a[2] + b[2]], sub: (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]],
+  mul: (a, s) => [a[0] * s, a[1] * s, a[2] * s], lerp: (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t],
+  len: (a) => Math.hypot(a[0], a[1], a[2]), norm: (a) => { const l = Math.hypot(a[0], a[1], a[2]) || 1; return [a[0] / l, a[1] / l, a[2] / l]; },
+};
+const smj = (a, b, x) => { const k = Math.min(Math.max((x - a) / (b - a), 0), 1); return k * k * (3 - 2 * k); };
+const SEG = [], KIND = [];
+const seg = (a, ra, b, rb, kind) => { SEG.push([a, ra, b, rb]); KIND.push(kind); };
+const COLS = [];
+function column(x, z, r, tilt = 0) {
+  // tilt (degrees): the top leans to +x, from the tunnel it reads top right to bottom left
+  const c = { x, z, r, tx: Math.tan(tilt * Math.PI / 180) };
+  c.at = (y) => [c.x + c.tx * (y - TUN_Y), y, c.z];
+  COLS.push(c); seg(c.at(-226), r * 1.06, c.at(6), r * 0.9, 'col'); return c;
+}
+// overhead: an octahedron on each column (two square pyramids base to base, an X across the middle square)
+function octa(c) {
+  const yc = -41 + (rnd() - 0.5) * 8, hh = 15 + rnd() * 5, s = 9 + rnd() * 4 + c.r * 0.6, th = (rnd() < 0.5 ? 0 : 0.25) * Math.PI;
+  const r = 0.5 + 0.05 * c.r;
+  const A = c.at(yc + hh), B = c.at(yc - hh), C = c.at(yc);
+  const P = [0, 1, 2, 3].map((k) => [C[0] + s * Math.cos(th + k * Math.PI / 2), yc, C[2] + s * Math.sin(th + k * Math.PI / 2)]);
+  for (let k = 0; k < 4; k++) { seg(P[k], r, P[(k + 1) % 4], r, 'oct'); seg(P[k], r, A, r * 0.9, 'oct'); seg(P[k], r, B, r * 0.9, 'oct'); }
+  seg(P[0], r * 0.85, P[2], r * 0.85, 'oct'); seg(P[1], r * 0.85, P[3], r * 0.85, 'oct');
+  c.apex = A;
+}
+// a pipe cut by a round hole in its plane: the pieces outside stay, the broken ends are bent toward n
+function holedPipe(P, u0, y0, u1, y1, r, hole, n, kind) {
+  const R = hole.R * (0.85 + 0.3 * rnd());
+  const du = u1 - u0, dy = y1 - y0, L2 = du * du + dy * dy;
+  const fu = u0 - hole.u, fy = y0 - hole.y, B2 = fu * du + fy * dy, Cc = fu * fu + fy * fy - R * R, disc = B2 * B2 - L2 * Cc;
+  const whole = () => seg(P(u0, y0), r, P(u1, y1), r, kind);
+  if (disc <= 0) return whole();
+  const sq = Math.sqrt(disc), t1 = (-B2 - sq) / L2, t2 = (-B2 + sq) / L2;
+  if (t2 <= 0 || t1 >= 1) return whole();
+  const d3 = V.norm(V.sub(P(u1, y1), P(u0, y0)));
+  const end = (t, inward) => {   // bent in two steps, like a pipe pushed through
+    const p = P(u0 + du * t, y0 + dy * t), len = 1.8 + 2.4 * rnd(), ang = (55 + 25 * rnd()) * Math.PI / 180;
+    const k1 = V.norm(V.add(V.mul(inward, Math.cos(ang * 0.4)), V.mul(n, Math.sin(ang * 0.4))));
+    const m = V.add(p, V.mul(k1, len * 0.4));
+    const k2 = V.norm(V.add(V.mul(inward, Math.cos(ang)), V.mul(n, Math.sin(ang))));
+    seg(p, r, m, r * 0.95, kind); seg(m, r * 0.95, V.add(m, V.mul(k2, len * 0.6)), r * 0.8, kind);
+  };
+  if (t1 > 0) { seg(P(u0, y0), r, P(u0 + du * t1, y0 + dy * t1), r, kind); end(t1, d3); }
+  if (t2 < 1) { seg(P(u0 + du * t2, y0 + dy * t2), r, P(u1, y1), r, kind); end(t2, V.mul(d3, -1)); }
+}
+// a vertical pipe net between two columns, facing the swimmer (x-z plane of the user's axes)
+function facingNet(ca, cb, yt, yb, sp, hole) {
+  const a = ca.at(yb), b = cb.at(yb);
+  const W = Math.hypot(b[0] - a[0], b[2] - a[2]), e = [(b[0] - a[0]) / W, 0, (b[2] - a[2]) / W];
+  let n = [-e[2], 0, e[0]]; if (n[2] < 0) n = V.mul(n, -1);   // the thing went through toward +z
+  const P = (U, Y) => [a[0] + e[0] * U, Y, a[2] + e[2] * U];
+  const h = { u: hole.u * W, y: hole.y, R: hole.R };
+  seg(P(0, yt), 0.85, P(W, yt), 0.85, 'frame'); seg(P(0, yb), 0.85, P(W, yb), 0.85, 'frame');
+  for (let u = sp; u < W - sp * 0.5; u += sp) holedPipe(P, u, yb, u, yt, 0.4, h, n, 'net');
+  for (let y = yb + sp; y < yt - sp * 0.5; y += sp) holedPipe(P, 0, y, W, y, 0.4, h, n, 'net');
+  // 45 degree braces in the outer bays only
+  holedPipe(P, 0, yt, yt - yb, yb, 0.6, h, n, 'net'); holedPipe(P, W, yt, W - (yt - yb), yb, 0.6, h, n, 'net');
+}
+
+// ---- the columns. Near the mouth: C1 thick, C2 leaning, C3 thinner and further back
+// (the user: a column should be at least half the screen wide when you come out, and one must stand right in
+// front of the mouth, in the middle of the view; radii of 11 - 18 m)
+const C1 = column(1, 48, 18), C1b = column(52, 74, 15), C2 = column(-48, 80, 13, 10), C3 = column(86, 124, 11);
+const C4 = column(-62, 144, 14), C5 = column(36, 162, 12), C6 = column(88, 194, 11, 8), C7 = column(-42, 202, 11.5),
+  C8 = column(48, 228, 12), N1a = column(-36, 256, 11), N1b = column(48, 262, 11.5),
+  C9 = column(-76, 292, 10.5), C10 = column(90, 286, 11, 9), N2a = column(-32, 318, 11), N2b = column(52, 312, 10.5);
+// distant columns at the sides, in the fog
+const HERO = COLS.length;
+for (let tries = 0; tries < 400 && COLS.length < HERO + 22; tries++) {
+  const x = -140 + rnd() * 280, z = 26 + rnd() * 334;
+  if (Math.abs(x - 6) < 104 && z < 345) continue;
+  if (COLS.some((c) => Math.hypot(c.x - x, c.z - z) < 50)) continue;
+  column(x, z, 7 + rnd() * 4, rnd() < 0.3 ? 5 + rnd() * 5 : 0);
+}
+// ---- overhead: one big continuous jacket lattice. Neighbouring columns are joined by braced panels
+// (horizontals at three levels, an X of diagonals in each bay), all above eye level, so looking up the
+// diagonals of panels running in different directions cross into a diamond pattern
+const LV = [-12, -32, -54], PAIRS = new Set();
+for (const c of COLS) {
+  const near = COLS.filter((d) => d !== c).map((d) => [Math.hypot(d.x - c.x, d.z - c.z), d]).sort((a, b) => a[0] - b[0]);
+  near.slice(0, 3).forEach(([dist, d]) => { if (dist < 92) PAIRS.add(COLS.indexOf(c) < COLS.indexOf(d) ? c.x + ',' + c.z + '|' + d.x + ',' + d.z : d.x + ',' + d.z + '|' + c.x + ',' + c.z); });
+}
+const colAt = (k) => COLS.find((c) => c.x + ',' + c.z === k);
+for (const k of PAIRS) {
+  const [a, b] = k.split('|').map(colAt);
+  LV.forEach((y) => seg(a.at(y), 0.7, b.at(y), 0.7, 'up'));
+  for (let i = 0; i + 1 < LV.length; i++) {
+    seg(a.at(LV[i]), 0.55, b.at(LV[i + 1]), 0.55, 'up'); seg(a.at(LV[i + 1]), 0.55, b.at(LV[i]), 0.55, 'up');
+  }
+}
+
+// whatever punched the holes came this way: a channel through both holes where no pipe survived
+const H1 = [5.3, -80, 258], H2 = [4.6, -86, 315.5];
+function pathDist(p) {
+  const d = V.sub(H2, H1), t = Math.max(-1.2, Math.min(1.5, ((p[0] - H1[0]) * d[0] + (p[1] - H1[1]) * d[1] + (p[2] - H1[2]) * d[2]) / (d[0] ** 2 + d[1] ** 2 + d[2] ** 2)));
+  const R = 7 + 5 * smj(0, 1, t);
+  return V.len(V.sub(p, V.add(H1, V.mul(d, t)))) - R;
+}
+// ---- the pipe layers. A grid of nodes 10 m apart; each grid pipe is present with a probability that rises
+// with z; only pieces that are joined to a column (directly or through other pipes) are kept.
+function layer(y, x0, x1, z0, z1, sp, pOf, dOf, r, kind) {
+  const ni = Math.round((x1 - x0) / sp), nj = Math.round((z1 - z0) / sp), id = (i, j) => i + j * (ni + 1);
+  const P = (i, j) => [x0 + i * sp, y, z0 + j * sp];
+  const par = new Int32Array((ni + 1) * (nj + 1)).map((_, k) => k);
+  const find = (k) => { while (par[k] !== k) k = par[k] = par[par[k]]; return k; };
+  const E = [];
+  const edge = (i, j, i2, j2, zc, p) => { if (rnd() < p && pathDist(V.lerp(P(i, j), P(i2, j2), 0.5)) > 0) { E.push([i, j, i2, j2]); par[find(id(i, j))] = find(id(i2, j2)); } };
+  for (let j = 0; j <= nj; j++) for (let i = 0; i <= ni; i++) {
+    const z = z0 + j * sp;
+    if (i < ni) edge(i, j, i + 1, j, z, pOf(z));
+    if (j < nj) edge(i, j, i, j + 1, z + sp / 2, pOf(z + sp / 2));
+    if (i < ni && j < nj) { const pd = dOf(z + sp / 2); if (rnd() < 0.5) edge(i, j, i + 1, j + 1, z, pd); else edge(i + 1, j, i, j + 1, z, pd); }
+  }
+  const anchored = new Set();
+  for (let j = 0; j <= nj; j++) for (let i = 0; i <= ni; i++) {
+    const p = P(i, j);
+    if (COLS.some((c) => Math.hypot(c.at(y)[0] - p[0], c.z - p[2]) < c.r + sp * 0.75)) anchored.add(find(id(i, j)));
+  }
+  const keep = [];
+  for (const [i, j, i2, j2] of E) if (anchored.has(find(id(i, j)))) { seg(P(i, j), r, P(i2, j2), r, kind); keep.push([i, j], [i2, j2]); }
+  return { P, keep };
+}
+const LOW = -94, HIGH = -62;
+const low = layer(LOW, -70, 90, 96, 336, 10, (z) => 0.06 + 0.8 * smj(100, 230, z), (z) => 0.55 * smj(150, 240, z), 0.55, 'pipe');
+const high = layer(HIGH, -70, 90, 176, 336, 10, (z) => 0.7 * smj(190, 280, z), (z) => 0.45 * smj(220, 300, z), 0.5, 'pipe');
+// vertical pipes from the floor layer up to the upper one, at joints, more of them further in
+{ const seen = new Set(), up = new Set(high.keep.map((n) => high.P(...n)).map((p) => p[0] + ',' + p[2]));
+  for (const [i, j] of low.keep) {
+    const k = i + ',' + j; if (seen.has(k)) continue; seen.add(k);
+    const p = low.P(i, j);
+    if (!up.has(p[0] + ',' + p[2])) continue;   // only where both layers have a joint
+    if (rnd() < 0.55 * smj(160, 260, p[2]) && pathDist([p[0], (LOW + HIGH) / 2, p[2]]) > 0) seg(p, 0.5, [p[0], HIGH, p[2]], 0.5, 'pipe');
+  }
+}
+// side walls (y-z planes): vertical nets along x = -30 and x = +42, from z 200 on, rows every 8 m
+function sideWall(x, z0, z1, yb, yt, sp) {
+  for (let y = yb; y <= yt + 0.1; y += 8) if (rnd() < 0.85) seg([x, y, z0], 0.45, [x, y, z1], 0.45, 'pipe');
+  for (let z = z0; z <= z1 + 0.1; z += sp) if (rnd() < 0.6 * smj(z0 - 20, z0 + 60, z)) seg([x, yb, z], 0.45, [x, yt, z], 0.45, 'pipe');
+  for (let z = z0; z + (yt - yb) <= z1; z += sp * 2) if (rnd() < 0.5 * smj(z0, z0 + 80, z)) seg([x, yb, z], 0.4, [x, yt, z + (yt - yb)], 0.4, 'pipe');
+}
+sideWall(-36, 202, 318, LOW, HIGH, 10); sideWall(48, 228, 312, LOW, HIGH, 10);
+// facing nets with the holes, x-z planes. First: a hole about 20 m across; second: bigger
+facingNet(N1a, N1b, -50, -110, 3.6, { u: 0.49, y: -80, R: 10 });
+facingNet(N2a, N2b, -48, -114, 3.4, { u: 0.42, y: -86, R: 14 });
+
+// ---- uniform grid for the shader (and the CPU): 8 m cells; each cell lists the capsules that come within
+// GM of it, so a point in an empty cell is at least GM + (distance to the cell's corner sphere) from anything
+const CELL = 8, GM = 5, G0 = [-176, -248, -8], GN = [44, 34, 50], GCOUNT = GN[0] * GN[1] * GN[2];
+function segDist(p, s) {
+  const [a, ra, b, rb] = s;
+  const pa = [p[0] - a[0], p[1] - a[1], p[2] - a[2]], ba = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
+  const h = Math.max(0, Math.min(1, (pa[0] * ba[0] + pa[1] * ba[1] + pa[2] * ba[2]) / (ba[0] * ba[0] + ba[1] * ba[1] + ba[2] * ba[2])));
+  return Math.hypot(pa[0] - ba[0] * h, pa[1] - ba[1] * h, pa[2] - ba[2] * h) - (ra + (rb - ra) * h);
+}
+const { GOFF, GIDX } = (() => {
+  const lists = new Map(), hd = CELL * Math.sqrt(3) / 2;
+  SEG.forEach((s, si) => {
+    const [a, ra, b, rb] = s, m = Math.max(ra, rb) + GM + hd;
+    const lo = [0, 1, 2].map((k) => Math.max(0, Math.floor((Math.min(a[k], b[k]) - m - G0[k]) / CELL)));
+    const hi = [0, 1, 2].map((k) => Math.min(GN[k] - 1, Math.floor((Math.max(a[k], b[k]) + m - G0[k]) / CELL)));
+    for (let z = lo[2]; z <= hi[2]; z++) for (let y = lo[1]; y <= hi[1]; y++) for (let x = lo[0]; x <= hi[0]; x++) {
+      const c = [G0[0] + (x + 0.5) * CELL, G0[1] + (y + 0.5) * CELL, G0[2] + (z + 0.5) * CELL];
+      if (segDist(c, s) > GM + hd) continue;
+      const id = x + GN[0] * (y + GN[1] * z);
+      let l = lists.get(id); if (!l) lists.set(id, l = []); l.push(si);
+    }
+  });
+  const GOFF = new Uint32Array(GCOUNT + 1); let n = 0;
+  for (let i = 0; i < GCOUNT; i++) { GOFF[i] = n; n += (lists.get(i) || []).length; }
+  GOFF[GCOUNT] = n;
+  const GIDX = new Uint32Array(Math.max(n, 1));
+  for (const [i, l] of lists) GIDX.set(l, GOFF[i]);
+  return { GOFF, GIDX };
+})();
+const SEGF = new Float32Array(SEG.length * 8);
+SEG.forEach(([a, ra, b, rb], i) => SEGF.set([...a, ra, ...b, rb], i * 8));
+function sdStruct(x, y, z) {
+  const g = [Math.floor((x - G0[0]) / CELL), Math.floor((y - G0[1]) / CELL), Math.floor((z - G0[2]) / CELL)];
+  if (g.some((v, k) => v < 0 || v >= GN[k])) return 50;
+  const id = g[0] + GN[0] * (g[1] + GN[1] * g[2]);
+  let d = 50;
+  for (let i = GOFF[id]; i < GOFF[id + 1]; i++) d = Math.min(d, segDist([x, y, z], SEG[GIDX[i]]));
+  return d;
+}
+
+// ---- sun shadow map: for each texel of a plane seen along the sun, the height of the highest thing above it
+const SMN = 1024, SM0 = [-200, -40], SMT = 0.5, SL = [0.3215 / 0.9186, 0.2297 / 0.9186];
+const SMAP = new Float32Array(SMN * SMN).fill(-1e4);
+for (const [a, ra, b, rb] of SEG) {
+  const L = V.len(V.sub(b, a)), st = Math.max(0.25, Math.min(1.0, Math.min(ra, rb) * 0.8)), n = Math.ceil(L / st);
+  for (let i = 0; i <= n; i++) {
+    const t = i / n, p = V.lerp(a, b, t);
+    if (p[1] < -210 || p[1] > 0) continue;
+    const rr = (ra + (rb - ra) * t) / SMT;
+    const gx = (p[0] - SL[0] * p[1] - SM0[0]) / SMT, gz = (p[2] - SL[1] * p[1] - SM0[1]) / SMT;
+    for (let z = Math.max(0, Math.floor(gz - rr)); z <= Math.min(SMN - 1, Math.ceil(gz + rr)); z++)
+      for (let x = Math.max(0, Math.floor(gx - rr)); x <= Math.min(SMN - 1, Math.ceil(gx + rr)); x++) {
+        if ((x + 0.5 - gx) ** 2 + (z + 0.5 - gz) ** 2 > rr * rr) continue;
+        const k = x + z * SMN; if (SMAP[k] < p[1]) SMAP[k] = p[1];
+      }
+  }
+}
+// the rock overhang above the tunnel mouth (top at -40, out to z = 45) keeps the sun off everything under it
+for (let z = 0; z < SMN; z++) { if (SM0[1] + (z + 0.5) * SMT - SL[1] * 40 > 45) break; for (let x = 0; x < SMN; x++) { const k = x + z * SMN; if (SMAP[k] < -40) SMAP[k] = -40; } }
+// tops of the columns at the surface, for the window in the surface and its mirror
+const COLF = new Float32Array(COLS.length * 4);
+COLS.forEach((c, i) => { const p = c.at(0); COLF.set([p[0], p[2], c.r * 0.92, c.tx], i * 4); });
+console.log('structure', SEG.length, 'capsules', GIDX.length, 'cell entries', COLS.length, 'columns');
+
+// ============================================================================
+// WGSL
+// ============================================================================
+const WGSL = /*wgsl*/`
+struct U { cam: vec4f, fwd: vec4f, rgt: vec4f, upv: vec4f, vp: mat4x4f, res: vec4f, q: vec4f, fx: vec4f, ey: vec4f, ly: vec4f };   // ly: upper lid, lower lid (1 = open; the upper one goes negative when it comes down past the middle)   // fx: saturation, bright memory, fade; ey: lids open, blur, ghost offset, ghost strength
+@group(0) @binding(0) var<uniform> u: U;
+
+const TUN_Y = ${TUN_Y}.0;
+const CELL = ${CELL}.0; const GM = ${GM}.0; const G0 = vec3f(${G0.join(', ')}); const GN = vec3i(${GN.join(', ')});
+const SMN = ${SMN}; const SM0 = vec2f(${SM0.join(', ')}); const SMT = ${SMT};
+const NC = ${COLS.length}u; const FC = vec3f(${C1.x}.0, -54.0, ${C1.z}.0); const FR = ${C1.r};
+@group(0) @binding(4) var<storage, read> goff: array<u32>;
+@group(0) @binding(5) var<storage, read> gidx: array<u32>;
+@group(0) @binding(6) var<storage, read> segs: array<vec4f>;
+@group(0) @binding(7) var smap: texture_2d<f32>;
+@group(0) @binding(8) var<storage, read> cols: array<vec4f>;
+const SUN = vec3f(0.3215, 0.9186, 0.2297);
+const SUNC = vec3f(2.3, 2.15, 1.85);
+const KL = vec3f(0.04, 0.024, 0.021);        // light lost per metre of depth, red first
+const SIG = vec3f(0.045, 0.025, 0.023);       // fog extinction per metre (legs readable to about 70-90 m)
+const WAMB = vec3f(0.08, 0.5, 0.55);          // light scattered by the water near the surface
+const LAMP = vec3f(1.0, 0.92, 0.8) * 0.85;    // the diving lamp
+const NEAR = 0.05;
+
+fn h31(p0: vec3f) -> f32 { var q = fract(p0 * 0.1031); q += dot(q, q.zyx + 31.32); return fract((q.x + q.y) * q.z); }
+fn hc(a: f32, b: f32, c: f32) -> f32 { return h31(vec3f(a * 1.7 + 0.3, b * 2.3 + 0.9, c * 1.3 + 0.5)); }
+fn h21(p: vec2f) -> f32 { var q = fract(vec3f(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
+fn n3(x: vec3f) -> f32 {
+  let i = floor(x); let f = fract(x); let w = f * f * (3.0 - 2.0 * f);
+  return mix(mix(mix(h31(i), h31(i + vec3f(1, 0, 0)), w.x), mix(h31(i + vec3f(0, 1, 0)), h31(i + vec3f(1, 1, 0)), w.x), w.y),
+             mix(mix(h31(i + vec3f(0, 0, 1)), h31(i + vec3f(1, 0, 1)), w.x), mix(h31(i + vec3f(0, 1, 1)), h31(i + vec3f(1, 1, 1)), w.x), w.y), w.z);
+}
+fn n2(x: vec2f) -> f32 {
+  let i = floor(x); let f = fract(x); let w = f * f * (3.0 - 2.0 * f);
+  return mix(mix(h21(i), h21(i + vec2f(1, 0)), w.x), mix(h21(i + vec2f(0, 1)), h21(i + vec2f(1, 1)), w.x), w.y);
+}
+// cellular noise: x = distance to the nearest feature point (cell units), y = that cell's random value
+fn vor3(p: vec3f) -> vec2f {
+  let i = floor(p); let f = fract(p);
+  var best = 9.0; var id = 0.0;
+  for (var z = -1; z < 2; z++) { for (var y = -1; y < 2; y++) { for (var x = -1; x < 2; x++) {
+    let c = vec3f(f32(x), f32(y), f32(z));
+    let h = vec3f(h31(i + c), h31(i + c + 17.0), h31(i + c + 31.0));
+    let d = length(c + h - f);
+    if (d < best) { best = d; id = h.x; }
+  } } }
+  return vec2f(best, id);
+}
+// plumose anemones (Metridium): round pale discs in clumps. x = cover 0..1, y = colour variant
+fn anem(p: vec3f) -> vec2f {
+  let cl = smoothstep(0.64, 0.7, n3(p * 0.35 + 21.0)) * smoothstep(-125.0, -45.0, p.y);
+  if (cl <= 0.0) { return vec2f(0.0); }
+  let v = vor3(p * 4.2);
+  let r = 0.42 + 0.16 * fract(v.y * 13.7); let q = clamp(1.0 - v.x * v.x / (r * r), 0.0, 1.0);
+  return vec2f(q * q * step(0.15, fract(v.y * 7.1)) * cl, v.y);   // soft dome, no hard rim
+}
+fn sdSeg2(p: vec2f, a: vec2f, b: vec2f) -> f32 {
+  let pa = p - a; let ba = b - a; let h = clamp(dot(pa, ba) / dot(ba, ba), 0.0, 1.0); return length(pa - ba * h);
+}
+// the columns and pipes: the capsules listed in this point's grid cell
+fn structure(p: vec3f, det: f32) -> f32 {
+  let g = (p - G0) / CELL; let gi = vec3i(floor(g));
+  if (any(gi < vec3i(0)) || any(gi >= GN)) {
+    let q = max(G0 - p, p - (G0 + vec3f(GN) * CELL)); return length(max(q, vec3f(0.0))) + 0.5;
+  }
+  let id = u32(gi.x + GN.x * (gi.y + GN.y * gi.z));
+  let cc = G0 + (vec3f(gi) + 0.5) * CELL;
+  var d = GM + CELL * 0.866 - length(p - cc);   // nothing unlisted is closer than this
+  var rr = 0.5;
+  for (var i = goff[id]; i < goff[id + 1u]; i++) {
+    let k = gidx[i] * 2u; let A = segs[k]; let B = segs[k + 1u];
+    let pa = p - A.xyz; let ba = B.xyz - A.xyz; let h = clamp(dot(pa, ba) / dot(ba, ba), 0.0, 1.0);
+    let e = length(pa - ba * h) - mix(A.w, B.w, h);
+    if (e < d) { d = e; rr = mix(A.w, B.w, h); }
+  }
+  if (d < 3.0) {
+    // thick turf on the columns: big soft lumps that scale with the thickness of the member
+    d += min(rr, 8.0) * 0.06 * (n3(p * 0.3 + 5.0) - 0.5) * 2.0;
+    if (det > 0.01) { d += det * (0.07 * (n3(p * 0.9) - 0.5) - 0.08 * n3(p * 2.5) - 0.06 * n3(p * 6.0)); }
+  }
+  return d;
+}
+
+// cliff wall with the tunnel from the blue hole
+fn rock(p: vec3f, det: f32) -> f32 {
+  if (p.z > 62.0) { return (p.z - 56.0) * 0.7; }   // far from the wall: a safe bound, skips the noise
+  let n1 = n3(p * 0.035); let n2 = n3(p * 0.11 + 3.0);
+  var d = (p.z + 9.0 * (n1 - 0.5) + 3.5 * (n2 - 0.5)) * 0.7;
+  let top = -44.0 + 7.0 * (n3(vec3f(p.x * 0.03, 1.0, p.z * 0.03)) - 0.5) + max(-p.z, 0.0) * 0.5;
+  d = max(d, (p.y - top) * 0.7);
+  // a thick overhang of rock above the tunnel mouth: coming out you are still in its shadow, the light from
+  // above only shows once you have swum out from under it
+  let edge = 45.0 + 16.0 * (n3(vec3f(p.x * 0.045, 3.0, p.y * 0.06)) - 0.5);
+  let under = -57.0 + 6.0 * (n3(vec3f(p.x * 0.06, 7.0, p.z * 0.06)) - 0.5) - 5.0 * smoothstep(20.0, 0.0, p.z);
+  d = min(d, max(max(p.z - edge, under - p.y), p.y - top) * 0.7);
+  if (det > 0.01) { d += det * (0.7 * (n3(p * 0.55) - 0.5) + 0.2 * (n3(p * 1.9) - 0.5)); }
+  let c = vec2f(p.x + 2.0 * sin(p.z * 0.05), p.y - TUN_Y + 1.0 * sin(p.z * 0.09));
+  var rt = 7.5 + 2.0 * (n2 - 0.5) + min(max(p.z + 18.0, 0.0) * 0.45, 9.0) + 5.0 * (n3(p * 0.22 + 9.0) - 0.5) * smoothstep(-14.0, 0.0, p.z);   // ragged mouth
+  var tc = length(c) - rt;
+  tc = max(tc, -(p.z + 75.0));
+  return max(d, -tc);
+}
+
+fn map(p: vec3f, det: f32) -> vec2f {
+  let a = structure(p, det); let b = rock(p, det);
+  if (a < b) { return vec2f(a, 2.0); }
+  return vec2f(b, 1.0);
+}
+
+// how much of the water around p is closed in by rock (the tunnel); 1 = open water
+fn encl(p: vec3f) -> f32 {
+  let behind = smoothstep(4.0, -4.0, p.z) * smoothstep(-50.0, -58.0, p.y);
+  // under the overhang the water is dim too: little scattered light gets in there
+  let shelf = mix(1.0, 0.22 + 0.78 * smoothstep(18.0, 80.0, p.z), smoothstep(-50.0, -58.0, p.y));
+  return mix(1.0, 0.03 + 0.97 * pow(smoothstep(-70.0, 6.0, p.z), 2.2), behind) * shelf;
+}
+
+// moving bright lines of sunlight focused by the waves (caustics)
+fn caus(xz: vec2f, t: f32) -> f32 {
+  let a = n2(xz * 0.16 + vec2f(t * 0.05, t * 0.03));
+  let b = n2(xz * 0.21 - vec2f(t * 0.04, -t * 0.05) + 7.0);
+  return pow(1.0 - abs(a - b), 7.0);
+}
+
+// sunlight left after everything above: the shadow map holds the highest occluder along the sun per texel
+fn smLit(q: vec2f, y: f32) -> f32 {
+  let g = (q - SM0) / SMT - 0.5; let i = vec2i(floor(g)); let f = fract(g);
+  if (any(i < vec2i(0)) || any(i >= vec2i(SMN - 1))) { return 1.0; }
+  let a = smoothstep(-0.4, 0.4, y - textureLoad(smap, i, 0).r);
+  let b = smoothstep(-0.4, 0.4, y - textureLoad(smap, i + vec2i(1, 0), 0).r);
+  let c = smoothstep(-0.4, 0.4, y - textureLoad(smap, i + vec2i(0, 1), 0).r);
+  let e = smoothstep(-0.4, 0.4, y - textureLoad(smap, i + vec2i(1, 1), 0).r);
+  return mix(mix(a, b, f.x), mix(c, e, f.x), f.y);
+}
+fn smProj(p: vec3f) -> vec2f { return p.xz - SUN.xz / SUN.y * p.y; }
+fn smVis(p: vec3f) -> f32 { return smLit(smProj(p), p.y); }
+// softer edges the further the occluder is above (the water scatters the light)
+fn smVisSoft(p: vec3f) -> f32 {
+  let q = smProj(p); let c = smLit(q, p.y);
+  if (u.q.z < 1.0) { return c; }
+  let gi = clamp(vec2i((q - SM0) / SMT), vec2i(0), vec2i(SMN - 1));
+  let h = textureLoad(smap, gi, 0).r - p.y;
+  if (h < 1.0) { return c; }
+  let o = clamp(h * 0.03, 0.3, 2.5);
+  return (c + smLit(q + vec2f(o, 0.0), p.y) + smLit(q - vec2f(o, 0.0), p.y) + smLit(q + vec2f(0.0, o), p.y) + smLit(q - vec2f(0.0, o), p.y)) * 0.2;
+}
+
+// colour of the crust on the rig: dark olive turf, orange and red encrusting sponge, white anemone clumps,
+// violet patches; thinner and duller with depth
+fn growth(p: vec3f, w: f32) -> vec3f {
+  // w: 1 near, 0 far; fine noise fades to its average so distant legs do not shimmer
+  let g = n3(p * 0.4); let g2 = n3(p * 0.15 + 4.0); let m = n3(p * 1.1 + 7.0);
+  let f = mix(0.5, n3(p * 3.7 + 3.0), w);
+  var c = mix(vec3f(0.04, 0.085, 0.03), vec3f(0.12, 0.21, 0.06), f);            // mossy green turf
+  let life = smoothstep(-125.0, -40.0, p.y);
+  let sp = mix(0.5, n3(p * 2.4 + 9.0), w);
+  let orng = smoothstep(0.58, 0.74, g * 0.5 + g2 * 0.55 + 0.25 * sp - 0.27 + 0.16 * life) * (0.3 + 0.7 * life) * (0.55 + 0.45 * smoothstep(0.3, 0.6, sp));
+  // sponge crust up close: fine mottling between orange and red, small dark pores
+  let wf = smoothstep(0.75, 1.0, w);
+  let mf = mix(0.5, n3(p * 9.0 + 2.0), wf); var pore = 0.0; if (wf > 0.0) { pore = wf * smoothstep(0.22, 0.08, vor3(p * 13.0).x); }
+  let oc = mix(vec3f(0.7, 0.2, 0.045), vec3f(0.58, 0.06, 0.04), smoothstep(0.3, 0.7, m * 0.6 + mf * 0.4)) * (0.55 + 0.6 * f) * (0.75 + 0.4 * mf) * (1.0 - 0.3 * pore);
+  c = mix(c, oc, orng * (0.75 + 0.25 * mix(1.0, smoothstep(0.25, 0.5, n3(p * 6.0 + 8.0)), wf)));
+  let a = anem(p);
+  let fl = mix(0.5, n3(p * 22.0), w);   // fluffy tentacle crowns, not beads
+  let wa = smoothstep(0.93, 1.0, w);   // single anemones only within ~10 m, a soft pale field further away
+  let an = (0.6 + 0.6 * fl) * mix(0.4 * smoothstep(0.55, 0.68, n3(p * 0.35 + 21.0)) * life, a.x, wa);
+  c = mix(c, mix(vec3f(0.46, 0.43, 0.39), vec3f(0.55, 0.36, 0.27), step(0.6, fract(a.y * 5.3))) * (0.75 + 0.35 * mix(0.5, n3(p * 14.0), w)), smoothstep(0.0, 0.6, an) * 0.85);   // plumose anemones
+  let pu = smoothstep(0.72, 0.8, n3(p * 0.9 + 29.0)) * life;
+  c = mix(c, vec3f(0.3, 0.2, 0.32) * (0.8 + 0.4 * f), pu * 0.2);
+  let rust = smoothstep(-115.0, -175.0, p.y);
+  c *= (0.55 + 0.9 * mix(0.5, n3(p * 2.5), w)) * (0.75 + 0.5 * n3(p * 1.3 + 40.0));   // crevices in the crust are darker
+  return mix(c, vec3f(0.17, 0.09, 0.05) * (0.6 + 0.6 * f), rust * 0.6);
+}
+fn rockCol(p: vec3f, n: vec3f, w: f32) -> vec3f {
+  let f = mix(0.5, n3(p * 2.2), w); let m = n3(p * 0.5 + 11.0);
+  var c = mix(vec3f(0.07, 0.075, 0.07), vec3f(0.15, 0.145, 0.13), f);
+  c = mix(c, vec3f(0.30, 0.19, 0.21), smoothstep(0.55, 0.75, m) * 0.5 * (0.6 + 0.4 * f));    // crusts of coralline algae
+  return mix(c, vec3f(0.22, 0.21, 0.18), smoothstep(0.5, 0.9, n.y) * 0.6);                    // silt on ledges
+}
+
+fn calcNormal(p: vec3f, t: f32, det: f32) -> vec3f {
+  let e = 0.01 + 0.0015 * t; let k = vec2f(1.0, -1.0);
+  return normalize(k.xyy * map(p + k.xyy * e, det).x + k.yyx * map(p + k.yyx * e, det).x +
+                   k.yxy * map(p + k.yxy * e, det).x + k.xxx * map(p + k.xxx * e, det).x);
+}
+fn shadow(p: vec3f, n: vec3f) -> f32 { return smVisSoft(p + n * 0.8); }
+fn ao(p: vec3f, n: vec3f) -> f32 {
+  let a = map(p + n * 0.9, 0.0).x; let b = map(p + n * 3.0, 0.0).x;
+  return clamp(0.35 + 0.4 * a / 0.9 + 0.25 * b / 3.0, 0.15, 1.0);
+}
+fn depthAtt(y: f32) -> vec3f { return exp(KL * min(y, 0.0)); }
+fn hemi(n: vec3f) -> vec3f { let k = 0.5 + 0.5 * n.y; return mix(vec3f(0.006, 0.02, 0.026), vec3f(0.36, 0.72, 0.76), k * k); }
+
+// the lamp: a wide soft cone from the camera; the water takes the red out of it with distance
+fn lamp(p: vec3f, n: vec3f) -> vec3f {
+  let d = p - (u.cam.xyz + u.rgt.xyz * 0.35 - u.upv.xyz * 0.3); let r = length(d); let l = d / max(r, 0.001);
+  let cone = smoothstep(0.5, 0.92, dot(l, u.fwd.xyz));
+  return LAMP * u.upv.w * cone * max(dot(n, -l), 0.0) / (1.0 + 0.16 * r * r) * exp(-SIG * r);
+}
+// small relief of the crust (sponge lumps, barnacles, anemone crowns) as a normal tweak, close up only
+fn crust(p: vec3f) -> f32 { return 0.55 * n3(p * 5.0) + 0.3 * n3(p * 12.0 + 3.0) + 0.5 * anem(p).x; }
+fn shade(p: vec3f, n0: vec3f, mat: f32, t: f32) -> vec3f {
+  let w = 1.0 - smoothstep(6.0, 30.0, t);
+  var n = n0;
+  let wb = 1.0 - smoothstep(4.0, 14.0, t);
+  if (mat > 1.5 && wb > 0.0) {
+    let e = 0.03; let c0 = crust(p);
+    let g = vec3f(crust(p + vec3f(e, 0.0, 0.0)) - c0, crust(p + vec3f(0.0, e, 0.0)) - c0, crust(p + vec3f(0.0, 0.0, e)) - c0) / e;
+    n = normalize(n - 0.2 * wb * (g - n * dot(g, n)));
+  }
+  var alb = rockCol(p, n, w);
+  if (mat > 1.5) { alb = growth(p, w); }
+  let att = depthAtt(p.y); let e = encl(p);
+  let dif = max(dot(n, SUN), 0.0);
+  var sun = vec3f(0.0);
+  if (dif > 0.0 && e > 0.05) {
+    let cs = caus(p.xz + SUN.xz / SUN.y * (-p.y), u.cam.w);
+    sun = SUNC * dif * shadow(p, n) * (0.45 + 1.6 * cs * smoothstep(-95.0, -15.0, p.y));
+  }
+  // tunnel: some blue light reaches in from the mouth, mostly on faces that look towards it
+  let tun = vec3f(0.02, 0.16, 0.19) * depthAtt(-60.0) * (1.0 - e) * (0.25 + 0.75 * max(n.z, 0.0)) * (smoothstep(-75.0, -5.0, p.z) + 3.0 * smoothstep(-16.0, 0.0, p.z));
+  return alb * (att * e * (sun + hemi(n) * ao(p, n)) + tun + lamp(p, n));
+}
+
+// the water surface seen from below: bright window of sky (with the dark decks), mirror outside it
+fn surfaceCol(sp: vec3f, rd: vec3f) -> vec3f {
+  let t = u.cam.w;
+  let g = vec2f(n2(sp.xz * 0.35 + t * 0.3) - n2(sp.xz * 0.35 + vec2f(5.2, 1.3) + t * 0.3),
+                n2(sp.xz * 0.35 + vec2f(2.7, 9.1) - t * 0.25) - n2(sp.xz * 0.35 + vec2f(7.4, 3.3) - t * 0.25));
+  let n = normalize(vec3f(g.x * 0.06, 1.0, g.y * 0.06));
+  let rr = refract(rd, -n, 1.333);
+  if (dot(rr, rr) < 0.01) {
+    // outside the window the surface is a mirror: the legs carry on in their reflection
+    let wc = WAMB * depthAtt(-30.0) * 0.8 * (0.9 + 0.2 * g.x);
+    let dxz = normalize(rd.xz); var best = 1e9;
+    for (var j = 0u; j < NC; j++) {
+      let cl = cols[j]; let c = cl.xy - sp.xz; let r = cl.z;
+      let tb = dot(c, dxz); let h2 = r * r - (dot(c, c) - tb * tb);
+      if (h2 > 0.0 && tb - sqrt(h2) > 0.0) { best = min(best, tb - sqrt(h2)); }
+    }
+    let D = best / max(length(rd.xz), 0.05);
+    return mix(vec3f(0.01, 0.045, 0.055), wc, max(1.0 - exp(-0.03 * D), smoothstep(0.35, 0.62, rd.y)));   // fades out near the window rim
+  }
+  var sky = vec3f(1.6, 2.2, 2.3) + vec3f(5.0, 5.0, 4.0) * pow(max(dot(rr, normalize(vec3f(0.3, 1.0, 0.2))), 0.0), 12.0);
+  // the legs carry on above the water: dark against the sky, tested along the refracted ray (first 30 m up)
+  let r0 = refract(rd, vec3f(0.0, -1.0, 0.0), 1.333);   // calm-surface refraction keeps the silhouettes straight
+  let e2 = sp.xz + r0.xz / max(r0.y, 0.35) * 30.0;
+  var leg = 0.0;
+  for (var j = 0u; j < NC; j++) {
+    let cl = cols[j];
+    leg = max(leg, smoothstep(0.3, -0.3, sdSeg2(cl.xy, sp.xz, e2) - cl.z));
+  }
+  sky = mix(sky, vec3f(0.03, 0.05, 0.055), leg * 0.9);
+  let fres = smoothstep(0.66, 0.69, rd.y) * (0.55 + 0.45 * smoothstep(0.69, 0.95, rd.y));
+  return sky * fres;
+}
+
+// ---------------------------------------------------------------- full screen triangle
+struct VO { @builtin(position) pos: vec4f };
+@vertex fn vsFull(@builtin(vertex_index) i: u32) -> VO {
+  var o: VO; let x = f32((i << 1u) & 2u); let y = f32(i & 2u);
+  o.pos = vec4f(x * 2.0 - 1.0, 1.0 - y * 2.0, 0.0, 1.0); return o;
+}
+fn rayDir(fc: vec2f) -> vec3f {
+  let ndc = vec2f(fc.x / u.res.x * 2.0 - 1.0, 1.0 - fc.y / u.res.y * 2.0);
+  return normalize(u.fwd.xyz + u.rgt.xyz * ndc.x * u.fwd.w * u.rgt.w + u.upv.xyz * ndc.y * u.fwd.w);
+}
+
+// ---------------------------------------------------------------- pass 1: ray march
+struct GO { @location(0) c: vec4f, @location(1) d: f32, @builtin(frag_depth) z: f32 };
+const TMAX = 260.0;
+@fragment fn fsMarch(v: VO) -> GO {
+  let ro = u.cam.xyz; let rd = rayDir(v.pos.xy);
+  var tmax = TMAX;
+  if (rd.y > 0.0) { tmax = min(tmax, -ro.y / rd.y + 0.5); }
+  var t = 0.05; var mat = 0.0; var hit = false;
+  let steps = i32(u.q.x);
+  for (var i = 0; i < steps; i++) {
+    let p = ro + rd * t;
+    let det = u.q.w * (1.0 - smoothstep(25.0, 70.0, t));
+    let h = map(p, det);
+    if (h.x < 0.0015 * t + 0.004) { hit = true; mat = h.y; break; }
+    if (i == steps - 1 && h.x < 0.02 * t + 0.5) { hit = true; mat = h.y; break; }   // out of steps while grazing a leg: call it a hit
+    t += h.x * 0.9;
+    if (t > tmax) { break; }
+  }
+  var o: GO;
+  let ts = select(1e9, -ro.y / rd.y, rd.y > 0.0);
+  if (hit && t > ts) {   // grazed a leg just above the water line: show the surface (the window draws the leg)
+    t = ts; o.c = vec4f(surfaceCol(ro + rd * t, rd), 1.0); o.d = t;
+  } else if (hit) {
+    let p = ro + rd * t;
+    let det = u.q.w * (1.0 - smoothstep(25.0, 70.0, t));
+    let n = calcNormal(p, t, det);
+    o.c = vec4f(shade(p, n, mat, t), 1.0); o.d = t;
+  } else if (rd.y > 0.0 && -ro.y / rd.y < TMAX) {
+    t = -ro.y / rd.y; o.c = vec4f(surfaceCol(ro + rd * t, rd), 1.0); o.d = t;
+  } else {
+    t = 1e5; o.c = vec4f(0.0); o.d = t;
+  }
+  o.z = NEAR / max(t * dot(rd, u.fwd.xyz), NEAR);
+  return o;
+}
+
+// ---------------------------------------------------------------- kelp (giant kelp strands on the braces)
+struct Kelp { b: vec4f, c: vec4f };   // b: base xyz, length; c: phase, width, current x, current z
+@group(0) @binding(1) var<storage, read> kelp: array<Kelp>;
+const KN = 28u;
+fn kelpPos(k: Kelp, s: f32, t: f32) -> vec3f {
+  let L = k.b.w; let ph = k.c.x;
+  // fronds float up off the brace, then stream away with the current; a slow wave runs down each one
+  let cur = normalize(vec3f(k.c.z, 0.0, k.c.w)); let perp = vec3f(-cur.z, 0.0, cur.x);
+  let rf = 0.35 + 0.45 * fract(ph * 0.37);
+  let wave = sin(t * 0.55 - s * 5.0 + ph) * (0.6 + 0.5 * s) + sin(t * 0.9 - s * 9.0 + ph * 1.7) * 0.25;
+  let rise = L * rf * (1.0 - (1.0 - s) * (1.0 - s));
+  return k.b.xyz + vec3f(0.0, rise + wave * 0.5 * s, 0.0) + cur * (L * (1.0 - rf) * pow(s, 1.4)) + perp * wave * s * 1.2;
+}
+struct KO { @builtin(position) pos: vec4f, @location(0) wp: vec3f, @location(1) uv: vec2f, @location(2) seed: f32 };
+@vertex fn vsKelp(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32) -> KO {
+  let k = kelp[ii]; let t = u.cam.w;
+  let s = f32(vi / 2u) / f32(KN); let side = f32(vi % 2u) * 2.0 - 1.0;
+  let p = kelpPos(k, s, t);
+  let tg = normalize(kelpPos(k, min(s + 0.02, 1.0), t) - kelpPos(k, max(s - 0.02, 0.0), t));
+  let view = normalize(u.cam.xyz - p);
+  let sv = normalize(cross(tg, view));
+  let w = k.c.y * (0.35 + 0.65 * smoothstep(0.0, 0.1, s)) * (1.0 - 0.45 * s);
+  let wp = p + sv * side * w;
+  var o: KO; o.pos = u.vp * vec4f(wp, 1.0); o.wp = wp; o.uv = vec2f(side, s * k.b.w); o.seed = k.c.x; return o;
+}
+struct RO { @location(0) c: vec4f, @location(1) d: f32 };
+@fragment fn fsKelp(v: KO) -> RO {
+  // giant kelp frond: a thin stipe with many small blades, alternating sides, each drooping toward the tip
+  let sp = 0.26; let x = v.uv.x; let y = v.uv.y;
+  var inside = abs(x) < 0.05;
+  let b0 = floor(y / sp);
+  for (var j = 0; j < 6; j++) {
+    let bi = b0 - f32(j);
+    let hb = h21(vec2f(bi, v.seed));
+    let side = select(-1.0, 1.0, (bi - 2.0 * floor(bi * 0.5)) < 0.5);
+    let lb = 0.45 + 0.3 * hb;                            // blade length along the frond (m): long, narrow, pointed
+    let al = (y - bi * sp) / lb; let ac = x * side;
+    if (al > 0.0 && al < 1.0 && ac > 0.0) {
+      let mid = 0.06 + al * 0.5;                     // blade axis leans out from the stipe
+      let wb = (0.1 + 0.1 * fract(hb * 7.7)) * pow(sin(3.1416 * al), 0.8);
+      if (abs(ac - mid) < wb) { inside = true; }
+    }
+  }
+  if (!inside) { discard; }
+  let vd = normalize(v.wp - u.cam.xyz);
+  let att = depthAtt(v.wp.y); let vis = smVis(v.wp);
+  let back = pow(max(dot(vd, SUN), 0.0), 4.0);
+  let alb = vec3f(0.11, 0.09, 0.035) * (0.8 + 0.4 * fract(v.seed * 7.3));
+  let col = alb * (att * (hemi(vec3f(0.0, select(-0.4, 0.5, vd.y > 0.0), 0.0)) * 0.7 + SUNC * 0.3 * vis * (0.4 + 0.6 * h21(floor(v.uv.yy * 2.0) + v.seed))) + lamp(v.wp, -vd) * 0.7) + vec3f(0.22, 0.15, 0.04) * SUNC * att * back * vis * 0.3;
+  var o: RO; o.c = vec4f(col, 1.0); o.d = length(v.wp - u.cam.xyz); return o;
+}
+
+// ---------------------------------------------------------------- a slow tornado of barracuda round one leg
+// healthy schooling barracuda (about 1 m) in the lattice band: a scale cue, and the healthy school the story needs
+struct FO { @builtin(position) pos: vec4f, @location(0) wp: vec3f, @location(1) n: vec3f, @location(2) lp: vec3f };
+@vertex fn vsFish(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32) -> FO {
+  // slender body: 4 side panels, then a forked tail and one dorsal fin (2 triangles each)
+  var P = array<vec3f, 6>(vec3f(0, -0.01, 1), vec3f(0, 0.15, 0.25), vec3f(0.085, 0, 0.2), vec3f(0, -0.12, 0.25), vec3f(-0.085, 0, 0.2), vec3f(0, 0, -0.78));
+  var I = array<u32, 24>(0u, 1u, 2u, 0u, 2u, 3u, 0u, 3u, 4u, 0u, 4u, 1u, 5u, 2u, 1u, 5u, 3u, 2u, 5u, 4u, 3u, 5u, 1u, 4u);
+  var F = array<vec3f, 12>(vec3f(0, 0, -0.72), vec3f(0, 0.2, -1.02), vec3f(0, 0.02, -0.9), vec3f(0, 0, -0.72), vec3f(0, -0.02, -0.9), vec3f(0, -0.2, -1.02),
+                           vec3f(0, 0.1, 0.1), vec3f(0, 0.2, -0.02), vec3f(0, 0.1, -0.12), vec3f(0, 0.06, -0.4), vec3f(0, 0.13, -0.5), vec3f(0, 0.05, -0.55));
+  let fi = f32(ii); let h = h21(vec2f(fi, 3.1)); let h2 = h21(vec2f(fi, 8.7)); let h3 = h21(vec2f(fi, 1.9));
+  let t = u.cam.w;
+  let r = FR + 4.5 + 8.0 * h2; let w = 0.05 + 0.012 * h3;
+  let a = t * w + h * 6.2832 + 0.15 * sin(t * 0.2 + h2 * 9.0);
+  let y = FC.y + 10.0 * (h3 - 0.5) + 2.5 * sin(a * 2.0 + h * 3.0);
+  let pos = vec3f(FC.x + cos(a) * r, y, FC.z + sin(a) * r);
+  let fw = normalize(vec3f(-sin(a), 0.1 * cos(a * 2.0 + h * 3.0) * 2.5 * w * 4.0, cos(a)));
+  let sd = normalize(cross(vec3f(0.0, 1.0, 0.0), fw)); let up = cross(fw, sd);
+  var lp: vec3f;
+  if (vi < 24u) { lp = P[I[vi]]; } else { lp = F[vi - 24u]; }
+  lp.x += sin(t * 3.0 + h * 30.0 - lp.z * 2.0) * 0.06 * max(0.3 - lp.z, 0.0);
+  let L = 0.55 + 0.12 * h2;   // half length: 1.1-1.35 m
+  let wp = pos + (sd * lp.x + up * lp.y + fw * lp.z) * L;
+  var o: FO; o.pos = u.vp * vec4f(wp, 1.0); o.wp = wp; o.lp = lp;
+  o.n = normalize(sd * sign(lp.x + 0.0001) * 0.85 + up * sign(lp.y) * 0.5);
+  return o;
+}
+@fragment fn fsFish(v: FO) -> RO {
+  let vd = normalize(v.wp - u.cam.xyz);
+  let att = depthAtt(v.wp.y);
+  var base = mix(vec3f(0.66, 0.7, 0.72), vec3f(0.12, 0.18, 0.23), smoothstep(-0.02, 0.09, v.lp.y));
+  base *= 1.0 - 0.45 * step(0.55, fract(v.lp.z * 5.0 + v.lp.y * 4.0)) * smoothstep(-0.05, 0.03, v.lp.y) * step(-0.6, v.lp.z);  // chevron bars
+  let flash = pow(max(dot(reflect(vd, v.n), vec3f(0.0, 1.0, 0.0)), 0.0), 5.0);
+  let col = att * (base * hemi(v.n) * 0.8 + vec3f(0.85, 0.95, 1.0) * flash * 0.9 * smVis(v.wp)) + base * lamp(v.wp, v.n);
+  var o: RO; o.c = vec4f(col, 1.0); o.d = length(v.wp - u.cam.xyz); return o;
+}
+
+// ---------------------------------------------------------------- pass 2: fog, light shafts, tone map
+@group(0) @binding(2) var texC: texture_2d<f32>;
+@group(0) @binding(3) var texD: texture_2d<f32>;
+fn wAmb(y: f32) -> vec3f { return WAMB * exp(vec3f(0.07, 0.038, 0.033) * min(y, 0.0)); }
+// underwater light comes from above: the water looks much brighter looking up than sideways, black looking down
+fn dirF(rd: vec3f) -> f32 { return mix(0.05, 0.42, smoothstep(-1.0, 0.05, rd.y)) + 1.1 * pow(max(rd.y, 0.0), 2.5) + 0.8 * pow(max(dot(rd, SUN), 0.0), 30.0); }
+@fragment fn fsComp(v: VO) -> @location(0) vec4f {
+  let ip = vec2i(v.pos.xy);
+  let src = textureLoad(texC, ip, 0).rgb; let dist = textureLoad(texD, ip, 0).r;
+  let ro = u.cam.xyz; let rd = rayDir(v.pos.xy);
+  let L = min(dist, TMAX);
+  let n = i32(u.q.y);
+  let jit = fract(52.9829189 * fract(0.06711056 * v.pos.x + 0.00583715 * v.pos.y) + u.res.z * 0.618034);
+  let dt = L / f32(n);
+  let cth = dot(rd, SUN); let g = 0.55;
+  let phase = (1.0 - g * g) / pow(1.0 + g * g - 2.0 * g * cth, 1.5) * 0.25;
+  var T = vec3f(1.0); var acc = vec3f(0.0); let df = dirF(rd);
+  // looking up the water turns blue (not teal) and the light white; sideways it stays grey-green
+  let upT = mix(vec3f(1.0), vec3f(0.62, 0.78, 1.3), smoothstep(-0.05, 0.6, rd.y));
+  let stepT = exp(-SIG * dt);
+  for (var i = 0; i < n; i++) {
+    let x = ro + rd * (f32(i) + jit) * dt;
+    let e = encl(x);
+    let top = x.xz + SUN.xz / SUN.y * (-x.y);
+    let cz = smoothstep(0.5, 0.72, n2(top * 0.2 + vec2f(u.cam.w * 0.03, -u.cam.w * 0.02)));
+    let sh = smVis(x) * (0.02 + 2.6 * cz) * smoothstep(-110.0, -30.0, x.y) * (0.3 + 0.7 * smoothstep(-6.0, -40.0, x.y));
+    let Ls = wAmb(x.y) * df * upT + SUNC * depthAtt(x.y) * sh * phase * 0.3;
+    // a bright, denser layer in the top metres: the legs dissolve into it instead of ending at the surface
+    let st = select(stepT, exp(-SIG * dt * (1.0 + 5.0 * smoothstep(-14.0, 0.0, x.y))), x.y > -14.0);
+    acc += T * Ls * e * (1.0 - st);
+    T *= st;
+  }
+  var col = src * T + acc;
+  if (dist > TMAX) { col += T * wAmb(ro.y + rd.y * TMAX) * df * upT * encl(ro + rd * TMAX); }
+  col *= u.res.w;
+  col = clamp(col * (2.51 * col + 0.03) / (col * (2.43 * col + 0.59) + 0.14), vec3f(0.0), vec3f(1.0));
+  let uv = v.pos.xy / u.res.xy - 0.5;
+  col *= 1.0 - 0.55 * dot(uv, uv);
+  col = mix(vec3f(dot(col, vec3f(0.3, 0.55, 0.15))), col, u.fx.x);          // eyes adapting: colour comes back last
+  col = mix(col, vec3f(0.55, 0.85, 0.85), u.fx.y);                           // memory of the bright shallows
+  col *= u.fx.z;                                                              // fading to black
+  col = pow(col, vec3f(1.0 / 2.2));
+  col += (h21(v.pos.xy + u.res.z * 13.1) - 0.5) * 0.018;
+  return vec4f(col, 1.0);
+}
+
+// ---------------------------------------------------------------- waking up: eyelids, blur, double vision
+@group(0) @binding(9) var texP: texture_2d<f32>;
+fn tapP(p: vec2f) -> vec3f { return textureLoad(texP, clamp(vec2i(p), vec2i(0), vec2i(u.res.xy) - 1), 0).rgb; }
+// colour fringes of dazed eyes (chromatic aberration): red and blue slide apart toward the edges of the view
+fn tapCA(p: vec2f, off: vec2f) -> vec3f { return vec3f(tapP(p + off).r, tapP(p).g, tapP(p - off).b); }
+@fragment fn fsEye(v: VO) -> @location(0) vec4f {
+  let uv = v.pos.xy / u.res.xy - 0.5;
+  var col = tapP(v.pos.xy);
+  if (u.ey.y > 0.002 || u.ey.w > 0.002 || u.fx.w > 0.002) {
+    let ca = (v.pos.xy - 0.5 * u.res.xy) * 0.08 * u.fx.w;   // grows with distance from the centre; fades before the images merge
+    // soft blur: a ring of taps whose radius shrinks as the eyes focus
+    let r = u.ey.y * 0.018 * u.res.y;
+    var acc = tapCA(v.pos.xy, ca);
+    for (var i = 0; i < 12; i++) {
+      let a = f32(i) * 0.5236 + 0.3; let k = select(0.55, 1.0, (i & 1) == 1);
+      acc += tapCA(v.pos.xy + vec2f(cos(a), sin(a)) * r * k, ca);
+    }
+    col = acc / 13.0;
+    // the double image: a second copy shifted sideways that slides back into place
+    let gp = v.pos.xy + vec2f(u.ey.z * u.res.x, u.ey.z * 0.15 * u.res.y);
+    let gh = (tapCA(gp, ca) + tapCA(gp + vec2f(r, 0.0), ca) + tapCA(gp - vec2f(r, 0.0), ca)) / 3.0;
+    col = mix(col, gh, 0.45 * u.ey.w);
+    // the scene is dim and grey here, so the fringes get their colour pushed or they would not read at all
+    let lum = dot(col, vec3f(0.3, 0.55, 0.15)); col = max(vec3f(lum) + (col - lum) * (1.0 + 3.0 * u.fx.w), vec3f(0.0));
+  }
+  // eyelids: a slit opens from the middle of the screen and pushes the dark up and down
+  let lid = u.ey.x;   // how far open the eye is "meant" to be: it gives the lids their curve and softness
+  let shp = 0.62 * sqrt(max(1.0 - uv.x * uv.x * 1.6 * (1.0 - 0.6 * lid), 0.0));
+  let fe = 0.05 + 0.18 * lid;
+  let hT = u.ly.x * shp;            // upper lid edge, above the middle
+  let hB = u.ly.y * shp * 1.25;     // lower lid edge; it opens a little further (the tunnel floor below is dark anyway)
+  col *= smoothstep(-hT - fe * 0.3, -hT + fe, uv.y) * smoothstep(hB + fe * 0.3, hB - fe, uv.y) * smoothstep(0.0, 0.15, 0.5 * (u.ly.x + u.ly.y));
+  return vec4f(col, 1.0);
+}
+
+// ---------------------------------------------------------------- marine snow, drawn over the final image
+struct SO { @builtin(position) pos: vec4f, @location(0) q: vec2f, @location(1) b: f32 };
+@vertex fn vsSnow(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32) -> SO {
+  var C = array<vec2f, 6>(vec2f(-1, -1), vec2f(1, -1), vec2f(1, 1), vec2f(-1, -1), vec2f(1, 1), vec2f(-1, 1));
+  let fi = f32(ii); let B = 26.0; let t = u.cam.w;
+  let h = vec3f(h21(vec2f(fi, 1.3)), h21(vec2f(fi, 5.1)), h21(vec2f(fi, 9.7)));
+  let drift = vec3f(0.12, -0.05 - 0.05 * h.x, 0.07) * t + vec3f(sin(t * 0.3 + fi), 0.0, cos(t * 0.23 + fi)) * 0.15;
+  let rel = fract((h * B + drift - u.cam.xyz) / B) * B - 0.5 * B;
+  let wp = u.cam.xyz + rel;
+  let sz = 0.012 + 0.03 * h.y * h.y;
+  let c = C[vi];
+  let p = wp + (u.rgt.xyz * c.x + u.upv.xyz * c.y) * sz;
+  var o: SO; o.pos = u.vp * vec4f(p, 1.0); o.q = c;
+  let d = length(rel);
+  o.b = 0.55 * smoothstep(B * 0.5, B * 0.3, d) * smoothstep(0.3, 1.2, d) * min(u.res.w * depthAtt(wp.y).g * 0.6, 1.0) * encl(wp);
+  return o;
+}
+@fragment fn fsSnow(v: SO) -> @location(0) vec4f {
+  let a = max(1.0 - dot(v.q, v.q), 0.0);
+  return vec4f(vec3f(0.62, 0.8, 0.78) * v.b * a, 0.0);
+}
+`;
+
+// ============================================================================
+// WebGPU setup
+// ============================================================================
+if (!navigator.gpu) fail('这个试验场景需要 WebGPU：请用电脑上最新的 Chrome、Edge 或 Safari 打开。');
+const adapter = await navigator.gpu.requestAdapter({ powerPreference: 'high-performance' });
+if (!adapter) fail('没有找到可用的显卡（WebGPU）。');
+const device = await adapter.requestDevice();
+device.lost.then((i) => fail('显卡连接断开：' + i.message));
+const canvas = $('cv'), ctx = canvas.getContext('webgpu'), FMT = navigator.gpu.getPreferredCanvasFormat();
+ctx.configure({ device, format: FMT, alphaMode: 'opaque' });
+device.pushErrorScope('validation');
+const mod = device.createShaderModule({ code: WGSL });
+const info = await mod.getCompilationInfo();
+const errs = info.messages.filter((m) => m.type === 'error');
+if (errs.length) { console.error(errs.map((m) => m.lineNum + ':' + m.linePos + ' ' + m.message).join('\n')); fail('着色器错误：' + errs[0].lineNum + ' ' + errs[0].message); }
+
+const BU = GPUBufferUsage;
+const ubuf = device.createBuffer({ size: 208, usage: BU.UNIFORM | BU.COPY_DST });
+const UD = new Float32Array(52);
+
+const sceneTargets = [{ format: 'rgba16float' }, { format: 'r32float' }];
+const depthState = (write, cmp) => ({ format: 'depth32float', depthWriteEnabled: write, depthCompare: cmp });
+const pipe = (vs, fs, targets, o = {}) => device.createRenderPipeline({
+  layout: 'auto', vertex: { module: mod, entryPoint: vs }, fragment: { module: mod, entryPoint: fs, targets },
+  primitive: { topology: o.topo || 'triangle-list', cullMode: 'none' }, depthStencil: o.depth,
+});
+const pMarch = pipe('vsFull', 'fsMarch', sceneTargets, { depth: depthState(true, 'always') });
+const pKelp = pipe('vsKelp', 'fsKelp', sceneTargets, { depth: depthState(true, 'greater'), topo: 'triangle-strip' });
+const pFish = pipe('vsFish', 'fsFish', sceneTargets, { depth: depthState(true, 'greater') });
+const pComp = pipe('vsFull', 'fsComp', [{ format: 'rgba16float' }], { depth: depthState(false, 'always') });
+const pEye = pipe('vsFull', 'fsEye', [{ format: FMT }]);
+const pSnow = pipe('vsSnow', 'fsSnow', [{ format: 'rgba16float', blend: { color: { srcFactor: 'one', dstFactor: 'one' }, alpha: { srcFactor: 'zero', dstFactor: 'one' } } }],
+  { depth: depthState(false, 'greater') });
+
+// ---------------------------------------------------------------- kelp placement
+function makeKelp(share) {
+  const out = [];
+  let seed = 1;
+  const rnd = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
+  const add = (x, y, z, len) => {
+    if (rnd() > share) return;
+    const a = 0.35 + (rnd() - 0.5) * 0.9;   // current from the west, strands spread a little by eddies
+    out.push(x, y, z, len, rnd() * 50, 0.55 + rnd() * 0.35, Math.cos(a), Math.sin(a));
+  };
+  // on the pipes in the lit band (octahedra, the net overhead, the upper pipe layer), never on the deep nets
+  SEG.forEach(([a, ra, b, rb], i) => {
+    const k = KIND[i]; if (k === 'col' || k === 'net') return;
+    if (Math.max(a[1], b[1]) < -64 || rnd() > 0.7) return;
+    const d = V.sub(b, a), L = V.len(d);
+    if (Math.abs(d[1]) / L > 0.8) return;   // nearly vertical: kelp holds on, but would hide the pipe
+    for (let t = rnd() * 3; t < L; t += 2.2 + rnd() * 3.5) {
+      const p = V.lerp(a, b, t / L); if (p[1] < -64 || p[1] > -9) continue;
+      const rr = ra + (rb - ra) * t / L;
+      add(p[0] + (rnd() - 0.5) * rr, p[1] + rr * 0.85, p[2] + (rnd() - 0.5) * rr, Math.min(6 + rnd() * 14, -3 - p[1]));
+    }
+  });
+  // a few strands straight from the columns, upper part only
+  for (const c of COLS) for (let i = 0; i < 8; i++) {
+    const y = -8 - rnd() * 36, a = rnd() * 6.283, p = c.at(y);
+    add(p[0] + Math.cos(a) * (c.r + 0.4), y, p[2] + Math.sin(a) * (c.r + 0.4), Math.min(-2 - y, 4 + rnd() * 9));
+  }
+  return new Float32Array(out);
+}
+let kelpBuf, kelpN, bgKelp;
+const sbuf = (d) => { const b = device.createBuffer({ size: Math.max(d.byteLength, 16), usage: BU.STORAGE | BU.COPY_DST }); device.queue.writeBuffer(b, 0, d); return b; };
+const bGoff = sbuf(GOFF), bGidx = sbuf(GIDX), bSeg = sbuf(SEGF), bCols = sbuf(COLF);
+const tSm = device.createTexture({ size: [SMN, SMN], format: 'r32float', usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST });
+device.queue.writeTexture({ texture: tSm }, SMAP, { bytesPerRow: SMN * 4 }, [SMN, SMN]);
+const SME = () => ({ binding: 7, resource: tSm.createView() });
+function buildKelp() {
+  const d = makeKelp(QUAL[qi].kelp);
+  kelpN = d.length / 8;
+  kelpBuf = device.createBuffer({ size: d.byteLength, usage: BU.STORAGE | BU.COPY_DST });
+  device.queue.writeBuffer(kelpBuf, 0, d);
+  bgKelp = device.createBindGroup({ layout: pKelp.getBindGroupLayout(0), entries: [{ binding: 0, resource: { buffer: ubuf } }, { binding: 1, resource: { buffer: kelpBuf } }, SME()] });
+  console.log('kelp', kelpN);
+}
+buildKelp();
+const FISH = 340, SNOW = 2600;
+const bgU = (p) => device.createBindGroup({ layout: p.getBindGroupLayout(0), entries: [{ binding: 0, resource: { buffer: ubuf } }] });
+const bgMarch = device.createBindGroup({ layout: pMarch.getBindGroupLayout(0), entries: [{ binding: 0, resource: { buffer: ubuf } },
+  { binding: 4, resource: { buffer: bGoff } }, { binding: 5, resource: { buffer: bGidx } }, { binding: 6, resource: { buffer: bSeg } }, SME(), { binding: 8, resource: { buffer: bCols } }] });
+const bgFish = device.createBindGroup({ layout: pFish.getBindGroupLayout(0), entries: [{ binding: 0, resource: { buffer: ubuf } }, SME()] });
+const bgSnow = bgU(pSnow);
+
+// ---------------------------------------------------------------- render targets
+let W = 0, H = 0, scale = QUAL[qi].scale, tCol, tDist, tDepth, tPost, bgComp, bgEye, tOut = null;
+function resize() {
+  const dpr = Math.min(devicePixelRatio || 1, 2);
+  const cssW = innerWidth, cssH = innerHeight;
+  // ray marching every Retina pixel is too slow; render at CSS pixels times the quality scale
+  const w = Math.max(64, Math.round(cssW * Math.min(dpr, 1.25) * scale)), h = Math.max(64, Math.round(cssH * Math.min(dpr, 1.25) * scale));
+  if (w === W && h === H) return;
+  W = canvas.width = w; H = canvas.height = h;
+  [tCol, tDist, tDepth, tPost].forEach((t) => t && t.destroy());
+  const RA = GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING;
+  tCol = device.createTexture({ size: [w, h], format: 'rgba16float', usage: RA });
+  tDist = device.createTexture({ size: [w, h], format: 'r32float', usage: RA });
+  tDepth = device.createTexture({ size: [w, h], format: 'depth32float', usage: GPUTextureUsage.RENDER_ATTACHMENT });
+  tPost = device.createTexture({ size: [w, h], format: 'rgba16float', usage: RA });
+  bgEye = device.createBindGroup({ layout: pEye.getBindGroupLayout(0), entries: [{ binding: 0, resource: { buffer: ubuf } }, { binding: 9, resource: tPost.createView() }] });
+  bgComp = device.createBindGroup({ layout: pComp.getBindGroupLayout(0), entries: [
+    { binding: 0, resource: { buffer: ubuf } }, { binding: 2, resource: tCol.createView() }, { binding: 3, resource: tDist.createView() }, SME()] });
+}
+addEventListener('resize', resize);
+
+// ============================================================================
+// camera, intro shot, free swimming
+// ============================================================================
+const cam = { x: 0, y: TUN_Y, z: -48, yaw: 0, pitch: 0 };
+const FOV = 72 * Math.PI / 180;
+// intro: glide out of the tunnel, then the view tilts up by itself to the lattice and the light
+const KEYS = [
+  [0, 0.4, TUN_Y + 0.2, -29, 0.04, 0.03],
+  [9, 0.0, TUN_Y + 0.4, -15, 0.0, 0.04],
+  [15, -1.0, TUN_Y + 0.6, -2, -0.05, 0.08],
+  [21, -11, TUN_Y + 1.0, 14, -0.42, 0.1],
+  [27, -27, TUN_Y + 1.5, 38, -0.1, 0.22],
+  [33, -29, TUN_Y + 2.0, 62, 0.3, 0.8],
+  [38, -27, TUN_Y + 2.5, 74, 0.42, 1.05],
+];
+// the fish stays where it woke up until its eyes are open; only then does it swim out
+// the fish starts to drift forward just as the double image is merging, a little faster once the view
+// is sharp, faster again while the eyes open fully, then at the normal pace of the path
+const OPEN = 4.0, HOLD = OPEN + 5;
+const pathSpeed = (t) => {
+  const o = t - OPEN;
+  const v = 0.04 * smj(3.6, 4.4, o) + 0.08 * smj(4.6, 5.6, o) + 0.25 * smj(5.6, 7.2, o) + 0.63 * smj(7.2, 10.5, o);
+  return v * (1 + 0.22 * Math.sin(o * 2.1) * (1 - smj(8, 11, o)));   // small surges of the fins, not a dolly
+};
+function camT(t) { let s = 0; for (let x = 0; x < t; x += 0.02) s += pathSpeed(Math.min(x + 0.01, t)) * Math.min(0.02, t - x); return s; }
+const PATH_END = KEYS[KEYS.length - 1][0];
+const INTRO_END = (() => { let t = 0, s = 0; while (s < PATH_END) { s += pathSpeed(t + 0.01) * 0.02; t += 0.02; } return t; })();
+const TITLE_AT = (() => { let t = 0, s = 0; while (s < 16.5) { s += pathSpeed(t + 0.01) * 0.02; t += 0.02; } return t; })();
+// before the eyes focus the gaze is not fixed: it wanders a little, mostly up and down, and settles
+function introAt(t) {
+  const c = pathAt(Math.min(camT(t), PATH_END)), o = t - OPEN;
+  // settling: largest right after the eyes first open, every swing smaller, still once the double image merges
+  // envelope in % of the largest swing (3.4 deg), keyed to the blinks (o 1.1, 2.75, 3.08, 3.95, 5.04): the user's table
+  const GZ = [[0, 0], [0.6, 96], [0.8, 100], [1.0, 90], [1.25, 80], [2.6, 41], [2.9, 35], [3.0, 33], [3.2, 28], [3.85, 20], [4.15, 10], [4.95, 2], [5.3, 0]];
+  let gz = 0; for (let i = 0; i + 1 < GZ.length; i++) if (o >= GZ[i][0] && o < GZ[i + 1][0]) gz = GZ[i][1] + (GZ[i + 1][1] - GZ[i][1]) * (o - GZ[i][0]) / (GZ[i + 1][0] - GZ[i][0]);
+  const A = 0.06 * gz / 100;
+  c.yaw += A * (0.5 * Math.sin(o * 1.7) + 0.3 * Math.sin(o * 3.3 + 1.0));
+  c.pitch += A * (0.8 * Math.sin(o * 1.3 + 2.0) + 0.45 * Math.sin(o * 2.9) + 0.2 * Math.sin(o * 7.1 + 0.5));
+  c.y += 0.12 * Math.sin(o * 1.1 + 0.4) * smj(3.6, 5, o) * (1 - smj(10, 13, o));   // a slight bob once it starts to swim
+  return c;
+}
+const ease = (x) => x * x * (3 - 2 * x);
+function pathAt(t) {
+  let i = 0; while (i < KEYS.length - 2 && t > KEYS[i + 1][0]) i++;
+  const a = KEYS[i], b = KEYS[i + 1], k = ease(Math.min(Math.max((t - a[0]) / (b[0] - a[0]), 0), 1));
+  // positions follow a Catmull-Rom curve so the speed has no corners
+  const p0 = KEYS[Math.max(i - 1, 0)], p3 = KEYS[Math.min(i + 2, KEYS.length - 1)];
+  const lk = Math.min(Math.max((t - a[0]) / (b[0] - a[0]), 0), 1);
+  const cr = (j) => { const t2 = lk * lk, t3 = t2 * lk; return 0.5 * (2 * a[j] + (-p0[j] + b[j]) * lk + (2 * p0[j] - 5 * a[j] + 4 * b[j] - p3[j]) * t2 + (-p0[j] + 3 * a[j] - 3 * b[j] + p3[j]) * t3); };
+  return { x: cr(1), y: cr(2), z: cr(3), yaw: a[4] + (b[4] - a[4]) * k, pitch: a[5] + (b[5] - a[5]) * k };
+}
+
+// collision against the legs, braces and the cliff (no noise on the CPU: keep a margin)
+function sdScene(x, y, z) {
+  const d = sdStruct(x, y, z) - 0.4;
+  const top = -44 + Math.max(-z, 0) * 0.5;
+  let w = Math.max(z + 4, y - top);
+  const tx = x + 2 * Math.sin(z * 0.05), ty = y - TUN_Y;
+  const rt = 5.6 + Math.min(Math.max(z + 18, 0) * 0.45, 9);
+  w = Math.min(w, Math.max(z - 43, -55 - y, y - top));   // the overhang
+  w = Math.max(w, -(rt - Math.hypot(tx, ty)), -(z + 72));
+  return Math.min(d, w);
+}
+function collide() {
+  const R = 1.2;
+  for (let it = 0; it < 3; it++) {
+    const d = sdScene(cam.x, cam.y, cam.z);
+    if (d >= R) return;
+    const e = 0.05;
+    let nx = sdScene(cam.x + e, cam.y, cam.z) - d, ny = sdScene(cam.x, cam.y + e, cam.z) - d, nz = sdScene(cam.x, cam.y, cam.z + e) - d;
+    const l = Math.hypot(nx, ny, nz) || 1; nx /= l; ny /= l; nz /= l;
+    cam.x += nx * (R - d); cam.y += ny * (R - d); cam.z += nz * (R - d);
+  }
+  cam.y = Math.min(cam.y, -2);
+}
+
+let mode = SHOT ? 'shot' : 'menu', introT = 0, titleShown = false, lampOn = Q.get('lamp') !== '0';
+const keys = {};
+addEventListener('keydown', (e) => {
+  keys[e.code] = true;
+  if (e.code === 'Space' && mode === 'intro') endIntro();
+  if (e.code === 'KeyR' && mode !== 'menu') startIntro();
+  if (e.code === 'KeyP') $('perf').hidden = !$('perf').hidden;
+  if (e.code === 'KeyL') lampOn = !lampOn;
+  if (/^Digit[123]$/.test(e.code)) { qi = +e.code[5] - 1; scale = QUAL[qi].scale; buildKelp(); resize(); }
+});
+addEventListener('keyup', (e) => { keys[e.code] = false; });
+addEventListener('mousemove', (e) => {
+  if (mode !== 'free' || document.pointerLockElement !== canvas) return;
+  cam.yaw += e.movementX * 0.0022; cam.pitch = Math.max(-1.5, Math.min(1.5, cam.pitch - e.movementY * 0.0022));
+});
+canvas.addEventListener('click', () => { if (mode === 'free') canvas.requestPointerLock(); });
+// eye adaptation (Souls-style): coming from the bright shallows the screen first goes dark, as if you closed
+// your eyes, then slowly opens up to the hall's own cold, dim level; colour returns last
+const expoFor = (y) => 0.7 * Math.exp(-0.019 * Math.min(y, 0));
+const eye = { expo: expoFor(TUN_Y), mult: 1, sat: 1, flash: 0, lamp: 1, fade: 1, lid: 1, blur: 0, ghost: 0, ghostA: 0, ca: 0, top: 1, bot: 1 };
+const sm = (a, b, x) => { const k = Math.min(Math.max((x - a) / (b - a), 0), 1); return k * k * (3 - 2 * k); };
+// the moment of waking, seconds of the intro (o = seconds since the eyes start to open):
+//   0 - 0.8    still the glare of the shallows (it covers everything)
+//   0.8 - 2.3  the glare goes straight to black; the tunnel is never seen in between
+//   2.3 - 4.0  black, held
+//   o 0 - 0.7  a thin slit; held
+//   o 1.6 - 2.3 a little wider; very blurred
+//   o 2.4 - 4.6 the double image swings right, left, right, and merges; the lids flutter once
+//   o 4.6 - 5.2 sharp
+//   o 5.2 - 8.5 the eyes open fully, slowly; then the fish starts to swim out
+function eyeIntro(t) {
+  const o = t - OPEN;
+  eye.flash = t < 2.3 ? 1 : 0;
+  eye.fade = 1 - sm(0.8, 2.3, t) + sm(-0.05, 0.5, o);
+  // FINAL numbers, approved by the user 2026-11-29 (spec with tables: giant-pillars/wake/eye-spec.md in the project files)
+  const bump = (c, w) => Math.exp(-(((o - c) / w) ** 2));
+  // the first opening shivers fast (about 18 Hz, tiny), only while the lids part; held open they rise and
+  // fall slowly with the breath
+  const shiver = 0.022 * Math.sin(o * 2 * Math.PI * 18) * smj(0.0, 0.08, o) * (1 - smj(0.32, 0.45, o));
+  const breath = 0.014 * Math.sin(o * 2 * Math.PI * 0.42 + 0.6) * smj(0.5, 1.0, o) * (1 - smj(1.2, 3.9, o));   // calmer and calmer: gone by the last blink
+  // nothing even: a slit (12 %), a little more (20), then two quick blinks and a slower one, each coming back wider
+  // (37, 44, 56 %); after the 2nd and 3rd the lids sink back a little (to 40.5 and 47 %); fully open after the last
+  const level = 0.12 * sm(0.05, 0.35, o) + 0.08 * sm(1.5, 1.8, o) + 0.17 * sm(2.72, 2.78, o) + 0.07 * sm(3.06, 3.1, o) - 0.035 * sm(3.3, 3.8, o) + 0.155 * sm(3.92, 3.98, o) - 0.09 * sm(4.25, 4.85, o) + 0.53 * sm(5.2, 5.3, o);
+  // blinks: one quick one while it is still a slit; two quick and a slower one in the blur
+  const shut = Math.min(1, 0.95 * bump(1.1, 0.05) + 0.97 * bump(2.75, 0.07) + 0.85 * bump(3.08, 0.045) + 0.95 * bump(3.95, 0.085));
+  eye.lid = t < 2.3 ? 1 : Math.max(0, (level + shiver + breath) * (1 - shut));
+  // the last blink, at the instant the view settles: shut fast, held 0.8 s, then calmly all the way open.
+  // Both lids move together about the middle, like the other blinks (a lower meeting line was tried and dropped)
+  const sL = sm(5.0, 5.08, o) * (1 - sm(5.88, 6.45, o));
+  eye.top = eye.bot = eye.lid * (1 - sL);
+  // every blink helps: right after it the view is clearer, then it slips back, but never all the way; after the
+  // third blink of the blur it is nearly sharp, after the last one fully
+  const step = (c) => (o > c ? 1 : 0), dip = (c, d, tau) => (o > c ? d * Math.exp(-(o - c) / tau) : 0);
+  const blurBase = 1 - 0.1 * step(1.1) - 0.15 * step(2.75) - 0.15 * step(3.08) - 0.29 * step(3.95) - 0.31 * step(5.04);
+  eye.blur = t < 2.3 ? 0 : Math.max(0, blurBase - dip(1.1, 0.45, 0.45) - dip(2.75, 0.3, 0.3) - dip(3.08, 0.3, 0.4) - dip(3.95, 0.106, 0.35));
+  const g = o - 2.4;
+  eye.ghost = g < 0 ? 0.045 : 0.045 * Math.exp(-g * 0.55) * Math.cos(g * Math.PI / 0.95);
+  // colour fringes: full at first, easing through the first quick blink; from the second quick blink on they
+  // follow the blinks like the blur: weaker right after, creeping back (61 -> 79 %, 20 -> 40 %, 19 -> 28 %), gone at the end
+  eye.ca = t < 2.3 ? 0 : o < 2.75 ? 1 : o < 3.08 ? 0.61 + 0.18 * (o - 2.75) / 0.33
+    : o < 3.95 ? 0.4 - dip(3.08, 0.3, 0.3) : o < 5.04 ? 0.28 - dip(3.95, 0.16, 0.35) : 0;
+  eye.ghostA = t < 2.3 ? 0 : Math.min(1, eye.blur * 1.6);   // the double image clears with the blur
+  eye.mult = 0.35 + 0.65 * sm(OPEN, HOLD + 14, t);
+  eye.sat = 0.25 + 0.75 * sm(OPEN + 6, HOLD + 16, t);
+  eye.lamp = 0.2 + 0.8 * sm(OPEN + 8, HOLD + 10, t);
+}
+function startIntro() {
+  mode = 'intro'; introT = Q.has('intro') ? +Q.get('intro') : 0; titleShown = false;
+  $('title').classList.remove('on'); $('hint').classList.remove('on');
+}
+function endIntro() {
+  if (mode !== 'intro') return;
+  Object.assign(cam, introAt(INTRO_END)); mode = 'free';
+  $('hint').classList.add('on'); setTimeout(() => $('hint').classList.remove('on'), 9000);
+  if (!titleShown) showTitle();
+}
+function showTitle() {
+  titleShown = true; $('title').classList.add('on'); setTimeout(() => $('title').classList.remove('on'), 5200);
+}
+$('go').onclick = () => { $('start').classList.add('hide'); canvas.requestPointerLock(); startIntro(); };
+
+// ---------------------------------------------------------------- matrices
+function writeUniforms(time, frame) {
+  const cp = Math.cos(cam.pitch), fwd = [Math.sin(cam.yaw) * cp, Math.sin(cam.pitch), Math.cos(cam.yaw) * cp];
+  const rgt = [Math.cos(cam.yaw), 0, -Math.sin(cam.yaw)];
+  const up = [rgt[1] * fwd[2] - rgt[2] * fwd[1], rgt[2] * fwd[0] - rgt[0] * fwd[2], rgt[0] * fwd[1] - rgt[1] * fwd[0]];
+  // rgt x fwd points down with this handedness; flip it so up is up
+  if (up[1] < 0) { up[0] = -up[0]; up[1] = -up[1]; up[2] = -up[2]; }
+  const th = Math.tan(FOV / 2), asp = W / H, fy = 1 / th, fx = fy / asp, c = [cam.x, cam.y, cam.z];
+  const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+  UD.set([cam.x, cam.y, cam.z, time, ...fwd, th, ...rgt, asp, ...up, lampOn ? eye.lamp : 0], 0);
+  // reversed infinite projection: depth = near / view distance along the forward axis
+  const M = [
+    rgt[0] * fx, up[0] * fy, 0, fwd[0],
+    rgt[1] * fx, up[1] * fy, 0, fwd[1],
+    rgt[2] * fx, up[2] * fy, 0, fwd[2],
+    -dot(rgt, c) * fx, -dot(up, c) * fy, 0.05, -dot(fwd, c)];
+  UD.set(M, 16);
+  // exposure opens up as you go deeper (the eye adapts), but not all the way: deep stays darker
+  UD.set([W, H, frame, eye.expo * eye.mult], 32);
+  UD.set([eye.sat, eye.flash, eye.fade, eye.ca, eye.lid, eye.blur, eye.ghost, eye.ghostA, eye.top, eye.bot, 0, 0], 40);
+  const q = QUAL[qi];
+  UD.set([q.march, q.fog, q.shadow, q.detail], 36);
+  device.queue.writeBuffer(ubuf, 0, UD);
+}
+
+// ---------------------------------------------------------------- frame
+let last = performance.now(), frame = 0, acc = [], lastAdapt = 0;
+function draw(time) {
+  writeUniforms(time, frame);
+  const enc = device.createCommandEncoder();
+  const ps = enc.beginRenderPass({
+    colorAttachments: [
+      { view: tCol.createView(), loadOp: 'clear', storeOp: 'store', clearValue: [0, 0, 0, 0] },
+      { view: tDist.createView(), loadOp: 'clear', storeOp: 'store', clearValue: [1e5, 0, 0, 0] }],
+    depthStencilAttachment: { view: tDepth.createView(), depthLoadOp: 'clear', depthClearValue: 0, depthStoreOp: 'store' },
+  });
+  ps.setPipeline(pMarch); ps.setBindGroup(0, bgMarch); ps.draw(3);
+  ps.setPipeline(pKelp); ps.setBindGroup(0, bgKelp); ps.draw(2 * (28 + 1), kelpN);
+  ps.setPipeline(pFish); ps.setBindGroup(0, bgFish); ps.draw(36, FISH);
+  ps.end();
+  const pc = enc.beginRenderPass({
+    colorAttachments: [{ view: tPost.createView(), loadOp: 'clear', storeOp: 'store', clearValue: [0, 0, 0, 1] }],
+    depthStencilAttachment: { view: tDepth.createView(), depthLoadOp: 'load', depthStoreOp: 'store' },
+  });
+  pc.setPipeline(pComp); pc.setBindGroup(0, bgComp); pc.draw(3);
+  pc.setPipeline(pSnow); pc.setBindGroup(0, bgSnow); pc.draw(6, SNOW);
+  pc.end();
+  const pe = enc.beginRenderPass({ colorAttachments: [{ view: (tOut || ctx.getCurrentTexture()).createView(), loadOp: 'clear', storeOp: 'store', clearValue: [0, 0, 0, 1] }] });
+  pe.setPipeline(pEye); pe.setBindGroup(0, bgEye); pe.draw(3);
+  pe.end();
+  device.queue.submit([enc.finish()]);
+  frame++;
+}
+
+function tick(now) {
+  const dt = Math.min((now - last) / 1000, 0.1); last = now;
+  if (mode === 'intro') {
+    introT += dt; Object.assign(cam, introAt(introT)); eyeIntro(introT); eye.expo = expoFor(cam.y);
+    if (!titleShown && introT > TITLE_AT) showTitle();
+    if (introT >= INTRO_END) endIntro();
+  } else if (mode === 'free') {
+    const sp = (keys.ShiftLeft || keys.ShiftRight ? 8 : 3.2) * dt;
+    const cp = Math.cos(cam.pitch), fw = [Math.sin(cam.yaw) * cp, Math.sin(cam.pitch), Math.cos(cam.yaw) * cp], rt = [Math.cos(cam.yaw), 0, -Math.sin(cam.yaw)];
+    const m = (keys.KeyW ? 1 : 0) - (keys.KeyS ? 1 : 0), s = (keys.KeyD ? 1 : 0) - (keys.KeyA ? 1 : 0), v = (keys.KeyE ? 1 : 0) - (keys.KeyQ ? 1 : 0);
+    cam.x += (fw[0] * m + rt[0] * s) * sp; cam.y += (fw[1] * m + v) * sp; cam.z += (fw[2] * m + rt[2] * s) * sp;
+    collide();
+  }
+  if (mode !== 'intro') {   // after the intro the eye follows the depth slowly, and finishes adapting if it was skipped
+    const k = 1 - Math.exp(-dt / 3), k2 = 1 - Math.exp(-dt / 1.5);
+    eye.expo += (expoFor(cam.y) - eye.expo) * k;
+    eye.mult += (1 - eye.mult) * k2; eye.sat += (1 - eye.sat) * k2; eye.flash += (0 - eye.flash) * k2; eye.lamp += (1 - eye.lamp) * k2;
+    eye.fade += (1 - eye.fade) * k2; eye.lid += (1 - eye.lid) * k2; eye.top += (1 - eye.top) * k2; eye.bot += (1 - eye.bot) * k2; eye.blur += (0 - eye.blur) * k2; eye.ghostA += (0 - eye.ghostA) * k2; eye.ca += (0 - eye.ca) * k2;
+  }
+  const time = now / 1000;
+  draw(time);
+  // performance line and automatic resolution: keep about 60 frames per second
+  acc.push(dt * 1000); if (acc.length > 90) acc.shift();
+  const avg = acc.reduce((a, b) => a + b, 0) / acc.length, worst = Math.max(...acc);
+  if (!$('perf').hidden) $('perf').textContent = `${(1000 / avg).toFixed(0)} fps · ${avg.toFixed(1)} ms · 最慢 ${worst.toFixed(1)} ms · 画质 ${QUAL[qi].name} · ${W}×${H}\n` +
+    `x ${cam.x.toFixed(1)}  y ${cam.y.toFixed(1)}  z ${cam.z.toFixed(1)}  水深 ${(-cam.y).toFixed(0)} m`;
+  if (mode !== 'menu' && now - lastAdapt > 2500 && acc.length > 60) {
+    const top = QUAL[qi].scale;
+    if (avg > 18.5 && scale > 0.45) { scale *= 0.88; resize(); lastAdapt = now; acc = []; }
+    else if (avg < 14 && scale < top) { scale = Math.min(top, scale * 1.08); resize(); lastAdapt = now; acc = []; }
+  }
+  requestAnimationFrame(tick);
+}
+
+resize();
+device.popErrorScope().then((e) => { if (e) { console.error(e.message); fail('初始化错误：' + e.message); } });
+
+if (SHOT) {
+  // still frame for reviews: ?shot=1&cam=x,y,z,yaw,pitch&t=12   or  ?shot=1&intro=20 (a moment of the intro)
+  $('start').style.display = 'none'; $('perf').hidden = true;
+  // software GPUs used for automated shots cannot present a WebGPU canvas: render off screen and read it back
+  tOut = device.createTexture({ size: [W, H], format: FMT, usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.COPY_SRC });
+  const bpr = Math.ceil(W * 4 / 256) * 256, bgra = FMT.startsWith('bgra');
+  const c2 = document.createElement('canvas'); c2.width = W; c2.height = H; c2.style.cssText = 'position:fixed;inset:0;width:100%;height:100%';
+  document.body.append(c2);
+  async function grab(t) {
+    for (let i = 0; i < 2; i++) draw(t);
+    const rb = device.createBuffer({ size: bpr * H, usage: BU.COPY_DST | BU.MAP_READ });
+    const enc = device.createCommandEncoder();
+    enc.copyTextureToBuffer({ texture: tOut }, { buffer: rb, bytesPerRow: bpr }, [W, H]);
+    device.queue.submit([enc.finish()]);
+    await rb.mapAsync(GPUMapMode.READ);
+    const src = new Uint8Array(rb.getMappedRange()), img = new ImageData(W, H);
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+      const i = y * bpr + x * 4, o = (y * W + x) * 4;
+      img.data[o] = src[i + (bgra ? 2 : 0)]; img.data[o + 1] = src[i + 1]; img.data[o + 2] = src[i + (bgra ? 0 : 2)]; img.data[o + 3] = 255;
+    }
+    rb.destroy(); c2.getContext('2d').putImageData(img, 0, 0);
+  }
+  if (Q.has('seq')) {
+    // a run of intro frames for motion reviews: ?shot=1&seq=t0,t1,dt  -> window.FRAMES (data URLs), window.CURVES
+    const [t0, t1, dt] = Q.get('seq').split(',').map(Number);
+    window.FRAMES = []; window.CURVES = [];
+    for (let t = t0; t <= t1 + 1e-6; t += dt) {
+      Object.assign(cam, introAt(t)); eyeIntro(t); eye.expo = expoFor(cam.y);
+      window.CURVES.push({ t, lid: eye.lid, top: eye.top, bot: eye.bot, blur: eye.blur, ghost: eye.ghost, ghostA: eye.ghostA, ca: eye.ca, yaw: cam.yaw, pitch: cam.pitch, z: cam.z, bright: eye.mult * eye.fade });
+      if (!Q.has('nodraw')) { await grab(t); window.FRAMES.push(c2.toDataURL('image/jpeg', 0.8)); }
+    }
+  } else {
+    if (Q.has('cam')) { const [x, y, z, yaw, pitch] = Q.get('cam').split(',').map(Number); Object.assign(cam, { x, y, z, yaw, pitch }); }
+    else { Object.assign(cam, introAt(+(Q.get('intro') || 0))); if (Q.get('eye') !== '0') eyeIntro(+(Q.get('intro') || 0)); }
+    eye.expo = expoFor(cam.y);
+    await grab(+(Q.get('t') || 12));
+  }
+  document.title = 'READY';
+} else {
+  $('perf').hidden = !Q.has('perf');
+  requestAnimationFrame((n) => { last = n; tick(n); });
+}
+</script>
+</body>
+</html>
