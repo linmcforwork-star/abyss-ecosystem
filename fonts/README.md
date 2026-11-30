@@ -1,1 +1,1 @@
-title-brush.woff2: subset (sighting title characters only) of "Liu Jian Mao Cao" by Liu Jian / Kimberly Geswein / ZhongQi, from Google Fonts, SIL Open Font License 1.1 (https://github.com/google/fonts/tree/main/ofl/liujianmaocao).
+title-brush.woff2: subset (sighting title characters only) of "Zhi Mang Xing" by Wei Zhimang, from Google Fonts, SIL Open Font License 1.1 (https://github.com/google/fonts/tree/main/ofl/zhimangxing).
