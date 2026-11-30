@@ -75,6 +75,10 @@ const HEAPS = [
   { x: 2.5, z: 35.5, rx: 3.6, ry: 2.3, rz: 4.2, yaw: 2.4, m: 2 },
   { x: -23, z: 63, rx: 6.6, ry: 4.4, rz: 5.6, yaw: 0.7, m: 1 },
   { x: -11, z: 72, rx: 4.0, ry: 2.5, rz: 4.4, yaw: 4.0, m: 2 },
+  // more of them: some joining the first ones into one long drift, some small and alone
+  { x: 15.5, z: 28, rx: 5.6, ry: 3.4, rz: 4.8, yaw: 2.3, m: 1 }, { x: 11, z: 34.5, rx: 3.6, ry: 2.3, rz: 4.2, yaw: 0.9, m: 2 }, { x: 28.5, z: 29.5, rx: 3.6, ry: 2.3, rz: 4.2, yaw: 3.3, m: 2 },
+  { x: -17, z: 67.5, rx: 3.6, ry: 2.3, rz: 4.2, yaw: 1.6, m: 2 }, { x: -19, z: 75, rx: 5.6, ry: 3.4, rz: 4.8, yaw: 5.0, m: 1 }, { x: -27.5, z: 70.5, rx: 3.6, ry: 2.3, rz: 4.2, yaw: 2.9, m: 2 },
+  ...[[-38, 30, 0.7, 0.4], [-44, 62, 0.6, 1.9], [18, -4, 0.75, 3.1], [-20, -2, 0.55, 4.4], [27, 88, 0.7, 5.3], [33, 4, 0.5, 0.2], [-8, 92, 0.5, 2.2]].map(([x, z, sc, yaw]) => ({ x, z, rx: 3.6 * sc, ry: 2.3 * sc, rz: 4.2 * sc, yaw, m: 2, s: sc })),
 ];
 const ARCH = { x: -15, z: 43, R: 7.5, r: 1.5, yaw: 0.35 };
 const heapMask = (x, z) => { let m = 0; for (const h of HEAPS) { const c = cos(h.yaw), s = sin(h.yaw), dx = x - h.x, dz = z - h.z; const u = (dx * c + dz * s) / h.rx, v = (-dx * s + dz * c) / h.rz; m = max(m, 1 - sm(0.7, 1.5, sqrt(u * u + v * v))); } return m; };
@@ -339,7 +343,7 @@ const camPath = (t) => { const s = sm(0, DUR, t) * 0.4 + 0.6 * t / DUR;
 const taken = [];          // circles on the ground that are already used: nothing fixed may overlap
 for (let t = 0; t <= DUR; t += 0.5) { const c = camPath(t); taken.push([c.x, c.z, 5.0, 1]); }
 const free = (x, z, r) => { for (const t of taken) if (hypot(x - t[0], z - t[1]) < r + t[2]) return false; return true; };
-for (const h of HEAPS) { h.y0 = fh(h.x, h.z) + 0.1; for (const nm of ['c', 's0', 's1', 's2', 's3', 's4', 's5', 's6', 's7']) add('heap' + h.m + nm, h.x, h.y0, h.z, 1, qYaw(-h.yaw), WHITE, 2); taken.push([h.x, h.z, max(h.rx, h.rz) * 1.2]); }
+for (const h of HEAPS) { h.y0 = fh(h.x, h.z) + 0.1; for (const nm of ['c', 's0', 's1', 's2', 's3', 's4', 's5', 's6', 's7']) add('heap' + h.m + nm, h.x, h.y0, h.z, h.s || 1, qYaw(-h.yaw), WHITE, 2); taken.push([h.x, h.z, max(h.rx, h.rz) * 1.2]); }
 for (const c of COLS) { add('leg', c[0], 0, c[1], c[2], [0, 0, 0, 1], [1, 1, 1], 6); taken.push([c[0], c[1], c[2] + 1]); }
 STUBS.forEach(([x, z, r, h, lean, yaw], k) => { MESH['stub' + k] = meshStub(k + 1.3, h / r); add('stub' + k, x, fh(x, z), z, r, qMul(qYaw(yaw), qAxis([1, 0, 0], lean)), [1, 1, 1], 6); taken.push([x, z, r + 1.5]); });
 add('arch', ARCH.x, fh(ARCH.x, ARCH.z), ARCH.z, 1, qYaw(ARCH.yaw), [1, 1, 1], 1);
@@ -481,7 +485,7 @@ fn f2(p: vec2f) -> f32 { return fb3(vec3f(p.x, (p.x - p.y) * 0.173 + 2.37, p.y))
 fn qrot(q: vec4f, v: vec3f) -> vec3f { return v + 2.0 * cross(q.xyz, cross(q.xyz, v) + q.w * v); }
 // the colour of the water itself: darkest straight up (no surface in sight), a pale haze low over the floor
 fn murk(rd: vec3f) -> vec3f { let up = ss(-0.02, 0.55, rd.y); let dn = ss(-0.1, -0.7, rd.y); let hz = ss(0.32, 0.0, abs(rd.y - 0.01));
-  return mix(mix(SCAT * 0.7, mix(SCAT * vec3f(0.6, 0.62, 0.66), vec3f(0.015, 0.019, 0.011), ss(0.3, 0.95, rd.y)), up), vec3f(0.078, 0.08, 0.05), hz * 0.6) * mix(vec3f(1.0), vec3f(1.05, 0.82, 1.3), dn); }      // looking down, less of the green
+  return mix(mix(SCAT * 0.7, mix(SCAT * vec3f(0.6, 0.62, 0.66), vec3f(0.015, 0.019, 0.011), ss(0.3, 0.95, rd.y)), up), vec3f(0.078, 0.08, 0.05), hz * 0.6) * mix(vec3f(1.0), vec3f(1.05, 0.82, 1.3), dn) * mix(0.42, 0.14, ss(0.0, 0.7, rd.y)); }      // looking down, less of the green
 struct VI { @location(0) pos: vec3f, @location(1) nrm: vec3f, @location(2) av: vec2f, @location(3) ia: vec4f, @location(4) iq: vec4f, @location(5) ic: vec4f };
 struct VO { @builtin(position) pos: vec4f, @location(0) wp: vec3f, @location(1) nrm: vec3f, @location(2) av: vec2f, @location(3) col: vec4f, @location(4) op: vec3f, @location(5) rp: vec3f };
 fn place(i: VI) -> vec3f {
@@ -593,7 +597,7 @@ fn shadow(p: vec3f, n: vec3f) -> f32 {
   // silt, rock and steel keep some of their own colour too, so the floor is grey-brown and only the water is green
   light = mix(light, vec3f(1.04, 1.0, 0.98) * dot(light, vec3f(0.3, 0.6, 0.1)) * 1.15, 0.62 * (1.0 - white));
   light = mix(light, mix(vec3f(0.9, 1.0, 1.08), vec3f(1.0, 1.0, 1.0), 0.5 + 0.5 * n.y) * dot(light, vec3f(0.3, 0.6, 0.1)) * 1.8 * form, white);
-  var col = alb * light * occ;
+  var col = alb * light * occ * (0.22 + 0.78 * exp(-dist * dist / 1150.0)) * mix(1.0, 0.3, ss(5.0, 40.0, p.y));      // light only reaches what is near you, and less of it the higher up
   col = col * mix(T, vec3f(max(T.x, T.y)), white) + murk(rd) * (1.0 - T);
   return vec4f(col, 1.0);
 }
