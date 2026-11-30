@@ -149,7 +149,7 @@ fn glints(wp: vec3f, n: vec3f) -> vec3f { var c = vec3f(0.0); for (var i = 0; i 
     let rip = sin(i.wp.x * 5.2 + 2.0 * tn(i.wp * 0.45) * 6.283 + i.wp.z * 1.3);
     n = normalize(n + vec3f(b0 - bx, 0.0, b0 - bz) * mix(1.2, 8.0, rock) + vec3f(rip * 0.1 * (1.0 - rock), 0.0, 0.0));
     let alb = mix(vec3f(0.68, 0.66, 0.62) * (0.85 + 0.3 * tn(i.wp * 7.0)), vec3f(0.17, 0.18, 0.215) * (0.35 + 1.3 * tn(i.wp * 1.7)), rock);
-    let ca = tn(vec3f(i.wp.xz * 0.9 + t * 0.12, t * 0.25)); let cb = tn(vec3f(i.wp.xz * 1.7 - t * 0.1, t * 0.33 + 7.0)); let caus = 0.55 + 1.6 * pow(1.0 - abs(ca - cb), 6.0);
+    let ca = tn(vec3f(i.wp.xz * 0.9 + t * 0.12, t * 0.25)); let cb = tn(vec3f(i.wp.xz * 1.7 - t * 0.1, t * 0.33 + 7.0)); let caus = 0.55 + 1.6 * pow(clamp(1.0 - abs(ca - cb), 0.0, 1.0), 6.0);
     let pl = i.wp.xz - vec2f(1.0, 13.0); let pool = exp(-dot(pl, pl) / 60.0);
     c = alb * (moon * (1.0 + pool * vec3f(2.4, 2.0, 1.5)) * mix(max(dot(n, vec3f(0.0, 0.777, 0.629)), 0.0), max(dot(n, vec3f(0.0, 0.777, 0.629)) * 0.55 + 0.45, 0.0), rock) * caus + vec3f(0.004, 0.008, 0.017) + min(glints(i.wp, n), vec3f(0.6)));
   } else {            // an animal: a dark shape, lit a little by the moon, sheathed in sparks where the water rubs it
@@ -158,11 +158,11 @@ fn glints(wp: vec3f, n: vec3f) -> vec3f { var c = vec3f(0.0); for (var i = 0; i 
     c = moon * pow(max(n.y, 0.0), 7.0) * select(0.12, 0.75, dol) + alb * (moon * (0.1 + 3.4 * pow(max(n.y, 0.0), 1.5)) + vec3f(0.004, 0.008, 0.015) + glints(i.wp, n) * select(0.5, 0.04, dol));
     let F = select(16.0, 46.0, dol); let fl = vec3f(0.0, 0.0, t * select(1.6, 1.1, dol));
     let s = pow(tn(i.lp * F + fl * 3.0 + i.misc.z * 31.0), 5.0) * 2.5 + pow(tn(i.lp * F * 2.7 + fl * 6.0), 10.0) * 14.0;
-    let rim = pow(1.0 - abs(dot(n, v)), select(3.0, 6.0, dol));
+    let rim = pow(clamp(1.0 - abs(dot(n, v)), 0.0, 1.0), select(3.0, 6.0, dol));
     if (dol) { c += GLOW * i.misc.x * (rim * 1.2 * s + smoothstep(0.1, 0.0, i.uv.x) * (0.1 + 0.7 * s) + i.uv.y * s * 1.1); }
     else { c += GLOW * s * (smoothstep(0.2, 0.0, i.uv.x) * 1.4 + i.uv.y * 1.2 + rim * 1.6 + 0.1) * i.misc.x; }
   }
-  return vec4f(fog(c, v, dist), 1.0);
+  return vec4f(clamp(fog(c, v, dist), vec3f(0.0), vec3f(40.0)), 1.0);
 }
 struct BO { @builtin(position) pos: vec4f, @location(0) v: vec3f }
 @vertex fn vsBg(@builtin(vertex_index) vi: u32) -> BO { let p = vec2f(f32(vi & 1u) * 4.0 - 1.0, f32(vi >> 1u) * 4.0 - 1.0); var o: BO; o.pos = vec4f(p, 1.0, 1.0); o.v = u.fwd.xyz + u.right.xyz * p.x * u.right.w * u.up.w + u.up.xyz * p.y * u.right.w; return o; }
@@ -188,11 +188,11 @@ fn nv(p: vec2f, z: f32) -> f32 { return vn(vec3f(p, z)); }
     let ridge = 1.0 - abs(2.0 * n2(q, t * 0.07) - 1.0); let ridge2 = 1.0 - abs(2.0 * n2(q * 2.3 + 9.0, t * 0.1) - 1.0);
     let sets = smoothstep(0.4, 0.7, n2(wp * 0.07 - vec2f(t * 0.05, 0.0), t * 0.05)) * (0.3 + 0.7 * smoothstep(0.35, 0.65, n2(wp * 0.45 + o1, t * 0.3)));
     let nearK = exp(-d * 0.07); let grain = 0.5 + 1.5 * pow(nv(wp * 6.0, t * 1.2), 2.0) * nearK;
-    let wq = vec2f(wa.x * 0.62, wa.y); let cell = pow(1.0 - abs(n2(wq * 0.8 + o1 * 0.6, t * 0.22) - n2(wq * 1.25 - o1 * 0.5, t * 0.3 + 7.0)), 9.0);
+    let wq = vec2f(wa.x * 0.62, wa.y); let cell = pow(clamp(1.0 - abs(n2(wq * 0.8 + o1 * 0.6, t * 0.22) - n2(wq * 1.25 - o1 * 0.5, t * 0.3 + 7.0)), 0.0, 1.0), 9.0);
     s += mix(GLOW, vec3f(0.2, 0.8, 0.8), 0.25) * pow(ridge, 5.0) * (0.05 + 2.4 * cell + 1.2 * pow(ridge * ridge2, 9.0)) * sets * grain * u.moon.w * (1.0 - 0.6 * win) * smoothstep(0.07, 0.26, v.y);
     let f = tr * smoothstep(0.02, 0.06, tr); c = s * f + c * (1.0 - f);
   }
-  return vec4f(c, 1.0);
+  return vec4f(clamp(c, vec3f(0.0), vec3f(40.0)), 1.0);
 }
 // sparks: additive points
 struct PO { @builtin(position) pos: vec4f, @location(0) q: vec2f, @location(1) c: vec3f }
@@ -206,7 +206,7 @@ fn point(wp: vec3f, size: f32, bright: f32, vi: u32, tint: f32, g: f32) -> PO {
   if (bright <= 0.0005) { o.pos = vec4f(2.0, 2.0, 2.0, 1.0); }
   return o; }
 @vertex fn vsSpark(@builtin(vertex_index) vi: u32, @location(0) a: vec4f, @location(1) b: vec4f, @location(2) m: vec4f) -> PO {
-  let t = u.cam.w; let age = t - a.w; let k = age / b.w; let ok = f32(k > 0.0 && k < 1.0);
+  let t = u.cam.w; let age = clamp(t - a.w, 0.0, 30.0); let kr = (t - a.w) / max(b.w, 0.01); let ok = f32(kr > 0.0 && kr < 1.0); let k = clamp(kr, 0.0, 1.0);      // clamped: a negative base in pow() is NaN on phone GPUs
   let sw = vec3f(sin(a.z * 2.1 + age * 1.3 + m.z * 6.0), sin(a.x * 1.7 + age * 1.1), cos(a.y * 2.3 + age * 0.9 + m.z * 9.0)) * 0.1 * min(age, 2.5);
   let wp = a.xyz + b.xyz * (1.0 - exp(-age * 1.8)) / 1.8 + sw;
   let env = smoothstep(0.0, 0.02, k) * pow(1.0 - k, 2.4) * (0.65 + 0.35 * sin(m.z * 300.0 + t * (14.0 + 20.0 * m.z)));
@@ -220,7 +220,7 @@ fn point(wp: vec3f, size: f32, bright: f32, vi: u32, tint: f32, g: f32) -> PO {
   let dc = wp - u.cam.xyz; b += min(u.fwd.w, 5.0) * 0.5 * exp(-dot(dc, dc) / 3.0);
   if (wp.y > -0.1) { b = 0.0; }
   return point(wp, 0.012 + 0.012 * a.w, b, vi, 0.0, step(0.85, fract(a.w * 13.0))); }
-@fragment fn fsPoint(i: PO) -> @location(0) vec4f { let r2 = dot(i.q, i.q); return vec4f(i.c * exp(-r2 * 4.5) * step(r2, 1.0), 0.0); }
+@fragment fn fsPoint(i: PO) -> @location(0) vec4f { let r2 = dot(i.q, i.q); return vec4f(clamp(i.c * exp(-r2 * 4.5) * step(r2, 1.0), vec3f(0.0), vec3f(40.0)), 0.0); }
 `;
 const POST = /*wgsl*/`
 @group(0) @binding(0) var smp: sampler; @group(0) @binding(1) var src: texture_2d<f32>;
@@ -229,7 +229,7 @@ struct O { @builtin(position) pos: vec4f, @location(0) uv: vec2f }
 @vertex fn vs(@builtin(vertex_index) vi: u32) -> O { let p = vec2f(f32(vi & 1u) * 4.0 - 1.0, f32(vi >> 1u) * 4.0 - 1.0); var o: O; o.pos = vec4f(p, 0.0, 1.0); o.uv = vec2f(p.x * 0.5 + 0.5, 0.5 - p.y * 0.5); return o; }
 fn up(t: texture_2d<f32>, uv: vec2f) -> vec3f { let d = 1.0 / vec2f(textureDimensions(t)); var c = textureSampleLevel(t, smp, uv, 0.0).rgb * 4.0; for (var k = 0; k < 4; k++) { let a = vec2f(f32(k & 1) * 2.0 - 1.0, f32(k >> 1) * 2.0 - 1.0); let b = select(vec2f(a.x, 0.0), vec2f(0.0, a.y), k < 2) * select(1.0, -1.0, k == 1); c += textureSampleLevel(t, smp, uv + d * a, 0.0).rgb + textureSampleLevel(t, smp, uv + d * b, 0.0).rgb * 2.0; } return c / 16.0; }
 fn tent(t: texture_2d<f32>, uv: vec2f, k: f32) -> vec3f { let d = k / vec2f(textureDimensions(t)); return (textureSampleLevel(t, smp, uv + d * vec2f(1, 1), 0.0) + textureSampleLevel(t, smp, uv + d * vec2f(-1, 1), 0.0) + textureSampleLevel(t, smp, uv + d * vec2f(1, -1), 0.0) + textureSampleLevel(t, smp, uv + d * vec2f(-1, -1), 0.0)).rgb * 0.25; }
-@fragment fn fsDown(i: O) -> @location(0) vec4f { return vec4f(min(tent(src, i.uv, 1.0), vec3f(8.0)), 1.0); }
+@fragment fn fsDown(i: O) -> @location(0) vec4f { return vec4f(clamp(tent(src, i.uv, 1.0), vec3f(0.0), vec3f(8.0)), 1.0); }
 @fragment fn fsMix(i: O) -> @location(0) vec4f { return vec4f(up(b1, i.uv) * 0.1 + up(b2, i.uv) * 0.1 + up(b3, i.uv) * 0.09 + up(b4, i.uv) * 0.08, 1.0); }
 @fragment fn fsOut(i: O) -> @location(0) vec4f {
   var c = textureSampleLevel(src, smp, i.uv, 0.0).rgb + textureSampleLevel(b1, smp, i.uv, 0.0).rgb;
