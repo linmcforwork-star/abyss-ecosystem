@@ -86,15 +86,15 @@ const SCOUT = [[13, -8, -4.2, 15, 1.7, 0.04, 0.1], [15.5, 8, -3.8, 17, -1.6, 0, 
 for (const s of SCOUT) FISH.push({ scout: s, ph: rr(0, 6.283), sz: rr(0.24, 0.32) });
 const schoolC = (s, t = 0) => [-36 + s * 0.95, -3.6 + 1.0 * sin(s * 0.09) + 0.7 * sin(s * 0.3 - t * 0.9), 29 - 10.5 * sin(clamp(s / 70, 0, 1) * PI) + 1.5 * sin(s * 0.21 - t * 0.6)];
 function fishPos(i, t) { const f = FISH[i]; if (f.scout) { const [t0, x, y, z, vx, vy, vz] = f.scout, d = t - t0; return [x + vx * d, y + vy * d + 0.15 * sin(d * 0.9 + f.ph), z + vz * d]; } const s = (t - 12.2) * 3.3 - f.lag, c = schoolC(s, t), w = 0.35; const an = f.lag * 0.4 - t * 0.45, pu = (0.5 + 0.6 * sin(f.lag * 0.55 + t * 0.35) ** 2) * (0.35 + 1.1 * sin(clamp(f.lag / 17, 0, 1) * PI) ** 0.7), X = (f.ox * cos(an) - f.oy * sin(an)) * pu, Y = (f.ox * sin(an) + f.oy * cos(an)) * pu; return [c[0] + X * 0.4 + w * sin(t * 0.8 + f.ph), c[1] + Y * 0.9 + w * sin(t * 0.67 + f.ph * 2.3), c[2] + X + w * cos(t * 0.73 + f.ph * 1.7)]; }
-const DPATH = [[-40, -1.5, 44], [-26, -1.2, 36], [-15, -2.4, 29], [-7, -0.3, 22], [-1.5, -2.0, 14.5], [1, -1.3, 8], [4, -0.3, 0], [6, -1, -10], [8, -1, -20]], DN = DPATH.length - 3, DT0 = 29.5, DOLS = [[0, 0, 0, 0], [0.6, 1.4, -0.5, 1.2], [1.2, -1.2, -0.3, 1.6]];
+const DPATH = [[34, -2, 36], [26, -2.2, 29], [18, -3.0, 23], [10, -3.6, 17.6], [2, -3.6, 16.6], [-6, -3.3, 17.4], [-13, -1.9, 20.5], [-19, -0.25, 25], [-25, -1.6, 29], [-31, -2, 33]], DN = DPATH.length - 3, DT0 = 27, DOLS = [[0, 0, 0, 0], [0.6, 1.4, -0.5, 1.2], [1.2, -1.2, -0.3, 1.6]];
 function dolPos(i, t) { const [lag, ox, oy, oz] = DOLS[i], q = clamp((t - DT0 - lag) / 2, 0, DN - 0.001), k = floor(q), f = q - k, P = j => DPATH[clamp(j + 1, 0, DPATH.length - 1)], a = P(k - 1), b = P(k), c = P(k + 1), d = P(k + 2), o = [ox, oy, oz], r = [0, 0, 0];
   for (let m = 0; m < 3; m++) r[m] = 0.5 * (2 * b[m] + (c[m] - a[m]) * f + (2 * a[m] - 5 * b[m] + 4 * c[m] - d[m]) * f * f + (3 * b[m] - a[m] - 3 * c[m] + d[m]) * f * f * f) + o[m]; r[1] = min(r[1], -0.22); return r; }
 const dolOn = (i, t) => { const q = (t - DT0 - DOLS[i][0]) / 2; return sst(0, 0.4, q) * sst(DN, DN - 0.4, q); };
 function key(t, K) { for (let k = 0; k < K.length - 1; k++) if (t <= K[k + 1][0]) return mix(K[k][1], K[k + 1][1], sst(K[k][0], K[k + 1][0], t)); return K[K.length - 1][1]; }
-const YAW = [[0, 0], [27.5, 0], [30.5, -36], [33.5, -20], [37.5, 0], [64, 0]], PITCH = [[0, 10], [12.5, 10], [15.5, 15], [23, 15], [26, 9], [29.5, 11], [32.5, 14], [36.5, 21], [39.2, 40], [41, 34], [44.5, 22], [47.2, 24]];
-const camZ = t => 5.5 * sst(5, 8, t) + 4.6 * sst(10.5, 12.8, t) + 0.05 * t;      // two glides with a stop between: moving is what makes the light
+const YAW = [[0, 0], [32.5, 0], [36, -24], [39, -42], [42, 0], [64, 0]], PITCH = [[0, 10], [12.5, 10], [15.5, 15], [23, 15], [26, 9], [31, 12], [36, 13], [39, 17], [41.5, 36], [43, 30], [44.5, 22], [47.2, 24]];
+const camZ = t => 5.5 * sst(5, 8, t) + 4.6 * sst(10.5, 12.8, t) + 1.6 * sst(15.6, 18.4, t) + 0.05 * t;      // two glides with a stop between: moving is what makes the light
 const CUT = 47.2, IN = 4.4, showCam = t => t < IN ? { p: [3, 1.5, 59 - 0.12 * t], yaw: (192 - 0.8 * t) * PI / 180, pitch: -8 * PI / 180 } : t < CUT ? { p: [0.4 * sin(t * 0.07), -4.6 + 4.35 * sst(44, CUT, t) + 0.1 * sin(t * 0.3) * (t < 44 ? 1 : 0), camZ(t)], yaw: key(t, YAW) * PI / 180, pitch: key(t, PITCH) * PI / 180 }
-  : { p: [2, 1.45 + 0.04 * sin(t * 0.5), 46.5 + 0.1 * (t - CUT)], yaw: (38 - 0.5 * (t - CUT)) * PI / 180, pitch: -5 * PI / 180 };      // then a cut: standing in the shallows, looking at the beach
+  : { p: [2, 1.45 + 0.04 * sin(t * 0.5), 46.5 + 0.1 * (t - CUT)], yaw: (38 - 0.5 * (t - CUT)) * PI / 180, pitch: -3.2 * PI / 180 };      // then a cut: standing in the shallows, looking at the beach
 const HOPS = [[14, -4, 16], [17.5, 5, 22], [21, -2, 13], [25.5, 6, 18], [29, -6, 24], [50.5, -4, 4], [52.5, 3, 6.5], [54.5, -7, 3], [56.5, 0, 5.5], [58.5, 5, 4]];      // small fish breaking the surface: [second, x, z] ahead of the camera
 const RINGS = []; let dolUp = [0, 0, 0], camUp = false;
 
@@ -216,7 +216,7 @@ fn sky(v: vec3f) -> vec3f {
       let gx = nv((wp + vec2f(e, 0.0)) * 0.55 + o1, t * 0.2) + 0.5 * n2((wp + vec2f(e, 0.0)) * 1.6 - vec2f(t * 0.3, 0.0), t * 0.35) - hw;
       let gz = nv((wp + vec2f(0.0, e)) * 0.55 + o1, t * 0.2) + 0.5 * n2((wp + vec2f(0.0, e)) * 1.6 - vec2f(t * 0.3, 0.0), t * 0.35) - hw;
       let vr = normalize(v + vec3f(gx, 0.0, gz) * 0.4); let st = length(vr.xz) * 1.333; let win = smoothstep(1.0, 0.82, st);
-      let sv = normalize(vec3f(vr.x * 1.333, sqrt(max(1.0 - st * st, 0.02)), vr.z * 1.333)); var s = mix(vec3f(0.0016, 0.004, 0.011) + vec3f(0.012, 0.022, 0.04) * (2.2 * pow(vn(vec3f(wp * 9.0, t * 0.9)), 16.0) * smoothstep(0.12, 0.35, v.y)), vec3f(0.008, 0.013, 0.027) * (0.9 + 1.5 * pow(vn(vec3f(wp * 9.0, t * 0.9)), 16.0)) * (0.6 + 0.4 * sv.y), win);
+      let sv = normalize(vec3f(vr.x * 1.333, sqrt(max(1.0 - st * st, 0.02)), vr.z * 1.333)); var s = mix(vec3f(0.0016, 0.004, 0.011) + vec3f(0.012, 0.022, 0.04) * 0.0, vec3f(0.008, 0.013, 0.027) * 0.55 * (0.6 + 0.4 * sv.y), win);
       let wv = wave(wp + vec2f(gx, gz) * 1.5, t);
       s += glowc(wv.x * 1.25 * exp(-wv.y * 1.2) * mix(1.0, 0.1, smoothstep(0.28, 0.62, v.y))) * hue(wp) * u.moon.w * smoothstep(0.05, 0.2, v.y) + glowc(rings(wp, t));
       let f = tr * smoothstep(0.02, 0.06, tr); c = s * f + c * (1.0 - f);
@@ -232,7 +232,7 @@ fn sky(v: vec3f) -> vec3f {
       let rf = reflect(v, n); let fr = 0.03 + 0.97 * pow(clamp(1.0 + dot(v, n), 0.0, 1.0), 5.0);
       if (wp.y < zs + run) {
         let wv = wave(wp, t); let shoal = 0.45 + 0.75 * smoothstep(ZS - 48.0, ZS - 6.0, wp.y);
-        c = sky(vec3f(rf.x, abs(rf.y), rf.z)) * fr * 1.7 + vec3f(0.0009, 0.0026, 0.0065);
+        c = sky(vec3f(rf.x, abs(rf.y), rf.z)) * fr * 1.1 + vec3f(0.0009, 0.0026, 0.0065);
         c += glowc(min(wv.x * shoal * 1.6, 1.0) * (0.015 + 0.985 * smoothstep(6.0, 16.0, d)) * mix(exp(-wv.y * 1.4) * 0.6, 1.0, smoothstep(7.0, 17.0, d))) * hue(wp);
         c += glowc(min(sg, 1.1)) + glowc(rings(wp, t));
       } else {
