@@ -65,9 +65,9 @@ const qYaw = (a) => qAxis([0, 1, 0], a);
 // ============================================================================
 // the place: ground height and where things stand (x east, y up, z = the way the camera travels)
 // ============================================================================
-const COLS = [[35, 62, 19], [-49, 88, 22], [69, 120, 22], [-30, 150, 24], [76, 30, 18], [1, 100, 20]];      // the rig legs, colossal: two close enough to loom, the rest fading behind
-// broken legs: x, z, radius, height, lean, turn. Snapped off, the stump still standing in the floor
-const STUBS = [[8, 72, 5.2, 13, 0.1, 0.5], [41, 29, 6.5, 24, 0.07, 2.1], [-31, 21, 6, 9, 0.16, 4.0], [-37, 49, 7, 17, 0.05, 1.2]];
+const COLS = [[48, 70, 19], [-60, 97, 22], [70, 132, 22], [-30, 152, 24], [82, 18, 18], [4, 114, 20]];      // the rig legs, colossal: two close enough to loom, the rest fading behind
+// the first leg is broken: snapped off high above you, as thick as the others, solid inside
+const BROKEN = { i: 0, h: 34, lean: 0.0, yaw: 0.0 };
 // heaps: centre x, z, half sizes x / y(height) / z, turn. Three together by the way in, two more further on.
 const HEAPS = [
   { x: 8.5, z: 21, rx: 8.0, ry: 5.2, rz: 7.0, yaw: 0.0, m: 0 },
@@ -78,16 +78,19 @@ const HEAPS = [
   // more of them: some joining the first ones into one long drift, some small and alone
   { x: 15.5, z: 28, rx: 5.6, ry: 3.4, rz: 4.8, yaw: 2.3, m: 1 }, { x: 11, z: 34.5, rx: 3.6, ry: 2.3, rz: 4.2, yaw: 0.9, m: 2 }, { x: 28.5, z: 29.5, rx: 3.6, ry: 2.3, rz: 4.2, yaw: 3.3, m: 2 },
   { x: -17, z: 67.5, rx: 3.6, ry: 2.3, rz: 4.2, yaw: 1.6, m: 2 }, { x: -19, z: 75, rx: 5.6, ry: 3.4, rz: 4.8, yaw: 5.0, m: 1 }, { x: -27.5, z: 70.5, rx: 3.6, ry: 2.3, rz: 4.2, yaw: 2.9, m: 2 },
+  // a carpet: low wide beds of the same coral laid over a rise in the floor, overlapping each other and the heaps, so it is one white field
+  ...[[10, 27.5, 0.3], [19.5, 31.5, 1.2], [27, 37, 2.0], [6.5, 36.5, 2.8], [15.5, 39.5, 0.7], [24, 25.5, 4.0], [33, 31, 5.1]].map(([x, z, yaw]) => ({ x, z, rx: 8.5, ry: 1.7, rz: 7.5, yaw, m: 3 })),
   ...[[-38, 30, 0.7, 0.4], [-44, 62, 0.6, 1.9], [18, -4, 0.75, 3.1], [-20, -2, 0.55, 4.4], [27, 88, 0.7, 5.3], [33, 4, 0.5, 0.2], [-8, 92, 0.5, 2.2]].map(([x, z, sc, yaw]) => ({ x, z, rx: 3.6 * sc, ry: 2.3 * sc, rz: 4.2 * sc, yaw, m: 2, s: sc })),
 ];
 const ARCH = { x: -15, z: 43, R: 7.5, r: 1.5, yaw: 0.35 };
 const heapMask = (x, z) => { let m = 0; for (const h of HEAPS) { const c = cos(h.yaw), s = sin(h.yaw), dx = x - h.x, dz = z - h.z; const u = (dx * c + dz * s) / h.rx, v = (-dx * s + dz * c) / h.rz; m = max(m, 1 - sm(0.7, 1.5, sqrt(u * u + v * v))); } return m; };
 // the edge of the place: a rock wall all the way round (rim = 0 inside, 1 on the wall), so the zone has a size you can feel
-const RIM = { x: 1, z: 46, rx: 57, rz: 61 };
+const RIM = { x: 1, z: 60, rx: 80, rz: 80 };
 const rim = (x, z) => hypot((x - RIM.x) / RIM.rx, (z - RIM.z) / RIM.rz) + 0.1 * (fbm2(x * 0.045 + 31, z * 0.045 + 7) - 0.5);
 const fh = (x, z) => { const w = sm(0.98, 1.26, rim(x, z)); return fh0(x, z) + w * (38 + 16 * fbm2(x * 0.06 + 3, z * 0.06 + 11)) + sm(0.0, 0.5, w) * 5 * (fbm2(x * 0.21, z * 0.21 + 40) - 0.4); };
-const fh0 = (x, z) => 2.0 * fbm2(x * 0.05, z * 0.05) + 6.0 * sm(12, 38, abs(x + 2)) * n2(x * 0.04 + 9, z * 0.04 + 9)
-  + 5.0 * gauss(x, z, 35, 59, 22) + 7.0 * gauss(x, z, -49, 85, 25) + 0.35 * fbm2(x * 0.31 + 5, z * 0.31) + 0.7 * fbm2(x * 0.15 + 2, z * 0.15 + 8) - 0.5;
+const fh0 = (x, z) => 2.6 * gauss(x, z, 17, 32, 15) + 5.2 * max(0, fbm2(x * 0.085 + 70, z * 0.085 + 20) - 0.5) * sm(3, 9, abs(x + 5 - 0.25 * z) + max(0, z - 26) * 0.5)      // the reef the carpet lies on; rocky rises (not in the way in)
+  + 2.0 * fbm2(x * 0.05, z * 0.05) + 6.0 * sm(12, 38, abs(x + 2)) * n2(x * 0.04 + 9, z * 0.04 + 9)
+  + 5.0 * gauss(x, z, 48, 67, 22) + 7.0 * gauss(x, z, -60, 94, 25) + 0.35 * fbm2(x * 0.31 + 5, z * 0.31) + 0.7 * fbm2(x * 0.15 + 2, z * 0.15 + 8) - 0.5;
 
 // ============================================================================
 // mesh builder. Vertex: position, normal, ao (how much surrounding light reaches it), v (a free value: height along a kelp stalk, <0 = dark core)
@@ -298,14 +301,17 @@ function meshLeg() { const M = new Mesh(); const pts = [], rad = []; const ring 
   for (let y = 1.7; y < 15; y += 1.7) { ring(y - 0.16, 1); ring(y - 0.1, 1.07); ring(y + 0.1, 1.07); ring(y + 0.16, 1); }
   ring(16, 1);
   return M.sweep(pts, rad, 28, pts.map((p) => 0.4 + 0.6 * sm(0, 1.6, p[1])), 0, 0); }
-// a snapped leg (unit radius): a hollow steel tube torn off, the rim ragged with long tongues of plate, one side lower than the other
-function meshStub(sd, h) { const M = new Mesh(), NA = 56, a1 = sd * 2.4;
-  const top = (a) => h * (0.62 + 0.3 * cos(a - a1) + 0.3 * (fbm2(cos(a) * 2.2 + sd * 7, sin(a) * 2.2 + sd * 3) - 0.5) + 0.34 * max(0, fbm2(cos(a) * 6 + sd, sin(a) * 6 - sd) - 0.52) * 2.4);
-  const rows = [[1.12, -1.4, 0, 0.4], [1.06, 0.2, 0, 0.6], [1, 0, 0.35, 0.8], [1, 0, 0.75, 1], [1, 0, 1, 1], [0.93, 0, 1, 0.6], [0.92, 0, 0.6, 0.25], [0.9, 0, 0.25, 0.1], [0.0, 0, 0.2, 0.08]];      // radius, fixed y, share of the torn height, ao: up the outside, over the rim, down the dark inside
-  for (const [r, y0, t, ao] of rows) for (let i = 0; i <= NA; i++) { const a = (i % NA) / NA * 2 * PI, tp = top(a), wob = t > 0.9 ? 1 + 0.07 * (fbm2(cos(a) * 9 + sd, sin(a) * 9) - 0.5) * 2 : 1;      // the torn edge is bent in and out
-    M.vert([cos(a) * r * wob, t ? tp * t : y0, sin(a) * r * wob], [cos(a), 0, sin(a)], ao, 0); }
-  for (let j = 0; j < rows.length - 1; j++) for (let i = 0; i < NA; i++) { const a = j * (NA + 1) + i, b = a + 1, c = a + NA + 1, d = c + 1; M.i.push(a, c, b, b, c, d); }
-  M.fix((4 * NA) * 6); return M.smooth(); }
+// the snapped leg (unit radius): solid, broken off like a snapped stick: the break is a rough sloping face, high on one side, with steps and splinters
+function meshStub(sd, h, a1) { const M = new Mesh(), NA = 96, RR = [1, 0.985, 0.93, 0.84, 0.72, 0.6, 0.48, 0.36, 0.24, 0.12, 0];
+  const top = (x, z) => { const f = fbm2(x * 1.6 + sd * 7, z * 1.6 + sd * 3), g = fbm2(x * 4.5 + sd, z * 4.5 - sd);
+    const an = atan2(z, x), tg = max(0, fbm2(cos(an) * 3.2 + sd * 5, sin(an) * 3.2 - sd) - 0.5) * sm(0.6, 0.98, hypot(x, z));
+    return h * (0.72 + 0.42 * (x * cos(a1) + z * sin(a1)) + 0.14 * floor(f * 6) / 6 + 0.1 * (f - 0.5) + 0.07 * (g - 0.5) + 1.5 * tg); };      // a slope, steps, and long splinters near the rim
+  for (const [r, y, ao] of [[1.12, -1.4, 0.4], [1.06, 0.2, 0.6], [1, 0.25 * h, 0.9]]) for (let i = 0; i <= NA; i++) { const a = (i % NA) / NA * 2 * PI; M.vert([cos(a) * r, y, sin(a) * r], [cos(a), 0, sin(a)], ao, 0); }
+  for (const r of [1, ...RR]) for (let i = 0; i <= NA; i++) { const a = (i % NA) / NA * 2 * PI, x = cos(a) * r, z = sin(a) * r; M.vert([x, top(x, z), z], [cos(a), 0, sin(a)], 0.55 + 0.45 * r, RR.indexOf(r) > 0 || r < 1 ? 1 : 0); }      // v = 1 marks the broken face
+  { const o = 3 * (NA + 1); for (let i = 0; i <= NA; i++) M.v[(o + i) * 8 + 7] = 0; }      // the first of the top rings still belongs to the outer skin
+  const rows = 3 + 1 + RR.length; for (let j = 0; j < rows - 1; j++) for (let i = 0; i < NA; i++) { const a = j * (NA + 1) + i, b = a + 1, c = a + NA + 1, d = c + 1; M.i.push(a, c, b, b, c, d); }
+  const nv = M.n; M.smooth(); for (let q = 0; q < nv; q++) if (M.v[q * 8 + 7] < 0.5 && q < 3 * (NA + 1)) { const x = M.v[q * 8], z = M.v[q * 8 + 2], l = hypot(x, z); M.v[q * 8 + 3] = x / l; M.v[q * 8 + 4] = 0; M.v[q * 8 + 5] = z / l; }
+  return M; }
 // the floor, in 8 x 8 tiles so that the ones out of view are not drawn
 const GN = 240, GX = -110, GZ = -40, HG = new Float32Array((GN + 3) ** 2);
 for (let j = -1; j <= GN + 1; j++) for (let i = -1; i <= GN + 1; i++) HG[(j + 1) * (GN + 3) + i + 1] = fh(GX + i, GZ + j);
@@ -326,8 +332,8 @@ const MESH = {}, INST = {};
 const add = (name, x, y, z, s, q, col, mat) => { (INST[name] ||= []).push(x, y, z, s, q[0], q[1], q[2], q[3], col[0], col[1], col[2], mat); };
 const WHITE = [0.92, 0.91, 0.84];
 seed = 4242; for (let t = 0; t < 64; t++) { MESH['ground' + t] = meshGround(t % 8, t >> 3); add('ground' + t, 0, 0, 0, 1, [0, 0, 0, 1], [1, 1, 1], 0); }
-{ const dims = [[8.0, 5.2, 7.0, 11], [5.6, 3.4, 4.8, 23], [3.6, 2.3, 4.2, 37]];
-  dims.forEach((d, m) => { for (let lod = 0; lod < 4; lod++) { seed = d[3]; const H = meshHeap(d[0], d[1], d[2], 6.4, lod); if (!lod) MESH['heap' + m + 'c'] = H.core; H.sec.forEach((M, k) => { MESH['heap' + m + 's' + k + (lod ? '_' + lod : '')] = M; }); } }); }
+{ const dims = [[8.0, 5.2, 7.0, 11, 6.4], [5.6, 3.4, 4.8, 23, 6.4], [3.6, 2.3, 4.2, 37, 6.4], [8.5, 1.7, 7.5, 51, 4.6]];
+  dims.forEach((d, m) => { for (let lod = 0; lod < 4; lod++) { seed = d[3]; const H = meshHeap(d[0], d[1], d[2], d[4], lod); if (!lod) MESH['heap' + m + 'c'] = H.core; H.sec.forEach((M, k) => { MESH['heap' + m + 's' + k + (lod ? '_' + lod : '')] = M; }); } }); }
 seed = 5; MESH.piece = meshPiece(); MESH.piece2 = meshPiece(); MESH.piece3 = meshPiece();
 for (let k = 0; k < 6; k++) MESH['bush' + k] = meshBush(91 + k * 13, k > 1);
 seed = 91;
@@ -339,13 +345,13 @@ MESH.arch = meshArch(ARCH.R, ARCH.r); MESH.leg = meshLeg();
 // the camera's one slow move past the heaps (defined here so that nothing gets placed in its way)
 const DUR = 26;
 const camPath = (t) => { const s = sm(0, DUR, t) * 0.4 + 0.6 * t / DUR;
-  return { x: -9 + 5 * s + 2.2 * sin(s * 2.6), y: 3.3 - 0.3 * sm(0.1, 0.9, s) + 0.15 * sin(t * 0.7), z: 1 + 20 * s, yaw: 0.6 + 0.22 * sm(0.35, 1, s) - 0.1 * sm(0, 0.3, s), pitch: 0.0 + 0.06 * sm(0.3, 1, s) }; };
+  return { x: -9 + 5 * s + 2.2 * sin(s * 2.6), y: max(3.3 - 0.3 * sm(0.1, 0.9, s), fh(-9 + 5 * s + 2.2 * sin(s * 2.6), 1 + 20 * s) + 2.3) + 0.15 * sin(t * 0.7), z: 1 + 20 * s, yaw: 0.6 + 0.22 * sm(0.35, 1, s) - 0.1 * sm(0, 0.3, s), pitch: 0.0 + 0.06 * sm(0.3, 1, s) }; };
 const taken = [];          // circles on the ground that are already used: nothing fixed may overlap
 for (let t = 0; t <= DUR; t += 0.5) { const c = camPath(t); taken.push([c.x, c.z, 5.0, 1]); }
 const free = (x, z, r) => { for (const t of taken) if (hypot(x - t[0], z - t[1]) < r + t[2]) return false; return true; };
 for (const h of HEAPS) { h.y0 = fh(h.x, h.z) + 0.1; for (const nm of ['c', 's0', 's1', 's2', 's3', 's4', 's5', 's6', 's7']) add('heap' + h.m + nm, h.x, h.y0, h.z, h.s || 1, qYaw(-h.yaw), WHITE, 2); taken.push([h.x, h.z, max(h.rx, h.rz) * 1.2]); }
-for (const c of COLS) { add('leg', c[0], 0, c[1], c[2], [0, 0, 0, 1], [1, 1, 1], 6); taken.push([c[0], c[1], c[2] + 1]); }
-STUBS.forEach(([x, z, r, h, lean, yaw], k) => { MESH['stub' + k] = meshStub(k + 1.3, h / r); add('stub' + k, x, fh(x, z), z, r, qMul(qYaw(yaw), qAxis([1, 0, 0], lean)), [1, 1, 1], 6); taken.push([x, z, r + 1.5]); });
+COLS.forEach((c, k) => { if (k !== BROKEN.i) add('leg', c[0], 0, c[1], c[2], [0, 0, 0, 1], [1, 1, 1], 6); taken.push([c[0], c[1], c[2] + 1]); });
+{ const c = COLS[BROKEN.i]; MESH.stub = meshStub(1.3, BROKEN.h / c[2], -0.59); add('stub', c[0], 0, c[1], c[2], qMul(qYaw(BROKEN.yaw), qAxis([1, 0, 0], BROKEN.lean)), [1, 1, 1], 6); }
 add('arch', ARCH.x, fh(ARCH.x, ARCH.z), ARCH.z, 1, qYaw(ARCH.yaw), [1, 1, 1], 1);
 taken.push([ARCH.x - cos(ARCH.yaw) * ARCH.R, ARCH.z + sin(ARCH.yaw) * ARCH.R, 3], [ARCH.x + cos(ARCH.yaw) * ARCH.R, ARCH.z - sin(ARCH.yaw) * ARCH.R, 3]);
 seed = 777;
@@ -403,12 +409,16 @@ seed = 9091;
 for (const [cx, cz, n] of [[-17, 12, 13], [30, 18, 12], [11, 52, 12], [-27, 38, 14], [-3, 62, 9], [16, 8, 8], [4.5, 9.5, 9]]) for (let k = 0; k < n; k++) drumAt(cx + rr(-1, 1) * rr(0, 3.4), cz + rr(-1, 1) * rr(0, 3.4), rnd() < 0.2 ? 0.55 : 0);
 const NETC = [[0.07, 0.16, 0.14], [0.2, 0.11, 0.05], [0.06, 0.11, 0.18], [0.1, 0.16, 0.09]], FLC = [[0.55, 0.2, 0.04], [0.6, 0.45, 0.06], [0.5, 0.5, 0.46], [0.05, 0.2, 0.4]];
 [[-15.5, 14, 3.6], [28, 20, 4.2], [-4, 27, 3.0], [13, 50, 4.0], [-25, 40, 4.4], [-1, 46, 2.6], [20, 62, 3.6], [3.5, 11.5, 2.8]].forEach(([x, z, R], k) => {
-  MESH['net' + k] = meshNet(x, z, R, 500 + k * 17); add('net' + k, 0, 0, 0, 1, [0, 0, 0, 1], NETC[k % 4], 8);
+  MESH['net' + k] = meshNet(x, z, R, 500 + k * 17); add('net' + k, 0, 0, 0, 1, [0, 0, 0, 1], NETC[k % 4], 8); taken.push([x, z, R * 0.8]);
   const a0 = rr(0, 6.283), n = 5 + floor(rr(0, 5)); for (let q = 0; q < n; q++) { const t = q / n - 0.5, fx = x + cos(a0) * t * R * 1.5 + rr(-0.2, 0.2) - sin(a0) * R * 0.45, fz = z + sin(a0) * t * R * 1.5 + rr(-0.2, 0.2) + cos(a0) * R * 0.45;      // a line of floats along one edge
     add('float', fx, fh(fx, fz) + rr(0.05, 0.16), fz, rr(0.8, 1.1), qMul(qYaw(rr(0, 6.283)), qAxis([1, 0, 0], rr(-1, 1))), FLC[rnd() < 0.6 ? k % 4 : floor(rr(0, 4))], 9); } });
 MESH.float = meshFloat(); MESH.tyre = meshTyre();
 for (let k = 0, placed = 0; k < 400 && placed < 16; k++) { const x = rr(-34, 36), z = rr(0, 78); if (!free(x, z, 0.6)) continue; const lean = rnd() < 0.25;
   add('tyre', x, fh(x, z) + (lean ? 0.2 : 0.02), z, rr(0.85, 1.25), qMul(qYaw(rr(0, 6.283)), qAxis([1, 0, 0], lean ? rr(0.8, 1.3) : rr(-0.15, 0.15))), [0.035, 0.035, 0.04], 9); taken.push([x, z, 0.6]); placed++; }
+// reef rock: big blocks in groups beside the coral and out on the floor, so the place is not flat
+for (const [cx, cz, n] of [[38, 43, 4], [9, 46, 3], [-9, 27, 3], [22, 15, 3], [-30, 60, 4], [20, 72, 4], [-24, 6, 3], [40, 12, 3], [-44, 40, 3], [-8, 80, 3]]) for (let k = 0, placed = 0; k < 60 && placed < n; k++) {
+  const sc = rr(2.0, 4.6) * (placed ? 0.7 : 1), x = cx + rr(-1, 1) * 7, z = cz + rr(-1, 1) * 7; if (!free(x, z, sc * 1.0)) continue;
+  add('boulder' + ['', '2', '3'][floor(rr(0, 3))], x, fh(x, z) - 0.28 * sc, z, sc, qMul(qYaw(rr(0, 6.283)), qAxis([1, 0, 0], rr(-0.25, 0.25))), [1, 1, 1], 1); taken.push([x, z, sc * 1.1]); placed++; }
 // a map of the floor: r = how much each thing shades the silt at its foot, g = how thick the coral crumbs lie (round the heaps and the dead corals)
 const GT = 1024, GX0 = -64, GZ0 = -20, GW = 128, GS = GW / GT, GTEX = new Uint8Array(GT * GT * 2);
 { const splat = (x, z, r, ch, amt) => { const i0 = max(0, floor((x - r - GX0) / GS)), i1 = min(GT - 1, floor((x + r - GX0) / GS)), j0 = max(0, floor((z - r - GZ0) / GS)), j1 = min(GT - 1, floor((z + r - GZ0) / GS));
@@ -448,7 +458,7 @@ for (const k of names) { const m = MESH[k], c = [0, 0, 0]; let r2 = 0;
   m.ctr = c; m.rad = sqrt(r2); m.small = m.rad < 1.2; m.vis = m.cnt; m.ni = m.i.length; m.v = m.i = null; }       // the plain arrays are not needed again
 const NBV = new Float32Array(NB);         // the instances that are in view this frame, packed mesh by mesh
 // each heap is drawn on its own, with the mesh that suits its distance
-{ const cnt = [0, 0, 0]; for (const h of HEAPS) { h.k = cnt[h.m]++; h.lod = [3, 3, 3, 3, 3, 3, 3, 3]; h.sc = []; const c = cos(h.yaw), s = sin(h.yaw);
+{ const cnt = [0, 0, 0, 0]; for (const h of HEAPS) { h.k = cnt[h.m]++; h.lod = [3, 3, 3, 3, 3, 3, 3, 3]; h.sc = []; const c = cos(h.yaw), s = sin(h.yaw);
     for (let k = 0; k < 8; k++) { const a = (k + 0.5) / 8 * 6.2832, lx = cos(a) * 0.6 * h.rx, lz = sin(a) * 0.6 * h.rz; h.sc.push([h.x + lx * c - lz * s, h.y0 + h.ry * 0.4, h.z + lx * s + lz * c]); } } }
 const VBYTES = nV * 20;
 console.log('scene built in ' + Math.round(performance.now() - T0) + ' ms, ' + Math.round(tris / 1000) + 'k triangles, ' + nN + ' instances, ' + (VBYTES / 1048576).toFixed(1) + ' MB vertices');
@@ -485,7 +495,7 @@ fn f2(p: vec2f) -> f32 { return fb3(vec3f(p.x, (p.x - p.y) * 0.173 + 2.37, p.y))
 fn qrot(q: vec4f, v: vec3f) -> vec3f { return v + 2.0 * cross(q.xyz, cross(q.xyz, v) + q.w * v); }
 // the colour of the water itself: darkest straight up (no surface in sight), a pale haze low over the floor
 fn murk(rd: vec3f) -> vec3f { let up = ss(-0.02, 0.55, rd.y); let dn = ss(-0.1, -0.7, rd.y); let hz = ss(0.32, 0.0, abs(rd.y - 0.01));
-  return mix(mix(SCAT * 0.7, mix(SCAT * vec3f(0.6, 0.62, 0.66), vec3f(0.015, 0.019, 0.011), ss(0.3, 0.95, rd.y)), up), vec3f(0.078, 0.08, 0.05), hz * 0.6) * mix(vec3f(1.0), vec3f(1.05, 0.82, 1.3), dn) * mix(0.42, 0.14, ss(0.0, 0.7, rd.y)); }      // looking down, less of the green
+  return mix(mix(SCAT * 0.7, mix(SCAT * vec3f(0.6, 0.62, 0.66), vec3f(0.015, 0.019, 0.011), ss(0.3, 0.95, rd.y)), up), vec3f(0.078, 0.08, 0.05), hz * 0.6) * mix(vec3f(1.0), vec3f(1.05, 0.82, 1.3), dn) * mix(0.42, 0.14, ss(0.0, 0.7, rd.y)) * (0.34 + 0.86 * ss(0.72, 0.97, dot(rd, u.fwd.xyz))); }      // the water only shows in the beam of your light      // looking down, less of the green
 struct VI { @location(0) pos: vec3f, @location(1) nrm: vec3f, @location(2) av: vec2f, @location(3) ia: vec4f, @location(4) iq: vec4f, @location(5) ic: vec4f };
 struct VO { @builtin(position) pos: vec4f, @location(0) wp: vec3f, @location(1) nrm: vec3f, @location(2) av: vec2f, @location(3) col: vec4f, @location(4) op: vec3f, @location(5) rp: vec3f };
 fn place(i: VI) -> vec3f {
@@ -574,7 +584,7 @@ fn shadow(p: vec3f, n: vec3f) -> f32 {
     ao = 0.9; alb = i.col.rgb * (0.55 + 0.7 * fb3(p * 2.2)) * (1.0 - 1.6 * fw); alb = mix(alb, vec3f(0.1, 0.09, 0.08), 0.6 * ss(0.4, 0.62, fb3(p * 1.3 + 9.0)));
   } else if (m < 5.5 || m > 6.5) { alb = mix(vec3f(0.09, 0.075, 0.04), vec3f(0.16, 0.13, 0.06), fb3(p * 1.7)) * (0.75 + 0.4 * fb3(i.op * 6.0)); }
   else {                                          // steel leg: rust, old growth, silt on every ledge
-    let f = fb3(p * vec3f(0.35, 0.12, 0.35)); alb = mix(vec3f(0.1, 0.085, 0.05), vec3f(0.2, 0.1, 0.04), f) * 0.9;
+    let f = fb3(p * vec3f(0.35, 0.12, 0.35)); alb = mix(vec3f(0.1, 0.085, 0.05), vec3f(0.2, 0.1, 0.04), f) * 0.9; let brk = ss(0.3, 0.7, i.av.y);
     if (dist < 75.0) {                           // further off the murk leaves only the silhouette: no detail needed
       n = normalize(n + (vec3f(fb3(p * 0.9 + 5.0), fb3(p * 0.9 + 11.0), fb3(p * 0.9 + 17.0)) - 0.47) * 0.8);
       alb *= (0.5 + 0.8 * fbd(p * 1.1)) / 0.9 * (0.82 + 0.4 * fb3(p * 7.3 + 2.0) * fine);
@@ -582,6 +592,7 @@ fn shadow(p: vec3f, n: vec3f) -> f32 {
       alb *= 0.55 + 0.45 * ss(0.3, 0.6, fb3(vec3f(p.x * 2.0, p.y * 0.07, p.z * 2.0)));                              // streaks running down
       alb = mix(alb, vec3f(0.3, 0.29, 0.25) * (0.55 + 0.9 * fb3(p * 6.0)), 0.8 * ss(9.0, 2.5, p.y - 3.0 * f) * ss(0.38, 0.5, fbd(p * 1.9 + 4.0)));      // a crust of dead barnacles round the foot
     }
+    if (brk > 0.0) { let g = fbd(p * 0.45 + 3.0); alb = mix(alb, vec3f(0.17, 0.165, 0.15) * (0.45 + 1.1 * g) * (0.7 + 0.5 * fb3(p * 2.3)), brk); n = normalize(n + (vec3f(fbd(p * 0.7 + 5.0), 0.47, fbd(p * 0.7 + 17.0)) - 0.47) * 1.6 * brk); }      // the broken face: pale, rough, what the leg is made of inside
   }
   if (m > 0.5 && m < 7.5 && hag < 0.7) {      // everything stands in the silt, not on it: a skirt of silt up its foot, and less light down there
     let sk = ss(0.015, select(select(0.24, 1.3, m > 5.5 && m < 6.5), select(0.07, 0.3, m > 2.5), white > 0.5) * (0.5 + fb3(p * select(3.0, 0.7, m > 5.5))), hag); alb = mix(vec3f(0.085, 0.076, 0.068), alb, sk); white *= sk; occ = 0.5 + 0.5 * ss(0.0, 0.35, hag); }
@@ -597,7 +608,8 @@ fn shadow(p: vec3f, n: vec3f) -> f32 {
   // silt, rock and steel keep some of their own colour too, so the floor is grey-brown and only the water is green
   light = mix(light, vec3f(1.04, 1.0, 0.98) * dot(light, vec3f(0.3, 0.6, 0.1)) * 1.15, 0.62 * (1.0 - white));
   light = mix(light, mix(vec3f(0.9, 1.0, 1.08), vec3f(1.0, 1.0, 1.0), 0.5 + 0.5 * n.y) * dot(light, vec3f(0.3, 0.6, 0.1)) * 1.8 * form, white);
-  var col = alb * light * occ * (0.22 + 0.78 * exp(-dist * dist / 1150.0)) * mix(1.0, 0.3, ss(5.0, 40.0, p.y));      // light only reaches what is near you, and less of it the higher up
+  let beam = ss(0.74, 0.95, dot(rd, u.fwd.xyz));      // your searchlight: a round patch straight ahead is lit, everything round it and far off is dark
+  var col = alb * light * occ * (0.1 + 1.05 * beam * exp(-dist * dist / 2700.0) + 0.3 * exp(-dist * dist / 70.0));
   col = col * mix(T, vec3f(max(T.x, T.y)), white) + murk(rd) * (1.0 - T);
   return vec4f(col, 1.0);
 }
