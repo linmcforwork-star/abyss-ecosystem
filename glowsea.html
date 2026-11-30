@@ -223,7 +223,7 @@ fn sky(v: vec3f) -> vec3f {
     else if (v.y >= -0.0005) { c = vec3f(0.0014, 0.0018, 0.0034); }
     else {
       let d = u.cam.y / -v.y; let wp = u.cam.xz + v.xz * d; let zs = ZS + 6.0 * (tn(vec3f(wp.x * 0.045, 2.0, 2.0)) - 0.5);
-      let ws = vec2f(0.0, tauS(wp.x, zs, t)); let sw = exp(-ws.y * 0.8) * smoothstep(0.0, 1.0, ws.y); let run = 3.6 * exp(-ws.y * 0.5) * smoothstep(0.0, 0.9, ws.y) * smoothstep(5.0, 3.4, ws.y); let sg = smoothstep(zs - 2.5, zs + 0.3, wp.y) * 0.7 * sw * (0.12 + 1.2 * lace(wp, t));      // each wave runs up the sand and slides back
+      let ws = vec2f(0.0, tauS(wp.x, zs, t)); let sw = exp(-ws.y * 0.8) * smoothstep(0.0, 1.0, ws.y); let run = 3.6 * exp(-ws.y * 0.5) * smoothstep(0.0, 0.9, ws.y) * smoothstep(5.0, 3.4, ws.y); let sg = smoothstep(zs - 2.5, zs + 0.3, wp.y) * 0.42 * sw * (0.1 + 1.2 * lace(wp, t));      // each wave runs up the sand and slides back
       let e = 0.1; let r0 = tn(vec3f(wp * 1.7 + t * 0.2, t * 0.3)); let n = normalize(vec3f((r0 - tn(vec3f((wp + vec2f(e, 0.0)) * 1.7 + t * 0.2, t * 0.3))) * 0.9, 1.0, (r0 - tn(vec3f((wp + vec2f(0.0, e)) * 1.7 + t * 0.2, t * 0.3))) * 0.9));
       let rf = reflect(v, n); let fr = 0.03 + 0.97 * pow(clamp(1.0 + dot(v, n), 0.0, 1.0), 5.0);
       if (wp.y < zs + run) {
