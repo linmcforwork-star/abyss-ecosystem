@@ -172,8 +172,8 @@ fn vn(p: vec3f) -> f32 { let i = floor(p); let f = fract(p); let w = f * f * (3.
   return mix(mix(mix(h31(i), h31(i + vec3f(1, 0, 0)), w.x), mix(h31(i + vec3f(0, 1, 0)), h31(i + vec3f(1, 1, 0)), w.x), w.y), mix(mix(h31(i + vec3f(0, 0, 1)), h31(i + vec3f(1, 0, 1)), w.x), mix(h31(i + vec3f(0, 1, 1)), h31(i + vec3f(1, 1, 1)), w.x), w.y), w.z); }
 fn bg(v: vec3f) -> vec3f { return mix(vec3f(0.0015, 0.004, 0.013), vec3f(0.005, 0.014, 0.036), smoothstep(-0.4, 1.0, v.y)); }
 // moonlight comes down through the moving surface in soft shafts; everything in the water is lit by this one function
-fn shaft(wp: vec3f, t: f32) -> f32 { let s = wp.xz - u.moon.xz / u.moon.y * wp.y; let a = tn(vec3f(s * 0.33 + t * 0.03, t * 0.05)); let b = tn(vec3f(s * 0.61 - t * 0.025 + 7.0, t * 0.07 + 3.0)); return pow(clamp(1.0 - abs(a - b) * 1.5, 0.0, 1.0), 3.0) * (0.35 + 1.3 * tn(vec3f(s * 0.12, t * 0.02 + 5.0))); }
-fn rays(ro: vec3f, v: vec3f, d: f32, t: f32, dz: f32) -> vec3f { var s = 0.0; let L = min(d, 24.0); for (var i = 0; i < 6; i++) { let x = (f32(i) + dz) / 6.0 * L; let p = ro + v * x; if (p.y < -0.05) { s += shaft(p, t) * exp(-x * SIG) * exp(p.y * 0.16); } } return vec3f(0.2, 0.42, 0.8) * s * L / 6.0 * 0.022 * u.moon.w; }
+fn shaft(wp: vec3f, t: f32) -> f32 { let s = wp.xz - u.moon.xz / u.moon.y * wp.y; let a = tn(vec3f(s * 0.33 + t * 0.03, t * 0.05)); let b = tn(vec3f(s * 0.61 - t * 0.025 + 7.0, t * 0.07 + 3.0)); return pow(clamp(1.0 - abs(a - b) * 1.5, 0.0, 1.0), 4.0) * (0.25 + 1.7 * tn(vec3f(s * 0.12, t * 0.02 + 5.0))); }
+fn rays(ro: vec3f, v: vec3f, d: f32, t: f32, dz: f32) -> vec3f { var s = 0.0; let L = min(d, 24.0); for (var i = 0; i < 8; i++) { let x = (f32(i) + dz) / 8.0 * L; let p = ro + v * x; if (p.y < -0.05) { s += shaft(p, t) * exp(-x * SIG) * exp(p.y * 0.16); } } return vec3f(0.2, 0.42, 0.8) * s * L / 8.0 * 0.036 * u.moon.w; }
 fn fog(c: vec3f, v: vec3f, d: f32, t: f32, dz: f32) -> vec3f { let f = exp(-d * SIG); return c * f + bg(v) * (1.0 - f) + rays(u.cam.xyz, v, d, t, dz); }
 fn dith(p: vec2f) -> f32 { return fract(sin(dot(p, vec2f(12.9898, 78.233))) * 43758.5453); }
 `;
@@ -229,8 +229,8 @@ fn sw(p: vec2f, t: f32) -> f32 { return vn(vec3f(p * 0.55 + vec2f(t * 0.25, t * 
   if (v.y > 0.002) {            // looking up at the underside of the surface: the night sky and the moon inside Snell's window
     d = -u.cam.y / v.y; let tr = exp(-d * SIG); let wp = u.cam.xz + v.xz * d; let e = 0.12; let hw = sw(wp, t);
     let vr = normalize(v + vec3f(sw(wp + vec2f(e, 0.0), t) - hw, 0.0, sw(wp + vec2f(0.0, e), t) - hw) * 1.2); let st = length(vr.xz) * 1.333; let win = smoothstep(1.0, 0.6, st);
-    let sv = normalize(vec3f(vr.x * 1.333, sqrt(max(1.0 - st * st, 0.02)), vr.z * 1.333)); let md = max(dot(sv, normalize(u.moon.xyz)), 0.0);
-    let gl = pow(clamp(1.0 - abs(sw(wp * 2.3 + 3.0, t * 1.3) - sw(wp * 1.5, t)) * 1.6, 0.0, 1.0), 3.0); let s = mix(vec3f(0.002, 0.005, 0.014) + vec3f(0.002, 0.004, 0.008) * gl, vec3f(0.016, 0.03, 0.065) + vec3f(0.04, 0.065, 0.1) * gl * gl * (0.3 + 0.7 * tn(vec3f(wp * 5.0, t * 0.4))) * (0.25 + 0.75 * pow(md, 5.0)) + vec3f(0.07, 0.1, 0.15) * pow(md, 24.0) + vec3f(0.2, 0.22, 0.24) * pow(md, 160.0) * gl + vec3f(0.1, 0.125, 0.16) * pow(md, 30.0) * gl * gl * (0.3 + 0.7 * tn(vec3f(wp * 5.0, t * 0.4))) + vec3f(1.0, 0.94, 0.8) * (smoothstep(0.9988, 0.9997, md) * 0.55 + pow(md, 900.0) * 0.4), win);
+    let sv = normalize(vec3f(vr.x * 1.333, sqrt(max(1.0 - st * st, 0.02)), vr.z * 1.333)); let md = max(dot(sv, normalize(u.moon.xyz)), 0.0); let mn = normalize(u.moon.xyz); let mdw = max(dot(normalize(mix(v, vr, 0.22)), normalize(vec3f(mn.x / 1.333, sqrt(1.0 - dot(mn.xz, mn.xz) / 1.777), mn.z / 1.333))), 0.0);
+    let gl = pow(clamp(1.0 - abs(sw(wp * 2.3 + 3.0, t * 1.3) - sw(wp * 1.5, t)) * 1.6, 0.0, 1.0), 3.0); let s = mix(vec3f(0.002, 0.005, 0.014) + vec3f(0.002, 0.004, 0.008) * gl, vec3f(0.016, 0.03, 0.065) + vec3f(0.04, 0.065, 0.1) * gl * gl * (0.3 + 0.7 * tn(vec3f(wp * 5.0, t * 0.4))) * (0.25 + 0.75 * pow(md, 5.0)) + vec3f(0.07, 0.1, 0.15) * pow(md, 24.0) + vec3f(0.07, 0.08, 0.09) * pow(md, 160.0) * gl + vec3f(0.1, 0.125, 0.16) * pow(md, 30.0) * gl * gl * (0.3 + 0.7 * tn(vec3f(wp * 5.0, t * 0.4))) + vec3f(1.0, 0.94, 0.8) * (smoothstep(0.9978, 0.9989, mdw) * 0.5 + pow(mdw, 400.0) * 0.22), win);
     c = s * tr + c * (1.0 - tr);
   }
   c += rays(u.cam.xyz, v, d, t, dith(i.pos.xy));
@@ -241,9 +241,9 @@ struct PO { @builtin(position) pos: vec4f, @location(0) q: vec2f, @location(1) c
 fn corner(vi: u32) -> vec2f { const C = array<vec2f, 6>(vec2f(-1, -1), vec2f(1, -1), vec2f(-1, 1), vec2f(-1, 1), vec2f(1, -1), vec2f(1, 1)); return C[vi]; }
 fn point(wp: vec3f, size: f32, col: vec3f, vi: u32, k: f32) -> PO {
   var o: PO; let c = corner(vi); o.q = c; o.l = vec3f(0.0); let cp = u.vp * vec4f(wp, 1.0); let d = max(cp.w, 0.05);
-  let px = size / (d * u.right.w) * u.res.y * 0.5; let pm = clamp(px, 1.15, 48.0); let dim = min((px / pm) * (px / pm), 1.0) * mix(1.0, smoothstep(60.0, 20.0, px), step(0.05, size));
+  let blur = k * smoothstep(2.4, 0.5, d); let px = size * (1.0 + 2.6 * blur) / (d * u.right.w) * u.res.y * 0.5; let pm = clamp(px, 1.15, 90.0); let dim = min((px / pm) * (px / pm), 1.0) * mix(1.0, smoothstep(60.0, 20.0, px), step(0.05, size));
   o.pos = cp + vec4f(c * pm * 2.0 * d * u.res.zw, 0.0, 0.0);
-  let f = exp(-d * SIG * 1.1); if (k > 0.5) { let fb = exp(-d * 0.15); o.c = mix(vec3f(0.006, 0.014, 0.034), mix(vec3f(dot(col, vec3f(0.33))), col, 0.8 + 0.2 * fb), fb); o.k = max(max(dim, 0.02) * smoothstep(0.5, 1.2, d) * exp(-max(d - 6.0, 0.0) * 0.16), 0.00001); let M = normalize(u.moon.xyz); o.l = vec3f(dot(M, u.right.xyz), dot(M, u.up.xyz), -dot(M, u.fwd.xyz)); } else { o.c = col * dim * mix(smoothstep(0.12, 0.45, d), smoothstep(1.5, 4.5, d), step(0.05, size)) * f; o.k = 0.0; }
+  let f = exp(-d * SIG * 1.1); if (k > 0.5) { let fb = exp(-d * 0.15); o.c = mix(vec3f(0.006, 0.014, 0.034), mix(vec3f(dot(col, vec3f(0.33))), col, 0.8 + 0.2 * fb), fb); o.k = max(max(dim, 0.02) * smoothstep(0.25, 0.6, d) / (1.0 + 5.0 * blur * blur) * exp(-max(d - 6.0, 0.0) * 0.16), 0.00001); let M = normalize(u.moon.xyz); o.l = vec3f(dot(M, u.right.xyz), dot(M, u.up.xyz), -dot(M, u.fwd.xyz)) * (1.0 + blur); } else { o.c = col * dim * mix(smoothstep(0.12, 0.45, d), smoothstep(1.5, 4.5, d), step(0.05, size)) * f; o.k = 0.0; }
   if (dot(col, vec3f(1.0)) <= 0.0005) { o.pos = vec4f(2.0, 2.0, 2.0, 1.0); }
   return o; }
 @vertex fn vsSpark(@builtin(vertex_index) vi: u32, @location(0) a: vec4f, @location(1) b: vec4f, @location(2) m: vec4f) -> PO {
@@ -260,16 +260,20 @@ fn point(wp: vec3f, size: f32, col: vec3f, vi: u32, k: f32) -> PO {
   wp.x += (sin(age * (0.5 + 0.6 * fract(s * 7.0)) + s * 40.0) * amp + 0.22 * sin(wp.y * 0.7 + t * 0.2 + 1.0)) * g + 0.03 * age + 0.24 * (wp.y + 5.0) * g + 0.05 * ts + cos(s * 631.0) * (0.02 + 0.07 * fract(s * 29.0)) * (age - ts) + 0.5 * (tn(vec3f(wp.y * 0.35, s * 3.0, t * 0.03)) - 0.5) * g;
   wp.z += (cos(age * (0.45 + 0.5 * fract(s * 5.0)) + s * 70.0) * amp + 0.16 * cos(wp.y * 0.55 + t * 0.17 + 1.0)) * g + 0.02 * ts + sin(s * 631.0) * (0.02 + 0.07 * fract(s * 29.0)) * (age - ts) + 0.5 * (tn(vec3f(s * 3.0, wp.y * 0.35, t * 0.03 + 4.0)) - 0.5) * g;
   wp.x -= (0.2 + 0.07 * fract(s * 53.0)) * sin(wp.x * 3.4 + 1.5 * sin(wp.z * 0.45) + 0.5 * sin(wp.z * 1.3 + 2.0)) * clamp(ts / 4.0, 0.0, 1.0);      // windrows: floating bundles are swept into lines
-  let lit = u.moon.w * (0.55 + 2.4 * shaft(wp, t)) * exp(wp.y * 0.04);
-  let col = mix(mix(vec3f(0.95, 0.4, 0.5), vec3f(0.98, 0.56, 0.45), fract(s * 3.0)), vec3f(1.0, 0.78, 0.74), smoothstep(0.9, 0.99, fract(s * 11.0)) * 0.7);
-  var bc = col * m.y * lit * 1.9; bc *= min(1.0, 0.62 / max(bc.r, 0.001));
+  let lit = u.moon.w * (0.32 + 3.6 * shaft(wp, t)) * exp(wp.y * 0.04);
+  let fam = fract(sin(dot(floor(a.xz * 0.45), vec2f(12.9898, 78.233))) * 43758.5453);      // each colony's bundles have their own colour: pink, coral orange, cream, pale mauve
+  let col = mix(mix(mix(vec3f(0.96, 0.4, 0.52), vec3f(1.0, 0.55, 0.36), smoothstep(0.3, 0.4, fam)), mix(vec3f(1.0, 0.86, 0.72), vec3f(0.82, 0.6, 0.9), smoothstep(0.82, 0.9, fam)), smoothstep(0.6, 0.7, fam)), vec3f(1.0, 0.8, 0.76), 0.25 * fract(s * 3.0));
+  var bc = col * m.y * lit * 1.9; bc *= min(1.0, 0.74 / max(max(bc.r, bc.g), 0.001));
   return point(wp, m.x * (0.7 + 1.0 * fract(s * 17.0) * fract(s * 17.0)) * smoothstep(0.0, 0.6, age) * ok * (1.0 + 0.25 * step(0.001, over)), bc + vec3f(0.001), vi, 1.0); }
 @vertex fn vsDrift(@builtin(vertex_index) vi: u32, @location(0) a: vec4f) -> PO {
   let t = u.cam.w; let L = 30.0; let base = a.xyz * L + vec3f(sin(t * 0.21 + a.w * 40.0), 0.6 * sin(t * 0.17 + a.w * 70.0) + t * 0.01, cos(t * 0.19 + a.w * 55.0)) * 0.35;
   let wp = (fract((base - u.cam.xyz) / L + 0.5) - 0.5) * L + u.cam.xyz; var b = u.moon.w * shaft(wp, t) * 0.5 * smoothstep(1.0, 3.0, distance(wp, u.cam.xyz)); if (wp.y > -0.1) { b = 0.0; }
   return point(wp, 0.004 + 0.004 * a.w, vec3f(0.55, 0.75, 1.0) * b * 0.5, vi, 0.0); }
 @fragment fn fsPoint(i: PO) -> @location(0) vec4f { let r2 = dot(i.q, i.q); if (r2 > 1.0) { discard; }
-  if (i.k > 0.0) { let nz = sqrt(1.0 - r2); let lump = vec2f(sin(i.q.y * 9.0 + i.c.r * 40.0), sin(i.q.x * 9.0 + i.c.g * 40.0)) * 0.22; let n = normalize(vec3f(i.q.xy + lump, nz)); let cov = smoothstep(1.0, 0.6, r2) * i.k; let sh = 0.22 + 0.85 * max(dot(n, i.l) * 0.6 + 0.4, 0.0) + 0.2 * pow(1.0 - nz, 1.5) * max(-i.l.z, 0.0); return vec4f(i.c * sh * cov, cov); }      // a bead: lit from the moon's side, dark underneath, a little light through its rim when the moon is behind it
+  if (i.k > 0.0) { let bl = length(i.l) - 1.0; let L = i.l / (1.0 + bl); let nz = sqrt(1.0 - r2); let n = normalize(vec3f(i.q.xy, nz));
+    let back = max(-L.z, 0.0); let cov = smoothstep(1.0, mix(0.6, 0.0, clamp(bl * 1.4, 0.0, 1.0)), r2) * i.k * mix(1.0, 0.72 + 0.28 * (1.0 - nz), back);
+    let sh = 0.2 + 0.8 * max(dot(n, L) * 0.6 + 0.4, 0.0) + back * (0.22 + 1.0 * pow(1.0 - nz, 1.6));      // a bundle is a soft translucent pearl: moonlight behind it shines through and rings its edge
+    return vec4f(i.c * sh * cov, cov); }
   return vec4f(clamp(i.c * exp(-r2 * 4.5), vec3f(0.0), vec3f(40.0)), 0.0); }
 `;
 const POST = /*wgsl*/`
