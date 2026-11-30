@@ -190,14 +190,15 @@ struct VO { @builtin(position) pos: vec4f, @location(0) wp: vec3f, @location(1) 
     if (k > 4.5 && k < 5.5) { base = mix(vec3f(0.5, 0.4, 0.27), vec3f(0.4, 0.42, 0.26), fract(sd * 3.3)); tipc = vec3f(0.9, 0.84, 0.66); }
     base = mix(base, vec3f(dot(base, vec3f(0.33))) * vec3f(0.92, 0.97, 1.1), 0.38); tipc = mix(tipc, vec3f(0.85, 0.88, 0.95), 0.3);
     var alb = mix(base, tipc, pow(tip, 2.0) * 0.9); var dots = smoothstep(0.3, 0.55, tip);
-    if (k > 5.5) { let m = abs(2.0 * tn(i.lp * 13.0 + sd * 9.0) - 1.0); let m2 = abs(2.0 * tn(i.lp * 13.0 + vec3f(4.1, 1.7, 9.2) + sd * 9.0) - 1.0); let st = sin((tn(i.lp * 3.4 + sd * 9.0) + 0.5 * tn(i.lp * 7.0 + 3.0)) * 95.0) + 0.0 * (m + m2); alb = mix(base * 0.68, mix(base, tipc, 0.3), smoothstep(-0.6, 0.6, st)); n = normalize(n + normalize(i.lp) * 0.0 + vec3f(0.0, 0.25 * st, 0.0)); dots = 1.0; }
+    if (k > 5.5) { let m = abs(2.0 * tn(i.lp * 13.0 + sd * 9.0) - 1.0); let m2 = abs(2.0 * tn(i.lp * 13.0 + vec3f(4.1, 1.7, 9.2) + sd * 9.0) - 1.0); let st = sin((tn(i.lp * 3.4 + sd * 9.0) + 0.5 * tn(i.lp * 7.0 + 3.0)) * 95.0) + 0.0 * (m + m2); let sf = mix(1.0, 0.25, smoothstep(2.5, 7.0, dist)); alb = mix(mix(base * 0.84, base * 0.7, sf), mix(base * 0.9, mix(base, tipc, 0.3), sf), smoothstep(-0.8, 0.8, st)); n = normalize(n + normalize(i.lp) * 0.0 + vec3f(0.0, 0.25 * st, 0.0)); dots = 1.0; }
     else if (k > 4.5) { alb *= (0.55 + 0.75 * tn(i.lp * 24.0)) * (0.8 + 0.4 * tn(i.lp * 7.0)); dots = step(0.2, tip); }
     // every polyp is a little cup (corallite); before the release a bundle sits bulging in each one
-    let q = i.lp * 44.0; let cc = floor(q); let hh = h31(cc + sd * 17.0); let g = fract(q) - 0.5 - 0.75 * (vec3f(h31(cc + 3.1), h31(cc + 7.7), h31(cc + 11.3)) - 0.5); let d2 = dot(g, g) * (0.7 + 0.9 * fract(hh * 5.3));
-    alb *= (0.78 + 0.36 * smoothstep(0.17, 0.08, d2) - 0.32 * smoothstep(0.035, 0.015, d2)) * (0.85 + 0.3 * tn(i.lp * 60.0));
-    n = normalize(n + g * (3.6 * smoothstep(0.2, 0.09, d2) * step(k, 5.5))); let dif = max(dot(n, L) * 0.6 + 0.4, 0.0);
+    let q = i.lp * 58.0; let cc = floor(q); let hh = h31(cc + sd * 17.0); let g = fract(q) - 0.5 - 0.75 * (vec3f(h31(cc + 3.1), h31(cc + 7.7), h31(cc + 11.3)) - 0.5); let d2 = dot(g, g) * (0.7 + 0.9 * fract(hh * 5.3));
+    alb *= (0.62 + 0.95 * smoothstep(0.2, 0.07, d2) * smoothstep(0.02, 0.06, d2) - 0.3 * smoothstep(0.04, 0.015, d2)) * (0.85 + 0.3 * tn(i.lp * 60.0));
+    n = normalize(n + g * (5.0 * smoothstep(0.2, 0.09, d2) * step(k, 5.5))); let dif = max(dot(n, L) * 0.6 + 0.4, 0.0);
     c = alb * (light * dif * (0.22 + 0.78 * ao) * (0.5 + 1.6 * sh) + amb * (0.4 + 0.6 * ao));
-    let on = step(hh, i.misc.x * (0.35 + 0.65 * dots) * (0.5 + 0.9 * tn(i.lp * 5.0 + sd))) * step(i.misc.w, fract(hh * 7.13) + 0.001) * smoothstep(0.075, 0.04, d2) * step(0.01, dots);
+    c += alb * light * pow(1.0 - abs(dot(n, v)), 3.0) * (0.2 + 0.8 * max(n.y, 0.0)) * (0.4 + 1.2 * sh) * 2.4 * ao;      // moonlit rim
+    let on = step(hh, i.misc.x * (0.35 + 0.65 * dots) * (0.85 + 0.9 * tn(i.lp * 5.0 + sd))) * step(i.misc.w, fract(hh * 7.13) + 0.001) * smoothstep(0.085, 0.045, d2) * step(0.01, dots);
     c = mix(c, mix(vec3f(0.95, 0.4, 0.5), vec3f(0.98, 0.56, 0.45), fract(hh * 3.7)) * (light * (0.2 + 0.9 * max(dot(normalize(n + g * 3.0), L) * 0.6 + 0.4, 0.0)) * (0.6 + 1.5 * sh) * 1.3 + amb), on);
   } else if (k > 2.5) {       // sea fans and whips
     c = vec3f(0.34, 0.15, 0.16) * (light * (0.4 + 1.2 * sh) * 0.8 + amb);
@@ -224,7 +225,7 @@ fn sw(p: vec2f, t: f32) -> f32 { return vn(vec3f(p * 0.55 + vec2f(t * 0.25, t * 
     d = -u.cam.y / v.y; let tr = exp(-d * SIG); let wp = u.cam.xz + v.xz * d; let e = 0.12; let hw = sw(wp, t);
     let vr = normalize(v + vec3f(sw(wp + vec2f(e, 0.0), t) - hw, 0.0, sw(wp + vec2f(0.0, e), t) - hw) * 1.2); let st = length(vr.xz) * 1.333; let win = smoothstep(1.0, 0.6, st);
     let sv = normalize(vec3f(vr.x * 1.333, sqrt(max(1.0 - st * st, 0.02)), vr.z * 1.333)); let md = max(dot(sv, normalize(u.moon.xyz)), 0.0);
-    let gl = pow(clamp(1.0 - abs(sw(wp * 2.3 + 3.0, t * 1.3) - sw(wp * 1.5, t)) * 1.6, 0.0, 1.0), 3.0); let s = mix(vec3f(0.002, 0.005, 0.014) + vec3f(0.002, 0.004, 0.008) * gl, vec3f(0.016, 0.03, 0.065) + vec3f(0.05, 0.08, 0.125) * gl * gl + vec3f(0.07, 0.1, 0.15) * pow(md, 24.0) + vec3f(0.3, 0.33, 0.36) * pow(md, 160.0) * gl + vec3f(0.16, 0.2, 0.25) * pow(md, 30.0) * gl * gl + vec3f(1.0, 0.94, 0.8) * (smoothstep(0.9990, 0.9997, md) * 0.9 + pow(md, 900.0) * 0.7), win);
+    let gl = pow(clamp(1.0 - abs(sw(wp * 2.3 + 3.0, t * 1.3) - sw(wp * 1.5, t)) * 1.6, 0.0, 1.0), 3.0); let s = mix(vec3f(0.002, 0.005, 0.014) + vec3f(0.002, 0.004, 0.008) * gl, vec3f(0.016, 0.03, 0.065) + vec3f(0.04, 0.065, 0.1) * gl * gl * (0.3 + 0.7 * tn(vec3f(wp * 5.0, t * 0.4))) * (0.25 + 0.75 * pow(md, 5.0)) + vec3f(0.07, 0.1, 0.15) * pow(md, 24.0) + vec3f(0.2, 0.22, 0.24) * pow(md, 160.0) * gl + vec3f(0.1, 0.125, 0.16) * pow(md, 30.0) * gl * gl * (0.3 + 0.7 * tn(vec3f(wp * 5.0, t * 0.4))) + vec3f(1.0, 0.94, 0.8) * (smoothstep(0.9988, 0.9997, md) * 0.55 + pow(md, 900.0) * 0.4), win);
     c = s * tr + c * (1.0 - tr);
   }
   c += rays(u.cam.xyz, v, d, t, dith(i.pos.xy));
