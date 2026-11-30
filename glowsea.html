@@ -150,13 +150,13 @@ fn lace(p: vec2f, t: f32) -> f32 {      // foam is a net of thin glowing threads
   return pow(a, 7.0) * 0.9 + pow(b, 5.0) * 0.5 + step(0.72, hh) * exp(-dot(g, g) * 40.0) * (0.5 + 0.5 * sin(t * (3.0 + 9.0 * hh) + hh * 40.0)) * 1.3; }
 fn wave(p: vec2f, t: f32) -> vec2f {
   let zw = p.y + 4.5 * (tn(vec3f(p.x * 0.06, t * 0.02, 1.5)) - 0.5) + 1.5 * (tn(vec3f(p.x * 0.31, t * 0.05, 6.5)) - 0.5) + 0.55 * sin(p.x * 0.47 + t * 0.11) + 0.3 * sin(p.x * 1.13 - t * 0.17 + 2.0); let ph = (zw - WC * t) / WL; let i = floor(ph); let tau = (1.0 - fract(ph)) * WL / WC;
-  let amp = 0.5 + 0.5 * h31(vec3f(i, 7.0, 1.0)); let sec = smoothstep(0.2, 0.52, tn(vec3f(p.x * 0.085 + i * 7.3, i * 3.1 + t * 0.03, 4.0)));
+  let amp = 0.5 + 0.5 * h31(vec3f(i, 7.0, 1.0)); let sec = smoothstep(0.12, 0.42, tn(vec3f(p.x * 0.085 + i * 7.3, i * 3.1 + t * 0.03, 4.0)));
   let fo = tn(vec3f(p.x * 0.75, zw * 0.75 - WC * t * 0.15, 9.0)) * 0.6 + tn(vec3f(p.x * 2.1, zw * 2.1, 3.0)) * 0.4;
   let crum = smoothstep(tau * 0.2 + 0.1, tau * 0.2 + 0.3, fo);
   return vec2f(min(amp * sec * smoothstep(0.0, 0.06 + 0.4 * tn(vec3f(p * 1.7, 6.5)), tau) * (exp(-tau / 0.1) * (0.12 + 0.4 * tn(vec3f(p * 5.0, t * 0.8)) + 0.9 * lace(p, t)) + exp(-tau / 0.9) * 0.05 + exp(-tau / 1.5) * crum * max(lace(p, t) - 0.2, 0.0)), 1.15), tau); }
 fn crestL(p: vec2f, t: f32) -> f32 {      // the light a passing crest throws down on whatever is under it
   let zw = p.y + 4.5 * (tn(vec3f(p.x * 0.06, t * 0.02, 1.5)) - 0.5) + 1.5 * (tn(vec3f(p.x * 0.31, t * 0.05, 6.5)) - 0.5); let ph = (zw - WC * t) / WL; let i = floor(ph); let db = (1.0 - fract(ph)) * WL; let da = WL - db;
-  let a0 = (0.5 + 0.5 * h31(vec3f(i, 7.0, 1.0))) * smoothstep(0.2, 0.52, tn(vec3f(p.x * 0.085 + i * 7.3, i * 3.1 + t * 0.03, 4.0))); let a1 = (0.5 + 0.5 * h31(vec3f(i + 1.0, 7.0, 1.0))) * smoothstep(0.2, 0.52, tn(vec3f(p.x * 0.085 + (i + 1.0) * 7.3, (i + 1.0) * 3.1 + t * 0.03, 4.0)));
+  let a0 = (0.5 + 0.5 * h31(vec3f(i, 7.0, 1.0))) * smoothstep(0.12, 0.42, tn(vec3f(p.x * 0.085 + i * 7.3, i * 3.1 + t * 0.03, 4.0))); let a1 = (0.5 + 0.5 * h31(vec3f(i + 1.0, 7.0, 1.0))) * smoothstep(0.12, 0.42, tn(vec3f(p.x * 0.085 + (i + 1.0) * 7.3, (i + 1.0) * 3.1 + t * 0.03, 4.0)));
   return a0 * 3.0 / (3.0 + db * db) + a1 * 3.0 / (3.0 + da * da); }
 fn tauS(x: f32, z: f32, t: f32) -> f32 { let zw = z + 4.5 * (tn(vec3f(x * 0.06, t * 0.02, 1.5)) - 0.5); return (1.0 - fract((zw - WC * t) / WL)) * WL / WC; }      // when the last wave reached the sand here (smooth along the shore)
 fn rings(p: vec2f, t: f32) -> f32 { var s = 0.0; for (var i = 0; i < 6; i++) { let e = u.R[i]; let a = t - e.z; if (e.w > 0.0 && a > 0.0 && a < 3.0) { let dp = p - e.xy; let rr = 0.35 + 1.25 * pow(a, 0.7); let w = dp + 0.9 * (vec2f(tn(vec3f(p * 0.8 + e.xy, a * 0.3)), tn(vec3f(p * 0.8 + e.yx + 3.7, a * 0.3))) - 0.5); let k = dot(w, w) / (rr * rr); let edge = exp(-pow((sqrt(k) - 0.8) * 3.0, 2.0)); s += e.w * (0.25 * exp(-k * 1.5) + 0.75 * edge) * max(lace(p * 2.1 + e.xy, t) - 0.12, 0.0) * 1.3 * exp(-a * 1.7) * smoothstep(0.0, 0.12, a); } } return s; }
@@ -218,7 +218,7 @@ fn sky(v: vec3f) -> vec3f {
       let vr = normalize(v + vec3f(gx, 0.0, gz) * 0.4); let st = length(vr.xz) * 1.333; let win = smoothstep(1.0, 0.82, st);
       let sv = normalize(vec3f(vr.x * 1.333, sqrt(max(1.0 - st * st, 0.02)), vr.z * 1.333)); var s = mix(vec3f(0.0016, 0.004, 0.011) + vec3f(0.012, 0.022, 0.04) * 0.0, vec3f(0.008, 0.013, 0.027) * 0.55 * (0.6 + 0.4 * sv.y), win);
       let wv = wave(wp + vec2f(gx, gz) * 1.5, t);
-      s += glowc(wv.x * 1.25 * exp(-wv.y * 1.2) * smoothstep(0.58, 0.3, v.y)) * hue(wp) * u.moon.w * smoothstep(0.05, 0.2, v.y) + glowc(rings(wp, t));
+      s += (glowc(wv.x * 1.25 * exp(-wv.y * mix(4.0, 1.2, smoothstep(5.0, 18.0, d))) * smoothstep(0.58, 0.3, v.y)) * hue(wp)) * u.moon.w * smoothstep(0.05, 0.2, v.y) + glowc(rings(wp, t));
       let f = tr * smoothstep(0.02, 0.06, tr); c = s * f + c * (1.0 - f);
     }
   } else {            // above water: the swell rolling in to a dark beach
@@ -233,7 +233,7 @@ fn sky(v: vec3f) -> vec3f {
       if (wp.y < zs + run) {
         let wv = wave(wp, t); let shoal = 0.45 + 0.75 * smoothstep(ZS - 48.0, ZS - 6.0, wp.y);
         c = sky(vec3f(rf.x, abs(rf.y), rf.z)) * fr * 0.75 + vec3f(0.0009, 0.0026, 0.0065);
-        c += glowc(min(wv.x * shoal * 1.6, 1.0) * (0.015 + 0.985 * smoothstep(8.0, 18.0, d)) * mix(exp(-wv.y * 1.4) * 0.6, 1.0, smoothstep(8.0, 18.0, d)) + 0.5 * max(lace(wp * 0.8, t * 0.6) - 0.34, 0.0) * smoothstep(ZS - 24.0, ZS - 9.0, wp.y) * smoothstep(3.0, 9.0, d)) * hue(wp);
+        c += glowc(min(wv.x * shoal * 1.6 * (1.0 + 1.6 * smoothstep(25.0, 60.0, d)), 1.0) * (0.015 + 0.985 * smoothstep(8.0, 18.0, d)) * mix(exp(-wv.y * 1.4) * 0.6, 1.0, smoothstep(8.0, 18.0, d)) + 0.62 * (0.2 + 1.1 * smoothstep(0.0, 0.7, wv.y) * exp(-wv.y * 0.6)) * max(lace(wp * 0.8, t * 0.6) - 0.34, 0.0) * smoothstep(ZS - 24.0, ZS - 9.0, wp.y) * smoothstep(3.0, 9.0, d)) * hue(wp);
         c += glowc(min(sg, 1.1)) + glowc(rings(wp, t));
       } else {
         let wet = smoothstep(zs + 9.0, zs + 3.0, wp.y); let cell = floor(wp * 13.0); let gh = h31(vec3f(cell, 3.0)); let g = fract(wp * 13.0) - 0.5 - 0.5 * (vec2f(h31(vec3f(cell, 8.0)), h31(vec3f(cell, 9.0))) - 0.5); let clus = smoothstep(0.3, 0.7, tn(vec3f(wp * 0.6, 3.5)));
