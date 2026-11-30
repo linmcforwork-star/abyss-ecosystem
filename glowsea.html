@@ -120,7 +120,7 @@ function step(t, dt) {       // everything that moved during dt leaves light beh
   for (const h of HOPS) if (t >= h[0] && t - dt < h[0]) RINGS.push([cam.p[0] + h[1], cam.p[2] + h[2], h[0], 0.9]);
   { const upNow = cam.p[1] > -0.35; if (upNow && !camUp) { RINGS.push([cam.p[0], cam.p[2], t, 1.5]); for (let k = 0; k < 500; k++) { const a = rr(0, 6.283), r = rr(0.2, 1.6); spark(cam.p[0] + cos(a) * r, rr(-0.9, -0.05), cam.p[2] + sin(a) * r, cos(a) * 0.6, rr(-0.6, 0.1), sin(a) * 0.6, t, rr(0.5, 1.5), 0.006 + 0.014 * rnd() ** 3, 0.4 + 1.6 * rnd() ** 3); } } camUp = upNow; }
   while (RINGS.length > 6) RINGS.shift();
-  if (camSpeed > 0.12 && cam.p[1] < -0.3) { let n = min(camSpeed, 6) * 560 * dt; n = floor(n) + (rnd() < n % 1 ? 1 : 0); const v = vnorm(camV), rt = vnorm(cross([0, 1, 0.01], v)), up = cross(v, rt);      // your own body pushing through the water
+  if (camSpeed > 0.12 && cam.p[1] < -0.3) { let n = min(camSpeed, 6) * 1150 * dt; n = floor(n) + (rnd() < n % 1 ? 1 : 0); const v = vnorm(camV), rt = vnorm(cross([0, 1, 0.01], v)), up = cross(v, rt);      // your own body pushing through the water
     for (let k = 0; k < n; k += 9) { const a = rr(0, 6.283), r = rr(0.55, 1.7), f = rr(0.5, 2.2), x = cam.p[0] + v[0] * f + (rt[0] * cos(a) + up[0] * sin(a)) * r, y = cam.p[1] + v[1] * f + (rt[1] * cos(a) + up[1] * sin(a)) * r - 0.15, z = cam.p[2] + v[2] * f + (rt[2] * cos(a) + up[2] * sin(a)) * r, life = rr(0.28, 0.6), br = 0.5 + 1.4 * rnd() ** 2;
       for (let j = 0; j < 9; j++) { const g = () => (rnd() + rnd() + rnd() - 1.5) * 0.2; spark(x + g(), y + g(), z + g(), v[0] * 0.3 + rr(-1, 1) * 0.22, v[1] * 0.3 + rr(-1, 1) * 0.22, v[2] * 0.3 + rr(-1, 1) * 0.22, t, life * rr(0.6, 1.2), 0.0035 + 0.003 * rnd() ** 3, br * (0.4 + 1.4 * rnd() ** 2)); }
  } }
@@ -189,7 +189,7 @@ fn glints(wp: vec3f, n: vec3f) -> vec3f { var c = vec3f(0.0); for (var i = 0; i 
   } else {            // an animal: a dark shape, lit a little by the moon, sheathed in sparks where the water rubs it
     let dol = k > 0.5; let top = n.y * 0.5 + 0.5;
     let alb = select(mix(vec3f(0.5, 0.52, 0.5), vec3f(0.16, 0.2, 0.26), smoothstep(0.35, 0.6, top)), mix(vec3f(0.42, 0.44, 0.45), vec3f(0.2, 0.22, 0.26), smoothstep(0.25, 0.55, top + 0.6 * (i.lp.y + 0.02))), dol);
-    c = moon * pow(max(n.y, 0.0), 7.0) * select(0.12, 0.75, dol) + alb * (moon * (0.1 + 3.4 * pow(max(n.y, 0.0), 1.5)) + vec3f(0.004, 0.008, 0.015) + glints(i.wp, n) * select(0.5, 0.04, dol) + GLOW * crestL(i.wp.xz, t) * 0.11 * u.moon.w * pow(max(n.y, 0.0), 1.5));
+    c = moon * pow(max(n.y, 0.0), 7.0) * select(0.12, 0.75, dol) + alb * (moon * (0.1 + 3.4 * pow(max(n.y, 0.0), 1.5)) + vec3f(0.004, 0.008, 0.015) + glints(i.wp, n) * select(0.5, 0.04, dol) + GLOW * crestL(i.wp.xz, t) * 0.11 * u.moon.w * pow(max(n.y, 0.0), 1.5)); if (dol) { c += GLOW * pow(1.0 - abs(dot(n, normalize(u.cam.xyz - i.wp))), 3.0) * 0.045; }
     let F = select(16.0, 46.0, dol); let fl = vec3f(0.0, 0.0, t * select(1.6, 1.1, dol));
     let s = pow(tn(i.lp * F + fl * 3.0 + i.misc.z * 31.0), 5.0) * 2.5 + pow(tn(i.lp * F * 2.7 + fl * 6.0), 10.0) * 14.0;
     let rim = pow(clamp(1.0 - abs(dot(n, v)), 0.0, 1.0), select(3.0, 6.0, dol));
@@ -217,8 +217,8 @@ fn sky(v: vec3f) -> vec3f {
       let gz = nv((wp + vec2f(0.0, e)) * 0.55 + o1, t * 0.2) + 0.5 * n2((wp + vec2f(0.0, e)) * 1.6 - vec2f(t * 0.3, 0.0), t * 0.35) - hw;
       let vr = normalize(v + vec3f(gx, 0.0, gz) * 0.4); let st = length(vr.xz) * 1.333; let win = smoothstep(1.0, 0.82, st);
       let sv = normalize(vec3f(vr.x * 1.333, sqrt(max(1.0 - st * st, 0.02)), vr.z * 1.333)); var s = mix(vec3f(0.0016, 0.004, 0.011) + vec3f(0.012, 0.022, 0.04) * 0.0, vec3f(0.008, 0.013, 0.027) * 0.55 * (0.6 + 0.4 * sv.y), win);
-      let wv = wave(wp + vec2f(gx, gz) * 1.5, t);
-      s += (glowc(wv.x * 1.25 * exp(-wv.y * mix(4.0, 1.2, smoothstep(5.0, 18.0, d))) * smoothstep(0.58, 0.3, v.y)) * hue(wp)) * u.moon.w * smoothstep(0.05, 0.2, v.y) + glowc(rings(wp, t));
+      let wv = wave(wp + vec2f(gx, gz) * 0.7, t);
+      s += (glowc(wv.x * 1.25 * exp(-wv.y * mix(6.0, 2.6, smoothstep(5.0, 18.0, d))) * smoothstep(0.58, 0.3, v.y)) * hue(wp)) * u.moon.w * smoothstep(0.05, 0.2, v.y) + glowc(rings(wp, t));
       let f = tr * smoothstep(0.02, 0.06, tr); c = s * f + c * (1.0 - f);
     }
   } else {            // above water: the swell rolling in to a dark beach
@@ -262,7 +262,7 @@ fn point(wp: vec3f, size: f32, bright: f32, vi: u32, tint: f32, g: f32) -> PO {
   let wp = a.xyz + b.xyz * (1.0 - exp(-age * 1.8)) / 1.8 + sw;
   let env = smoothstep(0.0, 0.02, k) * pow(1.0 - k, 2.4) * (0.65 + 0.35 * sin(m.z * 300.0 + t * (14.0 + 20.0 * m.z)));
   var o = point(wp, m.x * (1.0 + 0.6 * k), m.y * env * ok * 5.0, vi, pow(1.0 - k, 6.0) * step(m.x, 0.05), 0.0);
-  let rv = b.xyz * exp(-age * 1.8) - u.fwd.xyz * u.fwd.w; let c0 = u.vp * vec4f(wp, 1.0); let c1 = u.vp * vec4f(wp - rv * 0.017, 1.0);      // a grain streaks as the water rushes past the eye
+  let rv = b.xyz * exp(-age * 1.8) - u.fwd.xyz * u.fwd.w; let c0 = u.vp * vec4f(wp, 1.0); let c1 = u.vp * vec4f(wp - rv * 0.011, 1.0);      // a grain streaks as the water rushes past the eye
   if (m.x < 0.05 && c0.w > 0.08 && c1.w > 0.08 && o.pos.x < 1.9) { var dv = c1.xy / c1.w - c0.xy / c0.w; let dp = dv * u.res.xy * 0.5; let l = length(dp); let lm = min(l, 70.0); dv *= lm / max(l, 0.001);
     if (dot(corner(vi), dp) > 0.0) { o.pos = vec4f(o.pos.xy + dv * c0.w, o.pos.zw); } o.c *= 1.0 / sqrt(1.0 + lm / 5.0); }
   return o; }
