@@ -148,7 +148,7 @@ function step(t, dt) {       // every colony lets its bundles go in pulses, a wa
     const S = MESHES[c.m].S, dx = sin(c.ya), dz = cos(c.ya), W = (p, k) => [(dz * p[0] + dx * p[2]) * k, p[1] * k, (-dx * p[0] + dz * p[2]) * k];
     let n = c.N * dr * (0.35 + 1.3 * sin(t * 1.9 + c.sd * 40) ** 2); n = floor(n) + (rnd() < n % 1 ? 1 : 0);
     for (let k = 0; k < n; k++) { const s = S[floor(rnd() * S.length)], p = W(s[0], c.s), nn = W(s[1], 1), o = rr(0.01, 0.05); spark(c.x + p[0] + nn[0] * 0.012, c.y + p[1] + nn[1] * 0.012, c.z + p[2] + nn[2] * 0.012, nn[0] * o, 0.16 + 0.26 * rnd() ** 1.3, nn[2] * o, t - rnd() * dt, 60, 0.0075 + 0.006 * rnd(), rr(0.7, 1.3)); }
-    if (KIND(c.m) === 6 || c.sd > 0.7) { let m = 22 * dt * (dr > 0 ? 1 : 0) * sst(c.t0, c.t0 + 1.5, t); m = floor(m) + (rnd() < m % 1 ? 1 : 0); for (let k = 0; k < m; k++) { const s = S[floor(rnd() * S.length)], p = W(s[0], c.s); spark(c.x + p[0], c.y + p[1], c.z + p[2], rr(-0.02, 0.02), rr(0.08, 0.15), rr(-0.02, 0.02), t, rr(8, 13), rr(0.13, 0.2), 0.03, 1); } } }      // some colonies give off sperm instead: a slow milky smoke
+    if ((KIND(c.m) === 6 || c.sd > 0.7) && c.s > 0.65) { let m = 22 * dt * (dr > 0 ? 1 : 0) * sst(c.t0, c.t0 + 1.5, t); m = floor(m) + (rnd() < m % 1 ? 1 : 0); for (let k = 0; k < m; k++) { const s = S[floor(rnd() * S.length)], p = W(s[0], c.s); spark(c.x + p[0], c.y + p[1], c.z + p[2], rr(-0.03, 0.03), rr(0.14, 0.3), rr(-0.03, 0.03), t, rr(8, 13), rr(0.13, 0.2), 0.016, 1); } } }      // some colonies give off sperm instead: a slow milky smoke
 }
 function reset() { PD.fill(0); for (let i = 0; i < NP; i++) PD[i * PF + 3] = -1e3; ph = 0; pCount = NP; pDirty0 = 0; simT = 0; seed = 99; pTotal = 0; }
 reset();
@@ -243,7 +243,7 @@ fn point(wp: vec3f, size: f32, col: vec3f, vi: u32, k: f32) -> PO {
   let t = u.cam.w; let age = clamp(t - a.w, 0.0, 200.0); let kr = (t - a.w) / max(b.w, 0.01); let ok = f32(kr > 0.0 && kr < 1.0); let s = m.z;
   if (m.w > 0.5) {       // smoke: rises slowly, billows, thins
     let k = clamp(kr, 0.0, 1.0); let bl = smoothstep(0.3, 4.0, age);
-    let wp = a.xyz + b.xyz * age + vec3f(sin(a.y * 5.0 + age * 0.6 + s * 20.0), 0.3 * sin(age * 0.5 + s * 9.0), cos(a.x * 4.0 + age * 0.5 + s * 30.0)) * 0.3 * bl;
+    let wp = a.xyz + b.xyz * age + vec3f(sin(a.y * 5.0 + age * 0.6 + s * 20.0), 0.3 * sin(age * 0.5 + s * 9.0), cos(a.x * 4.0 + age * 0.5 + s * 30.0)) * 0.5 * bl;
     let lit = u.moon.w * (0.5 + 2.0 * shaft(wp, t)) * exp(wp.y * 0.05);
     return point(wp, m.x * (1.0 + 3.5 * k), vec3f(0.75, 0.88, 1.0) * m.y * lit * smoothstep(0.0, 0.35, k) * pow(1.0 - k, 1.5) * ok, vi, 0.0); }
   // a bundle: eases out of the polyp, then floats up at its own pace, swaying, carried a little by the water
