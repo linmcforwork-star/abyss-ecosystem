@@ -98,7 +98,7 @@ const TUN_Y = -80;
 const COLS = [[1, 56, 20], [-66, 52, 19], [70, 30, 21], [12, 150, 22], [-84, 128, 22], [86, 118, 18], [-28, 214, 24], [64, 226, 20],
   [-110, 222, 19], [10, 300, 21], [118, 290, 22], [-74, 310, 20], [150, 60, 20], [-150, 40, 22], [-160, 180, 21], [160, 190, 19]]
   .map(([x, z, r], i) => ({ x, z, r, s: r / 20, yaw: i * 2.4 + 0.7 }));
-const COL_TOP = 8, COL_H = 250;
+const COL_TOP = 64, COL_H = 306;
 // the cliff face: how far it bulges into the hall at (x, y)
 const wz = (x, y) => { const a = n3(x * 0.035, y * 0.035, 0.5), b = n3(x * 0.11 + 3, y * 0.11, 3.7);
   return -9 * (a - 0.5) - 3.5 * (b - 0.5) + 1.6 * (fbm3(x * 0.3, y * 0.3, 1.3) - 0.44) + 2.6 * sm(0.4, 0.6, n3(x * 0.03, y * 0.16 + 2.5 * a, 8.1)); };
@@ -173,12 +173,12 @@ class Mesh {
 }
 
 // ---- a rig leg, 20 m in radius (the instance scales it): thick with growth, so its outline is lumpy; a collar shows under the growth every so often
-const collar = (y) => { const k = ((y + 4004) % 14) - 7; return 0.3 * exp(-((k / 0.55) ** 2)); };
+const collar = (y) => { const k = ((y + 4004) % 14) - 7; return 0.3 * exp(-((k / 1.15) ** 2)); };
 const colD = (x, y, z) => 0.16 * (n3(x * 0.2 + 5, y * 0.2, z * 0.2) - 0.5) + 0.26 * (n3(x * 0.55, y * 0.55 + 9, z * 0.55) - 0.5) + 0.24 * (n3(x * 1.6 + 3, y * 1.6, z * 1.6) - 0.5);
 const colR = (a, y) => 20 + colD(cos(a) * 20, y, sin(a) * 20) + collar(y);
 function meshColumn(NA, dy) { const M = new Mesh(), NR = Math.round(COL_H / dy);
   for (let j = 0; j <= NR; j++) for (let i = 0; i < NA; i++) { const a = i / NA * 2 * PI, y = -j * dy, R = colR(a, y), d = R - 20 - collar(y);
-    M.vert([cos(a) * R, y, sin(a) * R], [cos(a), 0, sin(a)], 0.6 + 0.4 * sm(-0.2, 0.15, d), 0); }
+    M.vert([cos(a) * R, y, sin(a) * R], [cos(a), 0, sin(a)], 0.6 + 0.4 * sm(-0.2, 0.15, d), collar(y) / 0.3); }
   for (let j = 0; j < NR; j++) for (let i = 0; i < NA; i++) { const a = j * NA + i, b = j * NA + (i + 1) % NA, c = a + NA, d = b + NA; M.i.push(a, c, b, b, c, d); }
   return M.fix().smooth(); }
 // a point on a leg's skin (world) and the way out from it there
@@ -239,6 +239,11 @@ function meshRock(sd, r, N, fq) { const M = new Mesh(), nu = N * 2;
 function meshLump(sd, seg) { seed = sd; const M = new Mesh(), n = 3 + floor(rr(0, 2.5));
   for (let k = 0; k < n; k++) { const a = rr(0, 6.283), d = k ? rr(0.25, 0.6) : 0, r = k ? rr(0.28, 0.5) : rr(0.45, 0.62); M.blob([cos(a) * d, r * 0.32, sin(a) * d], [r, r * rr(0.5, 0.85), r * rr(0.8, 1.1)], seg, 0.3, 1, 1.3); }
   return M; }
+// a colony: a bed of sponges or mussels a couple of metres across that stands well proud of the leg
+function meshBed(sd, seg) { seed = sd; const M = new Mesh(), n = 9 + floor(rr(0, 5));
+  for (let k = 0; k < n; k++) { const a = rr(0, 6.283), d = k ? rr(0.25, 1.05) : 0, r = rr(0.26, 0.52) * (k ? 1 : 1.3), up = rr(0.1, 0.55) * (1 - d * 0.5);
+    M.blob([cos(a) * d, r * 0.3 + up, sin(a) * d], [r, r * rr(0.7, 1.5) + up * 0.6, r * rr(0.8, 1.15)], seg, 0.34, 1, 1.4); }
+  return M; }
 // a plumose anemone: a smooth column with a frilled crown (v: 0 column, 1 crown)
 function meshAnem(sd, lod) { seed = sd; const M = new Mesh(), h = rr(0.16, 0.34), lx = rr(-0.06, 0.06), lz = rr(-0.06, 0.06);
   M.sweep([[0, -0.05, 0], [lx * 0.5, h * 0.5, lz * 0.5], [lx, h, lz]], [0.15, 0.12, 0.17], lod ? 4 : 7, [0.5, 0.8, 0.9], [0, 0, 0.3]);
@@ -287,6 +292,7 @@ for (let t = 0; t < 32; t++) { MESH['wall' + t] = meshWall(t % 8, t >> 3); add('
 for (let t = 0; t < 8; t++) { MESH['shelf' + t] = meshShelf(t); add('shelf' + t, 0, 0, 0, 1, Q0, W1, 0); }
 for (let k = 0; k < 3; k++) { MESH['lump' + k] = meshLump(31 + k * 7, 4); MESH['lump' + k + '_f'] = meshLump(31 + k * 7, 2); }
 for (let k = 0; k < 3; k++) { MESH['anem' + k] = meshAnem(51 + k * 5, 0); MESH['anem' + k + '_f'] = meshAnem(51 + k * 5, 1); }
+for (let k = 0; k < 3; k++) { MESH['bed' + k] = meshBed(91 + k * 5, 4); MESH['bed' + k + '_f'] = meshBed(91 + k * 5, 2); }
 MESH.star = meshStar(9); MESH.star1 = meshStar(15);
 for (let k = 0; k < 4; k++) { const L = [9, 13, 17, 11][k]; MESH['kelp' + k] = meshKelp(71 + k * 3, L, 0); MESH['kelp' + k + '_f'] = meshKelp(71 + k * 3, L, 1); }
 // the growth: thickest where there is still light (above about 120 m), in patches, never evenly
@@ -300,6 +306,9 @@ for (const c of COLS) {
   for (let k = 0, n = Math.round(5200 * c.s); k < n; k++) { const y = -24 - 112 * rnd() ** 1.25, s = colSurf(c, rr(0, 6.283), y); if (patch(s.p, 0.11, 3) < 0.5 + 0.12 * sm(-70, -130, y)) continue;
     const ci = patch(s.p, 0.05, 40) < 0.42 ? floor(rr(0, 2)) : floor(rr(0, LUMPC.length)), cl = LUMPC[ci], sh = rr(0.75, 1.2);
     const sc = 0.2 + 0.75 * rnd() ** 2.0; add('lump' + floor(rr(0, 3)), ...vadd(s.p, vmul(s.n, -0.05 * sc)), sc, qMul(qUpTo(s.n), qYaw(rr(0, 6.283))), [cl[0] * sh, cl[1] * sh, cl[2] * sh], 2); }
+  for (let k = 0, n = Math.round(48 * c.s); k < n; k++) { const y0 = -20 - 105 * rnd() ** 1.3, a0 = rr(0, 6.283), ci = rnd() < 0.6 ? floor(rr(0, 2)) : floor(rr(0, LUMPC.length)), cl = LUMPC[ci], m = 4 + floor(rr(0, 9)), sp = rr(1.2, 3.6);
+    for (let j = 0; j < m; j++) { const s = colSurf(c, a0 + rr(-1, 1) * sp / c.r, y0 + rr(-1, 1) * sp * 1.3), sh = rr(0.7, 1.2), sc = rr(0.6, 1.45);
+      add('bed' + floor(rr(0, 3)), ...vadd(s.p, vmul(s.n, -0.12 * sc)), sc, qMul(qUpTo(s.n), qYaw(rr(0, 6.283))), [cl[0] * sh, cl[1] * sh, cl[2] * sh], 2); } }
   for (let k = 0, n = Math.round(34 * c.s); k < n; k++) { const y0 = -30 - 95 * rnd() ** 1.2, a0 = rr(0, 6.283), cl = ANEMC[floor(rr(0, ANEMC.length))], m = 9 + floor(rr(0, 26)), sp = rr(0.8, 2.0);
     for (let j = 0; j < m; j++) { const s = colSurf(c, a0 + rr(-1, 1) * sp / c.r, y0 + rr(-1, 1) * sp), sh = rr(0.85, 1.1);
       add('anem' + floor(rr(0, 3)), ...vadd(s.p, vmul(s.n, -0.05)), rr(0.45, 1.15), qMul(qUpTo(vnorm(vadd(s.n, [0, rr(0.1, 0.5), 0]))), qYaw(rr(0, 6.283))), [cl[0] * sh, cl[1] * sh, cl[2] * sh], 3); } }
@@ -311,15 +320,20 @@ for (const c of COLS) {
 for (const k of Object.keys(MESH)) if (k.endsWith('_f')) INST[k] = INST[k.slice(0, -2)];      // the far twin of a mesh has room for the same instances
 
 // one tiling block of soft noise (four octaves), so the shader looks noise up instead of working it out for every pixel
-const NV = 64, NVOL = new Uint8Array(NV ** 3 * 4);      // four different noises, one in each channel, so one lookup can answer several questions
+const NV = 64, NVOL = new Float32Array(NV ** 3 * 4);      // four different noises, one in each channel, so one lookup can answer several questions
 { const hwp = (x, y, z, P, o) => { x = ((x % P) + P) % P; y = ((y % P) + P) % P; z = ((z % P) + P) % P; let n = (Math.imul(x + o * 131, 374761393) + Math.imul(y, 668265263) + Math.imul(z, 1440662683)) | 0; n = Math.imul(n ^ (n >>> 13), 1274126177); return ((n ^ (n >>> 16)) >>> 0) / 4294967296; };
+  // gradient noise (slopes at the lattice points, not values): thresholds cut it into rounded shapes, not into little squares
+  const G = [[1, 1, 0], [-1, 1, 0], [1, -1, 0], [-1, -1, 0], [1, 0, 1], [-1, 0, 1], [1, 0, -1], [-1, 0, -1], [0, 1, 1], [0, -1, 1], [0, 1, -1], [0, -1, -1]];
   for (let ch = 0; ch < 4; ch++) { const acc = new Float32Array(NV ** 3);
-    [[8, 0.5], [16, 0.25], [32, 0.125], [64, 0.0625]].forEach(([P, wt], o) => { const st = NV / P;
-      const lat = new Float32Array(P ** 3); for (let z = 0; z < P; z++) for (let y = 0; y < P; y++) for (let x = 0; x < P; x++) lat[(z * P + y) * P + x] = hwp(x, y, z, P, o + ch * 7);
-      const L = (x, y, z) => lat[((z % P) * P + (y % P)) * P + (x % P)];
-      for (let z = 0; z < NV; z++) for (let y = 0; y < NV; y++) for (let x = 0; x < NV; x++) { const fx = x / st, fy = y / st, fz = z / st, ix = floor(fx), iy = floor(fy), iz = floor(fz); let u = fx - ix, v = fy - iy, w = fz - iz; u = u * u * (3 - 2 * u); v = v * v * (3 - 2 * v); w = w * w * (3 - 2 * w);
-        acc[(z * NV + y) * NV + x] += wt * mix(mix(mix(L(ix, iy, iz), L(ix + 1, iy, iz), u), mix(L(ix, iy + 1, iz), L(ix + 1, iy + 1, iz), u), v), mix(mix(L(ix, iy, iz + 1), L(ix + 1, iy, iz + 1), u), mix(L(ix, iy + 1, iz + 1), L(ix + 1, iy + 1, iz + 1), u), v), w); } });
-    for (let q = 0; q < acc.length; q++) NVOL[q * 4 + ch] = min(255, acc[q] * 255); } }
+    [[8, 0.5], [16, 0.27], [32, 0.1675]].forEach(([P, wt], o) => { const st = NV / P;
+      const lat = new Uint8Array(P ** 3); for (let z = 0; z < P; z++) for (let y = 0; y < P; y++) for (let x = 0; x < P; x++) lat[(z * P + y) * P + x] = floor(hwp(x, y, z, P, o + ch * 7) * 12);
+      const D = (ix, iy, iz, dx, dy, dz) => { const g = G[lat[((iz % P) * P + (iy % P)) * P + (ix % P)]]; return g[0] * dx + g[1] * dy + g[2] * dz; };
+      for (let z = 0; z < NV; z++) for (let y = 0; y < NV; y++) for (let x = 0; x < NV; x++) { const fx = x / st, fy = y / st, fz = z / st, ix = floor(fx), iy = floor(fy), iz = floor(fz), a = fx - ix, b = fy - iy, c = fz - iz;
+        const u = a * a * a * (a * (a * 6 - 15) + 10), v = b * b * b * (b * (b * 6 - 15) + 10), w = c * c * c * (c * (c * 6 - 15) + 10);
+        acc[(z * NV + y) * NV + x] += wt * mix(mix(mix(D(ix, iy, iz, a, b, c), D(ix + 1, iy, iz, a - 1, b, c), u), mix(D(ix, iy + 1, iz, a, b - 1, c), D(ix + 1, iy + 1, iz, a - 1, b - 1, c), u), v),
+          mix(mix(D(ix, iy, iz + 1, a, b, c - 1), D(ix + 1, iy, iz + 1, a - 1, b, c - 1), u), mix(D(ix, iy + 1, iz + 1, a, b - 1, c - 1), D(ix + 1, iy + 1, iz + 1, a - 1, b - 1, c - 1), u), v), w); } });
+    let m1 = 0, m2 = 0; for (let q = 0; q < acc.length; q++) { m1 += acc[q]; m2 += acc[q] * acc[q]; } m1 /= acc.length; const sd = sqrt(m2 / acc.length - m1 * m1);
+    for (let q = 0; q < acc.length; q++) NVOL[q * 4 + ch] = min(1, max(0, 0.47 + (acc[q] - m1) / sd * 0.11)); } }
 // pack everything into two vertex buffers (the big things first: they hide the most)
 let nV = 0, nI = 0, nN = 0; const names = Object.keys(MESH);
 for (const k of names) { const m = MESH[k]; m.v0 = nV; m.i0 = nI; m.n0 = nN; m.cnt = (INST[k] || []).length / 12; nV += m.n; nI += m.i.length; nN += m.cnt; }
@@ -331,13 +345,13 @@ const NB = new Float32Array(nN * 12); let tris = 0;
 for (const k of names) { const m = MESH[k]; for (let q = 0, w = m.v0; q < m.v.length; q += 8, w++) { VF[w * 5] = m.v[q]; VF[w * 5 + 1] = m.v[q + 1]; VF[w * 5 + 2] = m.v[q + 2]; VI8[w * 20 + 12] = Math.round(m.v[q + 3] * 127); VI8[w * 20 + 13] = Math.round(m.v[q + 4] * 127); VI8[w * 20 + 14] = Math.round(m.v[q + 5] * 127); VH[w * 10 + 8] = half(m.v[q + 6]); VH[w * 10 + 9] = half(m.v[q + 7]); }
   IB.set(m.i, m.i0); NB.set(INST[k] || [], m.n0 * 12); if (!k.endsWith('_f')) tris += m.i.length / 3 * m.cnt; }
 // how far each kind of thing can be seen (it is fogged out beyond), and where it changes to its far twin
-const FAR = { lump: [34, 9], anem: [38, 11], star: [26, 0], kelp: [115, 34], col: [240, 62] };
+const FAR = { bed: [72, 20], lump: [34, 9], anem: [38, 11], star: [26, 0], kelp: [115, 34], col: [240, 62] };
 for (const k of names) { const m = MESH[k], lo = [1e9, 1e9, 1e9], hi = [-1e9, -1e9, -1e9]; let r2 = 0;
   for (let q = 0; q < m.v.length; q += 8) for (let e = 0; e < 3; e++) { lo[e] = min(lo[e], m.v[q + e]); hi[e] = max(hi[e], m.v[q + e]); }
   const c = [(lo[0] + hi[0]) / 2, (lo[1] + hi[1]) / 2, (lo[2] + hi[2]) / 2];
   for (let q = 0; q < m.v.length; q += 8) r2 = max(r2, (m.v[q] - c[0]) ** 2 + (m.v[q + 1] - c[1]) ** 2 + (m.v[q + 2] - c[2]) ** 2);
   const f = FAR[k.replace(/[0-9]*(_f)?$/, '')] || [240, 0];
-  m.ctr = c; m.rad = sqrt(r2); m.far = f[0]; m.lodAt = f[1]; m.twin = k.endsWith('_f'); m.farM = MESH[k + '_f'] || null; m.vis = m.cnt; m.ni = m.i.length; m.axis = k === 'col'; m.turn = hypot(c[0], c[1], c[2]) > 0.3 * sqrt(r2) && m.cnt > 1; m.sway = k.startsWith('kelp') ? 1.4 : 0; m.noShadow = /^(kelp|lump|anem|star)/.test(k); m.v = m.i = null; }
+  m.ctr = c; m.rad = sqrt(r2); m.far = f[0]; m.lodAt = f[1]; m.twin = k.endsWith('_f'); m.farM = MESH[k + '_f'] || null; m.vis = m.cnt; m.ni = m.i.length; m.axis = k === 'col'; m.turn = hypot(c[0], c[1], c[2]) > 0.3 * sqrt(r2) && m.cnt > 1; m.sway = k.startsWith('kelp') ? 1.4 : 0; m.noShadow = /^(kelp|lump|anem|star|bed)/.test(k); m.v = m.i = null; }
 const NBV = new Float32Array(NB);         // the instances that are in view this frame, packed mesh by mesh
 const VBYTES = nV * 20;
 console.log('scene built in ' + Math.round(performance.now() - T0) + ' ms, ' + Math.round(tris / 1000) + 'k triangles, ' + nN + ' instances, ' + (VBYTES / 1048576).toFixed(1) + ' MB vertices');
@@ -419,8 +433,8 @@ fn skyCol(ro: vec3f, rd: vec3f) -> vec4f {
   if (surf) {      // a pale round window of sky straight above; outside it the surface is a mirror of the deep
     let sp = ro + rd * L; let t = u.cam.w;
     let g = (n2(sp.xz * 0.35 + t * 0.3) - n2(sp.xz * 0.35 + vec2f(5.2, 1.3) + t * 0.3)) * ss(170.0, 50.0, L);
-    let ry = rd.y + 0.06 * g;
-    let win = ss(0.64, 0.7, ry) * (0.55 + 0.45 * ss(0.69, 0.95, ry));
+    let ry = rd.y + 0.035 * g;
+    let win = ss(0.6, 0.75, ry) * (0.55 + 0.45 * ss(0.69, 0.95, ry));
     let sky = vec3f(1.6, 2.2, 2.3) * (1.0 + 0.5 * g) + vec3f(5.0, 5.0, 4.0) * pow(max(dot(rd, SUN), 0.0), 40.0);
     col += fg.t * mix(WAMB * depthAtt(-30.0) * 0.8 * (0.9 + 0.4 * g), sky, win) * mix(1.0, 0.3, ss(-70.0, -130.0, ro.y));
   }
@@ -439,7 +453,7 @@ fn place(i: VI) -> vec3f {
 @vertex fn vs(i: VI) -> VO {
   var o: VO; let wp = place(i); o.wp = wp; o.pos = u.vp * vec4f(wp, 1.0); o.nrm = qrot(i.iq, i.nrm); o.av = i.av; o.col = i.ic; o.op = i.pos * i.ia.w; o.ph = fract(i.ia.x * 0.37 + i.ia.y * 0.61 + i.ia.z * 0.83); return o;
 }
-@vertex fn vsShadow(i: VI) -> @builtin(position) vec4f { return u.lvp * vec4f(place(i), 1.0); }
+@vertex fn vsShadow(i: VI) -> @builtin(position) vec4f { var p = place(i); p.y = min(p.y, 8.0); return u.lvp * vec4f(p, 1.0); }
 fn shadow(p: vec3f, n: vec3f) -> f32 {
   let s = u.lvp * vec4f(p + n * 0.6, 1.0); let uv = vec2f(s.x * 0.5 + 0.5, 0.5 - s.y * 0.5); let d = s.z - 0.0008;
   let tx = 2.2 / 4096.0;
@@ -457,13 +471,15 @@ fn lamp(p: vec3f, n: vec3f) -> vec3f {
 // what covers a leg: dark olive turf, orange and red sponge in blotches, pale shells, a little violet; thinner and duller with depth, bare rust far down
 fn growth(p: vec3f, f: f32, f2: f32, life: f32) -> vec4f {
   let A = fl4(p * 0.09 + 3.0); let g2 = fb3(p * 0.035 + 4.0); let q = vec3f(p.x * 0.8 + p.z * 0.6, p.y * 0.92 + p.x * 0.38, p.z * 0.8 - p.x * 0.6) + (A.gba - 0.47) * 2.2 + f2 * 0.5;
-  let B = fl4(q * 1.5 + 9.0); let C = fl4(q * 0.5 + 7.0); let D = fl4(q * 6.1 + 2.0);
-  var c = mix(vec3f(0.034, 0.07, 0.03), vec3f(0.13, 0.22, 0.07), ss(0.3, 0.68, f2 * 0.65 + f * 0.35));      // shaggy turf
+  let B = fl4(q * 2.7 + 9.0); let C = fl4(q * 0.5 + 7.0); let D = fl4(q * 9.1 + 2.0);
+  var c = mix(vec3f(0.034, 0.055, 0.03), vec3f(0.1, 0.145, 0.06), ss(0.3, 0.68, f2 * 0.65 + f * 0.35));      // shaggy turf
   c = mix(c, vec3f(0.16, 0.155, 0.045), 0.6 * ss(0.5, 0.58, A.g));
-  let band = ss(0.47, 0.56, A.r * 0.62 + g2 * 0.5 + 0.05 * life);                                            // where the sponges grow at all
-  let blot = ss(0.5, 0.54, B.r * 0.5 + B.b * 0.2 + D.r * 0.22 + f2 * 0.12 + 0.05 * (band - 0.5));                                    // small ragged blotches
-  let oc = mix(vec3f(0.7, 0.24, 0.06), vec3f(0.52, 0.08, 0.05), ss(0.42, 0.55, C.r)) * (0.5 + 1.0 * f2);
+  let band = 0.25 + 0.75 * ss(0.44, 0.52, A.r * 0.62 + g2 * 0.5 + 0.05 * life);                                            // where the sponges grow at all
+  let bv = B.r * 0.52 + B.b * 0.2 + D.r * 0.2 + f2 * 0.12 + 0.07 * (band - 0.5);
+  let blot = ss(0.468, 0.492, bv);                                                                             // small ragged colonies, each with a dark edge
+  let oc = mix(vec3f(0.74, 0.25, 0.055), vec3f(0.55, 0.075, 0.05), ss(0.42, 0.55, C.r + 0.25 * (B.g - 0.47))) * (0.55 + 1.1 * f2) * (0.6 + 0.9 * D.g);
   var viv = band * blot * (0.3 + 0.7 * life);
+  c *= 1.0 - 0.6 * ss(0.44, 0.468, bv) * (1.0 - blot) * band;
   c = mix(c, oc, viv);
   let ye = ss(0.63, 0.66, C.g * 0.8 + f2 * 0.2) * ss(0.52, 0.58, g2) * life * 0.8;                           // yellow sponge, rarer
   c = mix(c, vec3f(0.62, 0.45, 0.08) * (0.5 + f2), ye); viv = max(viv, ye);
@@ -471,20 +487,27 @@ fn growth(p: vec3f, f: f32, f2: f32, life: f32) -> vec4f {
   c = mix(c, vec3f(0.4, 0.38, 0.33) * (0.5 + f2), pale);
   let vio = ss(0.6, 0.66, A.b) * life * 0.35;
   c = mix(c, vec3f(0.34, 0.2, 0.36) * (0.5 + f2), vio); viv = max(viv, vio * 0.6);
-  return vec4f(c, viv * 0.45);
+  return vec4f(c, viv * 0.45 + 0.25 * pale);
 }
 @fragment fn fs(i: VO) -> @location(0) vec4f {
-  if (i.wp.y > 0.0) { discard; }
-  let p = i.wp; let m = i.col.w; var n = normalize(i.nrm); let dv = p - u.cam.xyz; let dist = length(dv); let rd = dv / dist;
-  let fg = fog(u.cam.xyz, rd, dist);
+  var p = i.wp; let m = i.col.w; var n = normalize(i.nrm); let dv = p - u.cam.xyz; let dist = length(dv); let rd = dv / dist;
+  var fg = fog(u.cam.xyz, rd, dist);
+  if (p.y > 0.0) {      // a leg goes on up through the surface: from below, that part is seen as its image in the underside of the water
+    if (m < 0.5 || m > 1.5) { discard; }
+    let ts = -u.cam.y / max(rd.y, 1e-4); let fb = fog(u.cam.xyz + rd * ts, vec3f(rd.x, -rd.y, rd.z), dist - ts);
+    fg.i += fg.t * exp(SIG * (dist - ts)) * fb.i * 0.35; p.y = -p.y; n.y = -n.y;
+  }
   if (max(fg.t.x, max(fg.t.y, fg.t.z)) < 0.012) { return vec4f(fg.i, dist); }                       // lost in the water: nothing to shade
-  if (max(fg.t.x, max(fg.t.y, fg.t.z)) < 0.07 && p.y < -30.0) { return vec4f(fg.i + fg.t * depthAtt(p.y) * vec3f(0.012, 0.03, 0.032) * (0.9 + 0.9 * dot(n.xz, normalize(SUN.xz))), dist); }      // a dim shape in the haze: no detail to work out
+  if (max(fg.t.x, max(fg.t.y, fg.t.z)) < 0.07 && p.y < -30.0) { return vec4f(fg.i + fg.t * depthAtt(p.y) * vec3f(0.012, 0.03, 0.032) * max(0.3, 0.8 + 1.3 * dot(n.xz, normalize(SUN.xz))) * (1.0 + 1.1 * i.av.y * step(0.5, m) * step(m, 1.5)), dist); }      // a dim shape in the haze: no detail to work out
   var alb = i.col.rgb; var ao = i.av.x; var e = 1.0; var tun = vec3f(0.0); var back = vec3f(0.0); var viv = 0.0; var te = 1.0;
   let fine = ss(34.0, 8.0, dist); let near = ss(14.0, 4.0, dist);        // small surface detail fades with distance (it would only shimmer)
   let life = ss(-128.0, -40.0, p.y);
   if (m < 0.5 || m > 5.5) {                       // rock: the cliff, the brow, the tunnel
-    let f = fbd(p * 0.23); let R = fb4(p * 0.05 + 11.0);
-    n = normalize(n + (fb4(p * 0.17 + 5.0).xyz - 0.47) * 1.3);
+    let f = fbd(p * 0.4); let R = fb4(p * 0.05 + 11.0); let Wk = fl4(p * 0.045 + 5.0);
+    n = normalize(n + (fb4(p * 0.17 + 5.0).xyz - 0.47) * 0.5);
+    let st = fract(p.y * 0.27 + (Wk.g - 0.47) * 5.0 + p.x * 0.03 + (R.a - 0.47) * 3.0); let led = mix(0.6, ss(0.0, 0.13, st) * (1.0 - ss(0.8, 1.0, st)), ss(0.4, 0.52, Wk.b));      // beds of rock that stand out, with sharp edges
+    let crk = abs(Wk.r + 0.3 * f - 0.6);                                                                                         // cracks across them
+    n = bump(n, p, led * 0.55 + min(crk * 6.0, 1.0) * 0.5 + f * 0.5, 0.5); ao *= (0.6 + 0.4 * led) * (0.55 + 0.45 * ss(0.0, 0.07, crk));
     if (fine > 0.0) { let c0 = fbd(p * 0.9 + 4.0); n = bump(n, p, c0, 0.33 * fine); ao *= 0.75 + 0.5 * ss(0.3, 0.55, c0); }
     alb = mix(vec3f(0.08, 0.088, 0.085), vec3f(0.24, 0.23, 0.21), ss(0.25, 0.75, f));
     alb *= 0.6 + 0.75 * ss(0.4, 0.56, fb3(vec3f(p.x * 0.025, p.y * 0.3, p.z * 0.025)));                 // beds in the rock
@@ -501,9 +524,10 @@ fn growth(p: vec3f, f: f32, f2: f32, life: f32) -> vec4f {
     n = normalize(n + (fb4(p * 0.4 + 5.0).xyz - 0.47) * 1.1);
     ao *= 0.45 + 1.0 * ss(0.3, 0.6, f2);                                                             // the hollows in the growth are dark
     let gr = growth(p, f, f2, life); alb = gr.rgb * (0.95 + 0.8 * f); viv = gr.a;
-    if (fine > 0.0) { n = bump(n, p, f2 + gr.a * 0.9, 0.42 * fine); }                                 // the sponge crust stands proud of the turf
+    if (fine > 0.0) { n = bump(n, p, f2 + gr.a * 1.7, 0.42 * fine); }                                 // the sponge crust stands proud of the turf
     ao *= 0.45 + 1.0 * ss(0.3, 0.6, f2);
     alb *= 0.72 + 0.28 * ss(0.36, 0.56, fb3(vec3f(p.x * 1.1, p.y * 0.06, p.z * 1.1)));              // streaks running down
+    alb = mix(alb, vec3f(0.33, 0.31, 0.25) * (0.5 + f), 0.5 * ss(0.25, 0.9, i.av.y));                     // shells crowd the collars
     alb = mix(alb, vec3f(0.17, 0.09, 0.05) * (0.5 + f), ss(-112.0, -175.0, p.y) * 0.65);              // far down: bare rust
     if (fine > 0.0) { let sp = fb3(p * 7.0 + 2.0); alb = mix(alb, vec3f(0.36, 0.35, 0.3), ss(0.66, 0.7, sp) * 0.45 * near * life); alb *= 1.0 - 0.6 * ss(0.38, 0.3, sp) * fine; }      // specks of shell, small dark pits
   } else if (m < 2.5) {                           // a mound of sponge, a clump of mussels
@@ -522,7 +546,7 @@ fn growth(p: vec3f, f: f32, f2: f32, life: f32) -> vec4f {
   } else {                                        // kelp: thin, the light comes through it
     if (dot(n, rd) > 0.0) { n = -n; }
     alb = mix(vec3f(0.1, 0.085, 0.03), vec3f(0.21, 0.17, 0.055), fb3(i.op * 1.3 + i.ph * 9.0)) * (0.7 + 0.5 * i.col.r) * ss(0.3, 0.95, ao);
-    back = vec3f(0.3, 0.24, 0.06) * ss(0.3, 0.95, ao) * (0.4 + 0.9 * pow(max(dot(rd, SUN), 0.0), 2.0)); ao = 1.0;
+    back = vec3f(0.2, 0.16, 0.04) * ss(0.3, 0.95, ao) * (0.4 + 0.9 * pow(max(dot(rd, SUN), 0.0), 2.0)); ao = 1.0;
   }
   // near the cliff, low down, under the brow, less of the scattered light gets in
   { let wx = ss(95.0, 45.0, abs(p.x)); e = te * mix(1.0, mix(1.0, select(0.42, 0.62, m < 0.5) + 0.4 * ss(18.0, 80.0, p.z), ss(-50.0, -58.0, p.y)), wx); }
@@ -718,7 +742,7 @@ ctx.configure({ device, format: FMT, alphaMode: 'opaque' });
 const BU = GPUBufferUsage, TU = GPUTextureUsage, HDR = 'rgba16float', MS = 4, SHN = 4096;
 const mkBuf = (arr, usage) => { const b = device.createBuffer({ size: (arr.byteLength + 3) & ~3, usage: usage | BU.COPY_DST }); device.queue.writeBuffer(b, 0, arr); return b; };
 const vb = mkBuf(VB, BU.VERTEX), ib = mkBuf(IB, BU.INDEX), nb = mkBuf(NB, BU.VERTEX);
-const tN = device.createTexture({ size: [NV, NV, NV], dimension: '3d', format: 'rgba8unorm', usage: TU.TEXTURE_BINDING | TU.COPY_DST }); device.queue.writeTexture({ texture: tN }, NVOL, { bytesPerRow: NV * 4, rowsPerImage: NV }, [NV, NV, NV]);
+const tN = device.createTexture({ size: [NV, NV, NV], dimension: '3d', format: 'rgba16float', usage: TU.TEXTURE_BINDING | TU.COPY_DST }); device.queue.writeTexture({ texture: tN }, Uint16Array.from(NVOL, half), { bytesPerRow: NV * 8, rowsPerImage: NV }, [NV, NV, NV]);
 const UD = new Float32Array(52), ubuf = device.createBuffer({ size: 208, usage: BU.UNIFORM | BU.COPY_DST });
 const PD = new Float32Array(16), pbuf = device.createBuffer({ size: 64, usage: BU.UNIFORM | BU.COPY_DST });
 const mod = device.createShaderModule({ code: SH }), modS = device.createShaderModule({ code: SHAFT }), modP = device.createShaderModule({ code: POST });
