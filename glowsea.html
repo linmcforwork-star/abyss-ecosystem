@@ -85,7 +85,7 @@ const FISH = []; seed = 11; for (let i = 0; i < NSCH; i++) { const a = rr(0, 6.2
 const SCOUT = [[5, -7, -4.3, 4.5, 1.6, 0.05, 0.25], [7, 8, -4.1, 6, -1.5, 0, -0.1], [9.5, -9, -3.8, 8, 1.8, -0.06, 0.1], [11, 9, -3.6, 5, -1.4, 0.05, 0.3], [12.5, -8, -4.5, 3.6, 1.7, 0, 0.12], [47, -6, -1.4, 6.2, 1.3, 0, 0.05], [50, 6, -1.0, 6.6, -1.1, 0, 0], [53.5, -5, -1.6, 6.0, 1.2, 0, 0.1], [56, 6, -1.2, 6.8, -1.0, 0, 0]];
 for (const s of SCOUT) FISH.push({ scout: s, ph: rr(0, 6.283), sz: rr(0.24, 0.32) });
 const schoolC = s => [-36 + s * 0.95, -3.6 + 1.0 * sin(s * 0.09), 18 - 10.5 * sin(clamp(s / 70, 0, 1) * PI)];
-function fishPos(i, t) { const f = FISH[i]; if (f.scout) { const [t0, x, y, z, vx, vy, vz] = f.scout, d = t - t0; return [x + vx * d, y + vy * d + 0.15 * sin(d * 0.9 + f.ph), z + vz * d]; } const s = (t - 11) * 3.3 - f.lag, c = schoolC(s), w = 0.35; const an = f.lag * 0.4 - t * 0.45, pu = 0.65 + 0.55 * sin(f.lag * 0.55 + t * 0.35) ** 2, X = (f.ox * cos(an) - f.oy * sin(an)) * pu, Y = (f.ox * sin(an) + f.oy * cos(an)) * pu; return [c[0] + X * 0.4 + w * sin(t * 0.8 + f.ph), c[1] + Y * 0.9 + w * sin(t * 0.67 + f.ph * 2.3), c[2] + X + w * cos(t * 0.73 + f.ph * 1.7)]; }
+function fishPos(i, t) { const f = FISH[i]; if (f.scout) { const [t0, x, y, z, vx, vy, vz] = f.scout, d = t - t0; return [x + vx * d, y + vy * d + 0.15 * sin(d * 0.9 + f.ph), z + vz * d]; } const s = (t - 11) * 3.3 - f.lag, c = schoolC(s), w = 0.35; const an = f.lag * 0.4 - t * 0.45, pu = (0.5 + 0.6 * sin(f.lag * 0.55 + t * 0.35) ** 2) * (0.35 + 1.1 * sin(clamp(f.lag / 17, 0, 1) * PI) ** 0.7), X = (f.ox * cos(an) - f.oy * sin(an)) * pu, Y = (f.ox * sin(an) + f.oy * cos(an)) * pu; return [c[0] + X * 0.4 + w * sin(t * 0.8 + f.ph), c[1] + Y * 0.9 + w * sin(t * 0.67 + f.ph * 2.3), c[2] + X + w * cos(t * 0.73 + f.ph * 1.7)]; }
 const DPATH = [[-52, -0.6, 38], [-36, -1, 28], [-20, -3, 22], [-8, -4.9, 15], [3, -5.5, 11], [12, -4.6, 13], [15, -1.2, 19], [10, -0.4, 24], [3, -1.2, 19], [0.4, -0.8, 12.5], [-0.4, -0.7, 4], [-2, -0.6, -7], [-3, -0.5, -20]], DN = DPATH.length - 3, DT0 = 26, DOLS = [[0, 0, 0, 0], [0.7, 0.5, 0.4, 0.6], [1.4, -0.2, -0.4, 0.9]];
 function dolPos(i, t) { const [lag, ox, oy, oz] = DOLS[i], q = clamp((t - DT0 - lag) / 2, 0, DN - 0.001), k = floor(q), f = q - k, P = j => DPATH[clamp(j + 1, 0, DPATH.length - 1)], a = P(k - 1), b = P(k), c = P(k + 1), d = P(k + 2), o = [ox, oy, oz], r = [0, 0, 0];
   for (let m = 0; m < 3; m++) r[m] = 0.5 * (2 * b[m] + (c[m] - a[m]) * f + (2 * a[m] - 5 * b[m] + 4 * c[m] - d[m]) * f * f + (3 * b[m] - a[m] - 3 * c[m] + d[m]) * f * f * f) + o[m] * (1 - 0.5 * sst(1.5, 3, q) * sst(4.5, 3, q)); r[1] = min(r[1], -0.25); return r; }
@@ -106,6 +106,7 @@ function step(t, dt) {       // everything that moved during dt leaves light beh
   for (let i = 0; i < NDOL; i++) { const on = dolOn(i, t); if (on < 0.02) continue; const p = dpos[i], d = ddir[i], rt = vnorm(cross([0, 1, 0], d)), up = cross(d, rt), beat = 0.5 + 0.5 * sin(t * 7 + i * 2); let n = 700 * dt * on; n = floor(n) + (rnd() < n % 1 ? 1 : 0);
     for (let k = 0; k < n; k++) { const tail = rnd() < 0.5 + 0.3 * beat, u = tail ? rr(0.9, 1.05) : rnd() ** 0.7, a = rr(0, 6.283), r = tail ? rr(0, 0.38) : 0.03 + 0.33 * sin(clamp(u, 0, 1) * PI) ** 0.6 * rr(0.9, 1.25), ca = cos(a) * r, sa = sin(a) * r * (tail ? 0.3 : 1), b = (u - 0.5) * 2.7, o = rr(0.2, 0.9);
       spark(p[0] - d[0] * b + rt[0] * ca + up[0] * sa, p[1] - d[1] * b + rt[1] * ca + up[1] * sa, p[2] - d[2] * b + rt[2] * ca + up[2] * sa, d[0] * 2.2 + (rt[0] * ca + up[0] * sa) * o / r, d[1] * 2.2 + (rt[1] * ca + up[1] * sa) * o / r + (tail ? rr(-1.2, 1.2) : 0), d[2] * 2.2 + (rt[2] * ca + up[2] * sa) * o / r, t - rnd() * dt, rr(1.0, 4.2) * (rnd() < 0.15 ? 2 : 1), 0.008 + 0.04 * rnd() ** 4, 0.25 + 2.4 * rnd() ** 3); } }
+  { const k = sst(42, 47, t) * sst(DUR - 1, DUR - 6, t); let n = 220 * dt * k; n = floor(n) + (rnd() < n % 1 ? 1 : 0); for (let j = 0; j < n; j++) { const a = rr(0, 6.283), r = sqrt(rnd()) * 7; spark(cam.p[0] + cos(a) * r, rr(-2.6, -0.4), cam.p[2] + 3 + sin(a) * r, rr(-0.05, 0.05), rr(-0.35, -0.1), rr(-0.05, 0.05), t, rr(3, 7), 0.008 + 0.03 * rnd() ** 4, 0.3 + 1.6 * rnd() ** 3); } }
   if (camSpeed > 0.15) { let n = min(camSpeed, 6) * 70 * dt; n = floor(n) + (rnd() < n % 1 ? 1 : 0); const v = vnorm(camV); for (let k = 0; k < n; k++) { const a = rr(0, 6.283), r = rr(0.35, 1.5), rt = vnorm(cross([0, 1, 0.01], v)), up = cross(v, rt), f = rr(0.2, 1.6); spark(cam.p[0] + v[0] * f + (rt[0] * cos(a) + up[0] * sin(a)) * r, cam.p[1] + v[1] * f + (rt[1] * cos(a) + up[1] * sin(a)) * r - 0.2, cam.p[2] + v[2] * f + (rt[2] * cos(a) + up[2] * sin(a)) * r, v[0] * 0.3, v[1] * 0.3, v[2] * 0.3, t, rr(0.8, 2.4), rr(0.008, 0.016), rr(0.4, 1.2)); } }
 }
 function reset() { PD.fill(0); for (let i = 0; i < NP; i++) PD[i * PF + 3] = -1e3; ph = 0; pCount = NP; pDirty0 = 0; simT = 0; seed = 99; }
@@ -125,7 +126,7 @@ fn vn(p: vec3f) -> f32 { let i = floor(p); let f = fract(p); let w = f * f * (3.
   return mix(mix(mix(h31(i), h31(i + vec3f(1, 0, 0)), w.x), mix(h31(i + vec3f(0, 1, 0)), h31(i + vec3f(1, 1, 0)), w.x), w.y), mix(mix(h31(i + vec3f(0, 0, 1)), h31(i + vec3f(1, 0, 1)), w.x), mix(h31(i + vec3f(0, 1, 1)), h31(i + vec3f(1, 1, 1)), w.x), w.y), w.z); }
 fn bg(v: vec3f) -> vec3f { let dm = dot(v, MOONW); let m = max(dm, 0.0); let pr = v - MOONW * dm; let a = atan2(pr.x, dot(pr, vec3f(0.0, -0.469, 0.883))); let t = u.cam.w * 0.04;
   var ray = 0.0; if (m > 0.2) { ray = (pow(tn(vec3f(cos(a) * 2.6, sin(a) * 2.6, t)), 2.0) * 1.6 + pow(tn(vec3f(cos(a) * 8.0, sin(a) * 8.0, t * 2.0 + 5.0)), 3.0) * 1.4) * smoothstep(0.2, 0.35, m); }      // moonlight coming down in shafts
-  return mix(vec3f(0.0034, 0.0034, 0.013), vec3f(0.0056, 0.013, 0.037), smoothstep(-0.35, 0.9, v.y)) + vec3f(0.013, 0.027, 0.047) * pow(m, 5.0) + vec3f(0.035, 0.055, 0.075) * ray * pow(m, 3.5) * smoothstep(0.02, 0.3, length(pr)); }
+  return mix(vec3f(0.0044, 0.0042, 0.0155), vec3f(0.0056, 0.013, 0.037), smoothstep(-0.35, 0.9, v.y)) + vec3f(0.013, 0.027, 0.047) * pow(m, 5.0) + vec3f(0.035, 0.055, 0.075) * ray * pow(m, 3.5) * smoothstep(0.02, 0.3, length(pr)); }
 fn fog(c: vec3f, v: vec3f, d: f32) -> vec3f { let f = exp(-d * SIG); return c * f + bg(v) * (1.0 - f); }
 `;
 const SCENE = COMMON + /*wgsl*/`
@@ -147,17 +148,17 @@ fn glints(wp: vec3f, n: vec3f) -> vec3f { var c = vec3f(0.0); for (var i = 0; i 
     let e = 0.06; let b0 = vn(i.wp * 2.6); let bx = vn((i.wp + vec3f(e, 0, 0)) * 2.6); let bz = vn((i.wp + vec3f(0, 0, e)) * 2.6);
     let rip = sin(i.wp.x * 5.2 + 2.0 * tn(i.wp * 0.45) * 6.283 + i.wp.z * 1.3);
     n = normalize(n + vec3f(b0 - bx, 0.0, b0 - bz) * mix(1.2, 5.0, rock) + vec3f(rip * 0.1 * (1.0 - rock), 0.0, 0.0));
-    let alb = mix(vec3f(0.6, 0.63, 0.68) * (0.85 + 0.3 * tn(i.wp * 7.0)), vec3f(0.1, 0.115, 0.15) * (0.4 + 1.3 * tn(i.wp * 1.7)), rock);
+    let alb = mix(vec3f(0.6, 0.63, 0.68) * (0.85 + 0.3 * tn(i.wp * 7.0)), vec3f(0.17, 0.18, 0.215) * (0.35 + 1.3 * tn(i.wp * 1.7)), rock);
     let ca = tn(vec3f(i.wp.xz * 0.9 + t * 0.12, t * 0.25)); let cb = tn(vec3f(i.wp.xz * 1.7 - t * 0.1, t * 0.33 + 7.0)); let caus = 0.55 + 1.6 * pow(1.0 - abs(ca - cb), 6.0);
     c = alb * (moon * max(dot(n, vec3f(0.0, 0.777, 0.629)), 0.0) * caus + vec3f(0.004, 0.008, 0.017) + min(glints(i.wp, n), vec3f(0.6)));
   } else {            // an animal: a dark shape, lit a little by the moon, sheathed in sparks where the water rubs it
     let dol = k > 0.5; let top = n.y * 0.5 + 0.5;
-    let alb = select(mix(vec3f(0.5, 0.52, 0.5), vec3f(0.16, 0.2, 0.26), smoothstep(0.35, 0.6, top)), mix(vec3f(0.42, 0.44, 0.45), vec3f(0.05, 0.058, 0.07), smoothstep(0.25, 0.55, top + 0.6 * (i.lp.y + 0.02))), dol);
-    c = alb * (moon * (0.25 + 1.3 * max(n.y, 0.0)) + vec3f(0.005, 0.01, 0.018) + glints(i.wp, n) * select(0.5, 0.04, dol));
+    let alb = select(mix(vec3f(0.5, 0.52, 0.5), vec3f(0.16, 0.2, 0.26), smoothstep(0.35, 0.6, top)), mix(vec3f(0.42, 0.44, 0.45), vec3f(0.2, 0.22, 0.26), smoothstep(0.25, 0.55, top + 0.6 * (i.lp.y + 0.02))), dol);
+    c = moon * pow(max(n.y, 0.0), 7.0) * select(0.12, 0.3, dol) + alb * (moon * (0.1 + 3.4 * pow(max(n.y, 0.0), 1.5)) + vec3f(0.004, 0.008, 0.015) + glints(i.wp, n) * select(0.5, 0.04, dol));
     let F = select(16.0, 46.0, dol); let fl = vec3f(0.0, 0.0, t * select(1.6, 1.1, dol));
     let s = pow(tn(i.lp * F + fl * 3.0 + i.misc.z * 31.0), 5.0) * 2.5 + pow(tn(i.lp * F * 2.7 + fl * 6.0), 10.0) * 14.0;
-    let rim = pow(1.0 - abs(dot(n, v)), select(3.0, 5.0, dol));
-    if (dol) { c += GLOW * i.misc.x * ((rim * 1.7 + smoothstep(0.1, 0.0, i.uv.x) * 0.4) * (0.4 + 0.6 * s) + i.uv.y * s * 0.5); }
+    let rim = pow(1.0 - abs(dot(n, v)), select(3.0, 6.0, dol));
+    if (dol) { c += GLOW * i.misc.x * (rim * (0.25 + 1.3 * s) + smoothstep(0.1, 0.0, i.uv.x) * (0.15 + 0.6 * s) + i.uv.y * s * 0.9); }
     else { c += GLOW * s * (smoothstep(0.2, 0.0, i.uv.x) * 1.4 + i.uv.y * 1.2 + rim * 1.6 + 0.1) * i.misc.x; }
   }
   return vec4f(fog(c, v, dist), 1.0);
@@ -178,7 +179,8 @@ fn nv(p: vec2f, z: f32) -> f32 { return vn(vec3f(p, z)); }
     let vr = normalize(v + vec3f(gx, 0.0, gz) * 0.4); let st = length(vr.xz) * 1.333; var s: vec3f;
     let win = smoothstep(1.0, 0.82, st);
     let r = vec3f(vr.xz * 1.333, sqrt(max(1.0 - st * st, 0.0))).xzy; let m = max(dot(r, vec3f(0.0, 0.777, 0.629)), 0.0);
-    let sky = vec3f(0.011, 0.02, 0.045) + vec3f(0.86, 0.93, 1.0) * (smoothstep(0.9988, 0.9994, m) * 3.6 + pow(m, 1500.0) * 0.9 + pow(m, 250.0) * 0.35 + pow(m, 50.0) * 0.1 + pow(m, 6.0) * 0.03);
+    let vc = normalize(v + vec3f(gx, 0.0, gz) * 0.1); let sc = length(vc.xz) * 1.333; let mc = max(dot(vec3f(vc.xz * 1.333, sqrt(max(1.0 - sc * sc, 0.0))).xzy, vec3f(0.0, 0.777, 0.629)), 0.0);
+    let sky = vec3f(0.011, 0.02, 0.045) + vec3f(0.86, 0.93, 1.0) * (smoothstep(0.9989, 0.9993, mc) * 3.2 + smoothstep(0.9984, 0.9993, m) * 0.9 + pow(mc, 1500.0) * 0.9 + pow(m, 250.0) * 0.35 + pow(m, 50.0) * 0.1 + pow(m, 6.0) * 0.03);
     s = mix(vec3f(0.002, 0.0055, 0.016) + vec3f(0.012, 0.02, 0.034) * pow(max(hw - 0.6, 0.0), 2.0), sky, win);
     // waves breaking above: the plankton lights up along the crests, in sets
     let wa = vec2f(wp.x * 0.94 + wp.y * 0.34, wp.y * 0.94 - wp.x * 0.34); let q = vec2f(wa.x * 0.085, wa.y * 0.36) + vec2f(0.0, t * 0.1) + 0.5 * vec2f(n2(wp * 0.13, 3.0), n2(wp * 0.13, 11.0));
@@ -186,7 +188,7 @@ fn nv(p: vec2f, z: f32) -> f32 { return vn(vec3f(p, z)); }
     let sets = smoothstep(0.4, 0.7, n2(wp * 0.07 - vec2f(t * 0.05, 0.0), t * 0.05)) * (0.3 + 0.7 * smoothstep(0.35, 0.65, n2(wp * 0.45 + o1, t * 0.3)));
     let nearK = exp(-d * 0.07); let grain = 0.45 + 1.3 * pow(n2(wp * 9.0, t * 1.5), 2.0) * nearK + 6.0 * pow(n2(wp * 23.0, t * 2.2), 9.0) * nearK * nearK;
     let cell = pow(1.0 - abs(n2(wp * 0.8 + o1 * 0.6, t * 0.22) - n2(wp * 1.25 - o1 * 0.5, t * 0.3 + 7.0)), 9.0);
-    s += mix(GLOW, vec3f(0.2, 0.8, 0.8), 0.25) * pow(ridge, 5.0) * (0.12 + 2.6 * cell + 1.2 * pow(ridge * ridge2, 9.0)) * sets * grain * u.moon.w * (1.0 - 0.6 * win) * smoothstep(0.07, 0.26, v.y);
+    s += mix(GLOW, vec3f(0.2, 0.8, 0.8), 0.25) * pow(ridge, 5.0) * (0.05 + 2.4 * cell + 1.2 * pow(ridge * ridge2, 9.0)) * sets * grain * grain * 0.9 * u.moon.w * (1.0 - 0.6 * win) * smoothstep(0.07, 0.26, v.y);
     let f = tr * smoothstep(0.02, 0.06, tr); c = s * f + c * (1.0 - f);
   }
   return vec4f(c, 1.0);
@@ -212,7 +214,7 @@ fn point(wp: vec3f, size: f32, bright: f32, vi: u32, tint: f32) -> PO {
   let t = u.cam.w; let L = 36.0; let base = a.xyz * L + vec3f(sin(t * 0.21 + a.w * 40.0), 0.6 * sin(t * 0.17 + a.w * 70.0), cos(t * 0.19 + a.w * 55.0)) * 0.35;
   var wp = (fract((base - u.cam.xyz) / L + 0.5) - 0.5) * L + u.cam.xyz;
   let per = 5.0 + 9.0 * a.w; let ph = t / per + a.w * 17.0; let on = step(0.86, h31(vec3f(floor(ph), a.w * 91.0, 3.0))); let f = fract(ph) * per;
-  var b = on * smoothstep(0.0, 0.08, f) * exp(-f * 2.2) * 2.2 + 0.035 + 0.05 * a.w * a.w;      // now and then one goes off by itself
+  var b = on * smoothstep(0.0, 0.08, f) * exp(-f * 2.2) * 2.2 + 0.05 + 0.08 * a.w * a.w;      // now and then one goes off by itself
   for (var i = 0; i < 6; i++) { let l = u.L[i]; if (l.w > 0.0) { let d = wp - l.xyz; b += l.w * 0.5 * exp(-dot(d, d) / 5.0) * (0.4 + 0.6 * sin(a.w * 500.0 + t * 9.0)); } }
   let dc = wp - u.cam.xyz; b += min(u.fwd.w, 5.0) * 0.5 * exp(-dot(dc, dc) / 3.0);
   if (wp.y > -0.1) { b = 0.0; }
@@ -278,7 +280,7 @@ function render(t) {
   const f = [sin(cam.yaw) * cos(cam.pitch), sin(cam.pitch), cos(cam.yaw) * cos(cam.pitch)], r = vnorm(cross(f, [0, 1, 0])), up = cross(r, f), p = cam.p;
   const view = [r[0], up[0], -f[0], 0, r[1], up[1], -f[1], 0, r[2], up[2], -f[2], 0, -(r[0] * p[0] + r[1] * p[1] + r[2] * p[2]), -(up[0] * p[0] + up[1] * p[1] + up[2] * p[2]), f[0] * p[0] + f[1] * p[1] + f[2] * p[2], 1];
   UD.set(mul(persp(FOVY, W / H, 0.08, 400), view), 0); UD.set([...p, t], 16); UD.set([...r, Math.tan(FOVY / 2)], 20); UD.set([...up, W / H], 24); UD.set([...f, camSpeed], 28); UD.set([W, H, 1 / W, 1 / H], 32);
-  const surf = 0.6 + 0.4 * sst(20, 27, t); UD.set([0, 0.777, 0.629, surf], 36);
+  const surf = 0.6 + 0.25 * sst(20, 27, t); UD.set([0, 0.777, 0.629, surf], 36);
   // lights the sea floor gets from the glowing crowd
   const sOn = lag => { const s = (t - 11) * 3.3 - lag, c = schoolC(s); return [...c, 2.4 * sst(0, 8, s) * sst(82, 70, s)]; }; UD.set(sOn(3), 40); UD.set(sOn(9), 44); UD.set(sOn(15), 48);
   for (let i = 0; i < NDOL; i++) UD.set([...dpos[i], 2.4 * dolOn(i, t)], 52 + i * 4);
