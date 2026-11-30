@@ -121,7 +121,7 @@ const VB = new Float32Array(nV * 8), IB = new Uint32Array(nI); { let v = 0, i = 
 // ---------- laying the reef out: a few big colonies picked by hand where the camera looks, the rest filled in around them ----------
 const DUR = 58, HERO = [-0.5, 8.6], CORALS = [], taken = [];
 const KIND = m => m >= 16 ? 4 : m >= 15 ? 6 : m >= 13 ? 5 : 4, FOOT = m => m >= 18 ? 0.62 : m >= 13 ? 0.95 : m >= 12 ? 0.5 : m >= 10 ? 0.6 : 0.62, EGGS = m => m >= 18 ? 3200 : m >= 15 ? 1500 : m >= 13 ? 3800 : m >= 12 ? 1400 : m >= 10 ? 2400 : 3200;
-function addCoral(m, x, z, s, ya, sd, t0) { const d = Math.hypot(x - HERO[0], z - HERO[1]); CORALS.push({ m, x, y: hgt(x, z) - 0.03 * s, z, s, ya, sd, t0: m === 18 ? 14 : 26 + min(0.55 * d, 7) + rr(0, 1.2), dur: m === 18 ? 15 : rr(7, 10), N: EGGS(m) * s * s * (d < 9 ? 1 : 0.35) * (m === 18 ? 0.6 : 1), smoke: t0 === 19 }); taken.push([x, z, FOOT(m) * s]); }
+function addCoral(m, x, z, s, ya, sd, t0) { const d = Math.hypot(x - HERO[0], z - HERO[1]); CORALS.push({ m, x, y: hgt(x, z) - 0.03 * s, z, s, ya, sd, t0: m === 18 ? 14 : 24.5 + min(0.42 * d, 5) + rr(0, 1), dur: m === 18 ? 15 : rr(5.5, 8), N: EGGS(m) * s * s * (d < 9 ? 1 : 0.35) * (m === 18 ? 0.6 : 1), smoke: t0 === 19 }); taken.push([x, z, FOOT(m) * s]); }
 const free2 = (x, z, r) => taken.every(q => Math.hypot(x - q[0], z - q[1]) > (r + q[2]) * 0.72) && !(r > 0.42 && x > -0.4 && x < 2.7 && z < 6.3);      // nothing overlaps, and the camera's own lane stays empty
 seed = 21;
 addCoral(18, -0.5, 8.6, 1.3, 0.4, 0.165, 13); addCoral(13, 2.5, 10.4, 1.15, 1.0, 0.92, 17); addCoral(15, -2.7, 7.4, 0.75, 0.3, 0.62, 19); addCoral(10, 1.5, 7.5, 0.9, 2.0, 0.34, 16); addCoral(9, -3.4, 11.4, 1.5, 4.0, 0.05, 18); addCoral(14, -0.4, 13.2, 1.5, 2.5, 0.48, 20); addCoral(8, 4.6, 8.2, 1.1, 5.1, 0.76, 18.5); addCoral(12, -1.9, 6.1, 0.7, 1.2, 0.71, 17.5); addCoral(14, 3.4, 6.1, 1.0, 0.5, 0.2, 18); addCoral(15, 0.9, 11.2, 1.0, 1.7, 0.16, 21); addCoral(9, 3.5, 3.4, 1.0, 2.2, 0.83, 23); addCoral(12, -1.3, 4.3, 0.6, 0.2, 0.4, 22);
@@ -145,7 +145,7 @@ const TIP = (() => { const c = CORALS[0], dx = sin(c.ya), dz = cos(c.ya), W = (p
 const CAM = (() => { const T = TIP, u = vnorm([0.32, 0.04, -1]), at = (d, up = 0) => [T[0] + u[0] * d, T[1] + u[1] * d + up, T[2] + u[2] * d], K = (t, p, g, f) => [t, ...p, ...g, f];
   return [K(0, at(0.27, 0.035), [T[0], T[1] + 0.012, T[2]], 26), K(7, at(0.265, 0.05), [T[0], T[1] + 0.02, T[2]], 26), K(9, at(0.27, 0.07), [T[0], T[1] + 0.065, T[2]], 27), K(11.5, at(0.33, 0.1), [T[0], T[1] + 0.14, T[2]], 30),
     K(14, at(0.42, 0.1), [T[0], T[1] + 0.12, T[2]], 34), K(16, at(0.55, 0.09), [T[0], T[1] + 0.04, T[2]], 38), K(21, at(1.0, 0.18), [T[0], T[1] - 0.12, T[2]], 46), K(25.9, at(1.65, 0.32), [T[0], T[1] - 0.2, T[2]], 50), K(25.95, at(1.66, 0.32), [T[0], T[1] - 0.2, T[2]], 50),
-    [26, 1.2, -3.1, 4.3, -0.2, -2.3, 9, 65], [26.05, 1.2, -3.1, 4.3, -0.2, -2.3, 9, 65], [32, 1.3, -3.05, 3.7, -0.1, -2.1, 9, 65], [37, 1.4, -3.0, 3.2, 0, -1.7, 9, 64], [42, 1.4, -2.0, 3.4, 0.6, 0.2, 7.5, 62], [47, 1.3, -1.1, 3.8, 1.15, 1.55, 5.3, 60], [58, 1.3, -1.0, 3.95, 1.15, 1.65, 5.45, 60]]; })();
+    [26, 1.2, -3.1, 4.3, -0.2, -2.3, 9, 65], [26.05, 1.2, -3.1, 4.3, -0.2, -2.3, 9, 65], [32, 1.3, -3.05, 3.7, -0.1, -2.1, 9, 65], [37, 1.4, -3.0, 3.2, 0, -1.7, 9, 64], [42, 1.2, -3.0, 3.4, 0, -0.7, 7.6, 62], [47, 1.0, -2.9, 3.6, 0, 0, 6.4, 60], [58, 1.7, -2.2, 4.8, 0.7, 0, 7.8, 60]]; })();
 function showCam(t) { const q = cr(CAM, t), f = vnorm([q[3] - q[0], q[4] - q[1], q[5] - q[2]]); return { p: [q[0], q[1] + 0.03 * sin(t * 0.6) * sst(12, 26, t), q[2]], yaw: atan2(f[0], f[2]), pitch: Math.asin(f[1]), fov: q[6] }; }
 
 // ---------- bundles: a ring of long-lived points, written as they are born ----------
@@ -252,7 +252,7 @@ fn point(wp: vec3f, size: f32, col: vec3f, vi: u32, k: f32) -> PO {
   var o: PO; let c = corner(vi); o.q = c; o.l = vec3f(0.0); let cp = u.vp * vec4f(wp, 1.0); let d = max(cp.w, 0.05);
   let hero = step(1.5, k); let blur = (1.0 - hero) * smoothstep(1.8, 0.45, d); let px = size * (1.0 + 1.5 * blur) / (d * u.right.w) * u.res.y * 0.5; let pm = clamp(px, 1.15, 300.0); let dim = min((px / pm) * (px / pm), 1.0) * mix(1.0, smoothstep(60.0, 20.0, px), step(0.05, size));
   o.pos = cp + vec4f(c * pm * 2.0 * d * u.res.zw, 0.0, 0.0);
-  let f = exp(-d * SIG * 1.1); if (k > 0.5) { let fb = exp(-d * 0.15); o.c = mix(vec3f(0.006, 0.014, 0.034), mix(vec3f(dot(col, vec3f(0.33))), col, 0.8 + 0.2 * fb), fb); o.k = max(max(dim, 0.02) * mix(smoothstep(0.25, 0.6, d), 1.0, hero) / (1.0 + 1.6 * blur * blur) * exp(-max(d - 6.0, 0.0) * 0.16), 0.00001); let M = normalize(u.moon.xyz); o.l = vec3f(dot(M, u.right.xyz), dot(M, u.up.xyz), -dot(M, u.fwd.xyz)) * (1.0 + blur); } else { o.c = col * dim * mix(smoothstep(0.12, 0.45, d), smoothstep(1.5, 4.5, d), step(0.05, size)) * f; o.k = 0.0; }
+  let f = exp(-d * SIG * 1.1); if (k > 0.5) { let fb = exp(-d * 0.15); o.c = mix(vec3f(0.006, 0.014, 0.034), mix(vec3f(dot(col, vec3f(0.33))), col, 0.8 + 0.2 * fb), fb); o.k = max(max(dim, 0.02) * mix(smoothstep(0.35, 0.8, d), 1.0, hero) / (1.0 + 1.6 * blur * blur) * exp(-max(d - 6.0, 0.0) * 0.16), 0.00001); let M = normalize(u.moon.xyz); o.l = vec3f(dot(M, u.right.xyz), dot(M, u.up.xyz), -dot(M, u.fwd.xyz)) * (1.0 + blur); } else { o.c = col * dim * mix(smoothstep(0.12, 0.45, d), smoothstep(1.5, 4.5, d), step(0.05, size)) * f; o.k = 0.0; }
   if (dot(col, vec3f(1.0)) <= 0.0005) { o.pos = vec4f(2.0, 2.0, 2.0, 1.0); }
   return o; }
 @vertex fn vsSpark(@builtin(vertex_index) vi: u32, @location(0) a: vec4f, @location(1) b: vec4f, @location(2) m: vec4f) -> PO {
@@ -291,7 +291,7 @@ fn point(wp: vec3f, size: f32, col: vec3f, vi: u32, k: f32) -> PO {
       let cell = floor(p); var md = 9.0; var mv = vec2f(0.0); let o0 = vec2f(sd, sd * 0.7);
       for (var y = -1; y <= 1; y++) { for (var x = -1; x <= 1; x++) { let c = cell + vec2f(f32(x), f32(y)); let h = fract(sin(vec2f(dot(c, vec2f(127.1, 311.7)), dot(c, vec2f(269.5, 183.3)))) * 43758.5453); let ctr = c + 0.5 + (h - 0.5) * 0.55;
         if (length((ctr - o0) / vec2f(2.0, 1.75)) < 0.78) { let dv = p - ctr; let dd = length(dv); if (dd < md) { md = dd; mv = dv; } } } }
-      let er = 0.66; let f = smoothstep(9.0, 22.0, px); if (md > er && f > 0.5) { discard; }
+      let er = 0.66; let f = smoothstep(9.0, 22.0, px); if (md > er && f > 0.5 && bl < 0.2) { discard; }
       let en = normalize(vec3f(mv / er, sqrt(max(1.0 - md * md / (er * er), 0.02)))); n = normalize(mix(n, vec3f(en.x * cs + en.y * sn, -en.x * sn + en.y * cs, en.z), 0.75 * f));
       crease = mix(1.0, 0.45 + 0.55 * smoothstep(er, er * 0.45, md), f); edge = mix(edge, smoothstep(er, er * 0.8, md), f * (1.0 - clamp(bl * 2.0, 0.0, 1.0)));
       spec = f * pow(max(dot(n, normalize(L + vec3f(0.0, 0.0, 1.0))), 0.0), 40.0) * (1.0 - clamp(bl * 2.0, 0.0, 1.0)); }
