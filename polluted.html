@@ -207,9 +207,10 @@ function bush(M, p, d, len, r, lv, ao) {
   for (let j = 0; j < nb; j++) { if (lv < 3 && rnd() < 0.2) { M.sweep([e, vadd(e, vmul(d, len * 0.25))], [r * 0.7, r * 0.5], 5, ao); continue; }      // a branch snapped off short
     bush(M, e, vnorm(vrot(d, vrot(side, d, j * 6.283 / nb + rr(-0.4, 0.4)), rr(0.38, 0.8))), len * rr(0.6, 0.85) * (lv > 3 ? 1.7 : 1), r * 0.72, lv - 1, ao); }
 }
-function meshBush(sd) { seed = sd; const M = new Mesh(); M.sweep([[0, -0.35, 0], [0, 0.0, 0], [0, 0.22, 0]], [0.3, 0.24, 0.2], 8, [0.6, 0.7, 0.9], 0, 0.2);
-  bush(M, [0, 0.1, 0], vnorm([rr(-0.4, 0.4), 1, rr(-0.4, 0.4)]), rr(0.34, 0.46), 0.2, 4, 1); return M; }
-function meshBoulder(sd, rx, ry, rz) { const M = new Mesh(); const N = 13, nu = N * 2;
+function meshBush(sd) { seed = sd; const M = new Mesh(); const n = 5 + floor(rr(0, 4)), lx = rr(-0.3, 0.3), lz = rr(-0.3, 0.3);
+  for (let k = 0; k < n; k++) { const a = rr(0, 6.283), r = rr(0, 0.28), lean = rr(0.15, 0.95); antler(M, [cos(a) * r, -0.12, sin(a) * r], vnorm([cos(a) * sin(lean) + lx, cos(lean), sin(a) * sin(lean) + lz]), rr(0.5, 0.85), 0.45, 1); }
+  return M; }
+function meshBoulder(sd, rx, ry, rz) { const M = new Mesh(); const N = 18, nu = N * 2;
   for (let j = 0; j <= N; j++) for (let i = 0; i <= nu; i++) { const th = j / N * PI, ph = (i % nu) / nu * 2 * PI; const d = [sin(th) * cos(ph), cos(th), sin(th) * sin(ph)];
     const f = fbm2(d[0] * 1.9 + sd * 3.1 + d[1], d[2] * 1.9 - d[1] * 1.3 + sd), g = abs(fbm2(d[0] * 4.3 + sd, d[2] * 4.3 + d[1] * 3 + sd * 2) - 0.5);
     const k = 1 + 0.6 * (f - 0.5) - 0.9 * max(0, 0.1 - g) * 4 + 0.16 * abs(fbm2(d[0] * 7 + sd, d[2] * 7 - d[1] * 5) - 0.5) * 2;         // lumps, and cracks where the second noise crosses its middle
@@ -250,7 +251,7 @@ function meshKelp(H) {
   const M = new Mesh(); const pts = [], N = 26; const a0 = rr(0, 6.283), w1 = rr(0, 6.283), w2 = rr(0, 6.283), droop = rr(0.45, 0.9);
   // a thin stipe that leans in a long curve; its top hangs right over
   for (let k = 0; k <= N; k++) { const t = k / N, bend = sm(0.3, 1, t) ** 1.5; const y = H * (t - droop * 0.6 * bend * t) - 0.5, d = H * 0.4 * droop * bend + 0.08 * H * t * t;
-    pts.push([cos(a0) * d + 1.5 * sin(t * 4.2 + w1) * t, y, sin(a0) * d + 1.5 * cos(t * 3.6 + w2) * t]); }
+    pts.push([cos(a0) * d + 1.0 * sin(t * 4.2 + w1) * t, y, sin(a0) * d + 1.0 * cos(t * 3.6 + w2) * t]); }
   M.sweep(pts, pts.map((_, k) => 0.1 - 0.065 * k / N), 10, 1, pts.map((p) => max(p[1], 0)));
   for (let k = 4; k <= N; k++) { if (rnd() > 0.6) continue; const p = pts[k], a = rr(0, 6.283), len = rr(2.2, 5.0), wd = rr(0.13, 0.24);
     const out = [cos(a), 0, sin(a)], sd = [-sin(a), 0, cos(a)]; const base = M.n, tb0 = M.i.length, NS = 12, torn = rr(0.6, 1), tw = rr(-1.5, 1.5), ph = rr(0, 6.283);
@@ -320,14 +321,14 @@ for (const c of COLS) { add('leg', c[0], 0, c[1], c[2], [0, 0, 0, 1], [1, 1, 1],
 add('arch', ARCH.x, fh(ARCH.x, ARCH.z), ARCH.z, 1, qYaw(ARCH.yaw), [1, 1, 1], 1);
 taken.push([ARCH.x - cos(ARCH.yaw) * ARCH.R, ARCH.z + sin(ARCH.yaw) * ARCH.R, 3], [ARCH.x + cos(ARCH.yaw) * ARCH.R, ARCH.z - sin(ARCH.yaw) * ARCH.R, 3]);
 seed = 777;
-add('bones', -5.6, fh(-5.6, 7.2) + 0.02, 7.2, 1.25, qYaw(2.5), [0.86, 0.83, 0.66], 3); taken.push([-5.6, 7.2, 1.7]);
+add('bones', -5.6, fh(-5.6, 7.2) - 0.035, 7.2, 1.25, qYaw(2.5), [0.86, 0.83, 0.66], 3); taken.push([-5.6, 7.2, 1.7]);
 for (const [x, z, sc, yw] of [[-4.2, 5.4, 0.9, 0.4], [-7.4, 8.6, 0.6, 2.0], [-3.6, 8.4, 0.5, 4.1]]) add('piece', x, fh(x, z) + 0.02, z, sc, qYaw(yw), [0.8, 0.79, 0.7], 2);
 // loose pieces lying round each heap
 for (const h of HEAPS) for (let k = 0; k < 16; k++) { const a = rr(0, 6.283), r = rr(1.0, 1.32); const c = cos(h.yaw), s = sin(h.yaw), u = cos(a) * r * h.rx, v = sin(a) * r * h.rz;
-  const x = h.x + u * c + v * s, z = h.z - u * s + v * c; add('piece', x, fh(x, z) + 0.02, z, rr(0.7, 1.3), qMul(qYaw(rr(0, 6.283)), qAxis([1, 0, 0], rr(-0.2, 0.2))), [0.8, 0.79, 0.7], 2); }
+  const x = h.x + u * c + v * s, z = h.z - u * s + v * c; add('piece', x, fh(x, z) - 0.015, z, rr(0.7, 1.3), qMul(qYaw(rr(0, 6.283)), qAxis([1, 0, 0], rr(-0.2, 0.2))), [0.8, 0.79, 0.7], 2); }
 // fish skeletons
 for (const [x, z, s, yaw] of [[-3.5, 12.5, 1.5, 0.6], [-1.5, 27.5, 0.8, 2.2], [12.5, 41, 1.1, -0.4], [-9, 53, 1.9, 1.3], [-19, 31, 0.9, 3.0], [5, 55, 0.7, 0.2], [-30, 52, 1.2, -1.0]]) {
-  add('bones', x, fh(x, z) + 0.02, z, s, qYaw(yaw), [0.86, 0.83, 0.66], 3); taken.push([x, z, 1.3 * s]); }
+  add('bones', x, fh(x, z) - 0.03 * s, z, s, qYaw(yaw), [0.86, 0.83, 0.66], 3); taken.push([x, z, 1.3 * s]); }
 // withered kelp: a grove between the heaps, a few more at the sides
 const kelpAt = (x, z) => { if (!free(x, z, 1.0)) return; add('kelp' + floor(rr(0, 3)), x, fh(x, z), z, rr(0.85, 1.15), qMul(qYaw(rr(0, 6.283)), qAxis([1, 0, 0], rr(0.06, 0.32))), [1, 1, 1], 5); taken.push([x, z, 0.9]); };
 for (let k = 0; k < 12; k++) { const a = rr(0, 6.283), r = COLS[0][2] + rr(2, 9); kelpAt(COLS[0][0] + cos(a) * r, COLS[0][1] + sin(a) * r); }
@@ -338,7 +339,7 @@ for (let k = 0; k < 7; k++) { const x = rr(-28, 28), z = rr(4, 80); if (!free(x,
   add('kelp1', x, fh(x, z) + 0.25, z, rr(0.8, 1.1), qMul(qYaw(rr(0, 6.283)), qAxis([1, 0, 0], PI / 2 - rr(0.0, 0.08))), [1, 1, 1], 7); taken.push([x, z, 0.8]); }
 // drums: mounds at the feet of the rig legs, a few strays
 const DCOL = [[0.17, 0.085, 0.045], [0.13, 0.07, 0.04], [0.07, 0.1, 0.13], [0.22, 0.19, 0.08], [0.11, 0.105, 0.095], [0.14, 0.075, 0.04]];
-const drumAt = (x, z, lift) => { if (!free(x, z, 0.5)) return; const lying = rnd() < 0.6; add('drum', x, fh(x, z) + (lying ? 0.32 : 0.35) + lift - rr(0, 1) ** 1.5 * 0.4, z, rr(0.9, 1.1),
+const drumAt = (x, z, lift) => { if (!free(x, z, 0.5)) return; const lying = rnd() < 0.6; add('drum', x, fh(x, z) + (lying ? 0.32 : 0.35) + lift - rr(0.05, 0.45), z, rr(0.9, 1.1),
   qMul(qYaw(rr(0, 6.283)), qAxis([1, 0, 0], lying ? PI / 2 + rr(-0.15, 0.15) : rr(-0.25, 0.25))), DCOL[floor(rr(0, DCOL.length))], 4); taken.push([x, z, 0.55]); };
 for (const c of COLS.slice(0, 2)) for (let k = 0; k < 46; k++) { const a = rr(0, 6.283), r = c[2] + 1.2 + rr(0, 1) ** 1.6 * 13; drumAt(c[0] + cos(a) * r, c[1] + sin(a) * r, 0); }
 for (let k = 0; k < 16; k++) drumAt(rr(-36, 36), rr(0, 80), 0);
@@ -347,10 +348,10 @@ const REEFC = [[0.86, 0.85, 0.76], [0.78, 0.75, 0.6], [0.72, 0.72, 0.64]];
 for (let k = 0, placed = 0; k < 1400 && placed < 96; k++) {
   const x = rr(-42, 44), z = rr(-6, 100); const u = rnd(); const kind = u < 0.46 ? 'bush' + floor(rr(0, 4)) : 'boulder' + ['', '2', '3'][floor(rr(0, 3))];
   const rock = kind.startsWith('boulder'), bushy = kind.startsWith('bush');
-  const s = rock ? rr(0.5, 1) ** 2 * 2.6 + 0.3 : kind.startsWith('table') ? rr(0.5, 0.95) : rr(0.75, 1.6); const rad = (rock ? 1.15 : 1.95) * s;
+  const s = rock ? rr(0.5, 1) ** 2 * 2.6 + 0.3 : rr(0.7, 1.35); const rad = (rock ? 1.15 : 1.95) * s;
   if (abs(x + 2 - 2 * sin(z * 0.07)) < 3.5 || !free(x, z, rad)) continue;       // keep the way through open
   const down = false;                                             // some have toppled
-  const q = qMul(qYaw(rr(0, 6.283)), qAxis([1, 0, 0], down ? rr(1.25, 1.5) : kind.startsWith('table') ? rr(0.08, 0.3) * (rnd() < 0.5 ? -1 : 1) : bushy ? rr(-0.38, 0.38) : rr(-0.1, 0.1)));
+  const q = qMul(qYaw(rr(0, 6.283)), qAxis([1, 0, 0], down ? rr(1.25, 1.5) : kind.startsWith('table') ? rr(0.08, 0.3) * (rnd() < 0.5 ? -1 : 1) : bushy ? rr(-0.2, 0.2) : rr(-0.1, 0.1)));
   add(kind, x, fh(x, z) + (down ? 0.25 * s : rock ? -0.3 * s : -0.05), z, s, q, rock ? [1, 1, 1] : kind.startsWith('table') ? [0.74, 0.73, 0.63] : REEFC[floor(rr(0, 3))], rock ? 1 : 2);
   taken.push([x, z, rad]); placed++;
 }
@@ -436,13 +437,13 @@ fn n3(p: vec3f) -> f32 {
 fn h21(p: vec2f) -> f32 { var q = fract(vec3f(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
 fn n2(p: vec2f) -> f32 { let i = floor(p); var f = fract(p); f = f * f * (3.0 - 2.0 * f);
   return mix(mix(h21(i), h21(i + vec2f(1.0, 0.0)), f.x), mix(h21(i + vec2f(0.0, 1.0)), h21(i + vec2f(1.0, 1.0)), f.x), f.y); }
-fn fb3(p: vec3f) -> f32 { return textureSampleLevel(tN, sG, p * 0.125, 0.0).r; }
+fn fb3(p: vec3f) -> f32 { let x = p * 8.0; let f = fract(x); return textureSampleLevel(tN, sG, (floor(x) + f * f * (3.0 - 2.0 * f) + 0.5) / 64.0, 0.0).r; }      // (eased between texels, so close up it is not blocky)
 fn fbd(p: vec3f) -> f32 { return fb3(p) * 0.72 + fb3(p * 5.3 + 1.7) * 0.28 + 0.01; }      // with finer detail, for things seen close to
 fn f2(p: vec2f) -> f32 { return fb3(vec3f(p.x, (p.x - p.y) * 0.173 + 2.37, p.y)); }      // a slanted slice, so it does not repeat in step with the block
 fn qrot(q: vec4f, v: vec3f) -> vec3f { return v + 2.0 * cross(q.xyz, cross(q.xyz, v) + q.w * v); }
 // the colour of the water itself: darkest straight up (no surface in sight), a pale haze low over the floor
 fn murk(rd: vec3f) -> vec3f { let up = ss(-0.02, 0.55, rd.y); let hz = ss(0.32, 0.0, abs(rd.y - 0.01));
-  return mix(mix(SCAT * 0.7, SCAT * vec3f(0.6, 0.62, 0.66), up), vec3f(0.078, 0.08, 0.05), hz * 0.6); }
+  return mix(mix(SCAT * 0.7, mix(SCAT * vec3f(0.6, 0.62, 0.66), vec3f(0.015, 0.019, 0.011), ss(0.3, 0.95, rd.y)), up), vec3f(0.078, 0.08, 0.05), hz * 0.6); }
 struct VI { @location(0) pos: vec3f, @location(1) nrm: vec3f, @location(2) av: vec2f, @location(3) ia: vec4f, @location(4) iq: vec4f, @location(5) ic: vec4f };
 struct VO { @builtin(position) pos: vec4f, @location(0) wp: vec3f, @location(1) nrm: vec3f, @location(2) av: vec2f, @location(3) col: vec4f, @location(4) op: vec3f, @location(5) rp: vec3f };
 fn place(i: VI) -> vec3f {
@@ -469,10 +470,12 @@ fn shadow(p: vec3f, n: vec3f) -> f32 {
   let T = exp(-SIG * dist * (1.0 + 0.45 * exp(-max(0.5 * (p.y + u.cam.y) - 3.0, 0.0) * 0.12)));       // thicker low over the floor
   if (max(T.x, max(T.y, T.z)) < 0.03) { return vec4f(murk(rd), 1.0); }                                 // lost in the murk: nothing to shade
   var alb = i.col.rgb; var ao = i.av.x; var white = 0.0; var form = 1.0; var occ = 1.0;
+  let gq = (p.xz - vec2f(-64.0, -20.0)) / 128.0; var gs = vec4f(0.0, 0.0, -99.0, 0.0); if (min(gq.x, gq.y) > 0.0 && max(gq.x, gq.y) < 1.0) { gs = textureSampleLevel(tG, sG, gq, 0.0); }
+  let hag = p.y - gs.z;      // height above the floor
   let fine = ss(60.0, 12.0, dist);        // small surface detail fades with distance (it would only shimmer)
   if (m < 0.5) {                                  // silt: soft, mottled, a little rippled
     let q = p.xz; var b = vec2f(0.0); var sp = 1.0;
-    let gq = (q - vec2f(-64.0, -20.0)) / 128.0; var gm = textureSampleLevel(tG, sG, gq, 0.0).rg; if (min(gq.x, gq.y) < 0.0 || max(gq.x, gq.y) > 1.0) { gm = vec2f(0.0); }
+    let gm = gs.xy;
     if (fine > 0.0) { b = vec2f(f2(q * 1.3 + vec2f(0.15, 0.0)) - f2(q * 1.3 - vec2f(0.15, 0.0)), f2(q * 1.3 + vec2f(0.0, 0.15)) - f2(q * 1.3 - vec2f(0.0, 0.15))); sp = 0.92 + 0.16 * ss(0.45, 0.7, f2(q * 5.0 + 31.0)) * fine; }
     // soft ripples in the silt, bent by the noise, strongest on the flats
     let flt = ss(0.35, 0.6, f2(q * 0.07 + 9.0));
@@ -481,12 +484,12 @@ fn shadow(p: vec3f, n: vec3f) -> f32 {
     alb = mix(vec3f(0.115, 0.1, 0.09), vec3f(0.055, 0.05, 0.048), ss(0.3, 0.7, f2(q * 0.11 + 3.0))) * (0.8 + 0.4 * f2(q * 0.9 + 7.0)) * sp;
     alb *= 0.86 + 0.14 * cos(ph) * flt;                                                              // the ripple troughs hold darker silt
     alb = mix(alb, vec3f(0.19, 0.18, 0.16), 0.6 * ss(0.52, 0.68, f2(q * 0.06 + 20.0)) * (0.5 + 0.5 * cos(ph)));     // drifts of pale silt, caught on the ripple crests
-    ao *= 1.0 - 0.72 * gm.x; occ = 1.0 - 0.62 * gm.x;                                                                           // everything shades the silt at its foot
+    ao *= 1.0 - 0.72 * gm.x; occ = 1.0 - 0.78 * gm.x;                                                                           // everything shades the silt at its foot
     let near = ss(34.0, 9.0, dist);
     if (near > 0.0) {                                                                                  // close to: grain, grit, and crumbs of coral thick round the heaps
       let g0 = n2(q * 37.0); alb *= 1.0 + (g0 - 0.5) * 0.4 * near;
       let hb = n2(q * 9.0) + 0.5 * n2(q * 21.0); n = normalize(n + vec3f(n2(q * 9.0 + vec2f(0.05, 0.0)) + 0.5 * n2(q * 21.0 + vec2f(0.05, 0.0)) - hb, 0.0, n2(q * 9.0 + vec2f(0.0, 0.05)) + 0.5 * n2(q * 21.0 + vec2f(0.0, 0.05)) - hb) * 2.4 * near);      // small lumps and grains
-      let dens = clamp((0.05 + 0.9 * gm.y) * (0.3 + 1.5 * f2(q * 0.8 + 13.0)) + 0.12 * ss(0.5, 0.65, f2(q * 0.4 + 40.0)), 0.0, 0.92); var cr = 0.0; var dk = 0.0;
+      let dens = clamp((0.02 + 0.9 * gm.y) * (0.3 + 1.5 * f2(q * 0.8 + 13.0)) + 0.12 * ss(0.5, 0.65, f2(q * 0.4 + 40.0)), 0.0, 0.92); var cr = 0.0; var dk = 0.0;
       for (var e = 0; e < 2; e++) { let F = select(6.0, 15.0, e == 1); let c = floor(q * F); let k = h21(c + 5.1); let o = vec2f(h21(c + 0.7), h21(c + 17.3)); let an = k * 40.0;
         var dv = fract(q * F) - 0.25 - 0.5 * o; dv = vec2f(dv.x * cos(an) + dv.y * sin(an), (dv.y * cos(an) - dv.x * sin(an)) * 2.6);
         let hit = ss(0.04 + 0.2 * fract(k * 7.3) * fract(k * 7.3), 0.02, length(dv)) * (0.55 + 0.45 * ss(-0.1, 0.1, dv.x + dv.y));
@@ -495,9 +498,9 @@ fn shadow(p: vec3f, n: vec3f) -> f32 {
       alb = mix(alb, vec3f(0.46, 0.45, 0.39) * (0.6 + 0.8 * fract(g0 * 9.0)), cr * near); white = cr * near * 0.5;
     }
   } else if (m < 1.5) {                           // rock under a skin of silt
-    let f = fb3(p * 1.4); if (fine > 0.0) { n = normalize(n + (vec3f(fb3(p * 3.0 + 5.0), fb3(p * 3.0 + 11.0), fb3(p * 3.0 + 17.0)) - 0.47) * 1.5 * fine); }
+    let f = fb3(p * 1.4); if (fine > 0.0) { n = normalize(n + (vec3f(fb3(p * 3.0 + 5.0), fb3(p * 3.0 + 11.0), fb3(p * 3.0 + 17.0)) - 0.47) * 0.8 * fine); }
     alb = vec3f(0.062, 0.06, 0.062) * (0.85 + 0.3 * f) * (0.9 + 0.2 * n3(p * 9.0) * fine);                 // cool dark stone, a shade darker than the floor
-    let cv = abs(fbd(p * 0.7 + 3.0) - 0.47); alb *= (0.45 + 0.55 * ss(0.0, 0.045, cv)) * (0.8 + 0.45 * fb3(p * 6.1)); ao *= 0.6 + 0.4 * ss(0.0, 0.07, cv);       // dark cracks
+    alb *= 0.8 + 0.45 * fb3(p * 6.1); alb *= 0.55 + 0.45 * ss(0.35, 0.9, ao);      // darker in the hollows
     alb = mix(alb, vec3f(0.13, 0.125, 0.11), ss(0.55, 0.95, n.y) * (0.5 + 0.5 * ss(0.3, 0.6, f)));            // pale silt settled on top
   } else if (m < 2.5) {                           // bleached coral: chalky, pitted, darker in the gaps; the dark mound underneath has v < 0
     if (i.av.y < -0.5) { alb = vec3f(0.03, 0.03, 0.02); ao = 0.4; }
@@ -520,6 +523,8 @@ fn shadow(p: vec3f, n: vec3f) -> f32 {
       alb = mix(alb, vec3f(0.3, 0.29, 0.25) * (0.55 + 0.9 * n3(p * 6.0)), 0.8 * ss(9.0, 2.5, p.y - 3.0 * f) * ss(0.38, 0.5, fbd(p * 1.9 + 4.0)));      // a crust of dead barnacles round the foot
     }
   }
+  if (m > 0.5 && hag < 0.7) {      // everything stands in the silt, not on it: a skirt of silt up its foot, and less light down there
+    let sk = ss(0.015, select(0.24, 0.07, white > 0.5) * (0.5 + fb3(p * 3.0)), hag); alb = mix(vec3f(0.085, 0.076, 0.068), alb, sk); white *= sk; occ = 0.5 + 0.5 * ss(0.0, 0.35, hag); }
   let amb = mix(vec3f(0.02, 0.022, 0.01), vec3f(0.19, 0.2, 0.085), 0.5 + 0.5 * n.y);
   let dif0 = max(dot(n, LDIR), 0.0);
   let dif = 0.25 + 0.75 * dif0;            // a wide soft light, wrapped round the forms
@@ -586,7 +591,11 @@ ctx.configure({ device, format: FMT, alphaMode: 'opaque' });
 const BU = GPUBufferUsage, TU = GPUTextureUsage, HDR = LEAN ? 'rg11b10ufloat' : 'rgba16float', MS = 4, SHN = 4096;
 const mkBuf = (arr, usage) => { const b = device.createBuffer({ size: (arr.byteLength + 3) & ~3, usage: usage | BU.COPY_DST }); device.queue.writeBuffer(b, 0, arr); return b; };
 const vb = mkBuf(VB, BU.VERTEX), ib = mkBuf(IB, BU.INDEX), nb = mkBuf(NB, BU.VERTEX);
-const tG = device.createTexture({ size: [GT, GT], format: 'rg8unorm', usage: TU.TEXTURE_BINDING | TU.COPY_DST }); device.queue.writeTexture({ texture: tG }, GTEX, { bytesPerRow: GT * 2 }, [GT, GT]);
+const tG = device.createTexture({ size: [GT, GT], format: 'rgba16float', usage: TU.TEXTURE_BINDING | TU.COPY_DST });
+{ const d = new Uint16Array(GT * GT * 4), hg = (i, j) => HG[(j + 1) * (GN + 3) + i + 1];      // + b: the height of the floor, so that everything knows how far above the silt it is
+  for (let j = 0; j < GT; j++) for (let i = 0; i < GT; i++) { const fx = GX0 + (i + 0.5) * GS - GX, fz = GZ0 + (j + 0.5) * GS - GZ, ix = floor(fx), iz = floor(fz), u = fx - ix, v = fz - iz, o = (j * GT + i);
+    d[o * 4] = half(GTEX[o * 2] / 255); d[o * 4 + 1] = half(GTEX[o * 2 + 1] / 255); d[o * 4 + 2] = half(mix(mix(hg(ix, iz), hg(ix + 1, iz), u), mix(hg(ix, iz + 1), hg(ix + 1, iz + 1), u), v)); }
+  device.queue.writeTexture({ texture: tG }, d, { bytesPerRow: GT * 8 }, [GT, GT]); }
 const tN = device.createTexture({ size: [NV, NV, NV], dimension: '3d', format: 'r8unorm', usage: TU.TEXTURE_BINDING | TU.COPY_DST }); device.queue.writeTexture({ texture: tN }, NVOL, { bytesPerRow: NV, rowsPerImage: NV }, [NV, NV, NV]);
 const UD = new Float32Array(52), ubuf = device.createBuffer({ size: 208, usage: BU.UNIFORM | BU.COPY_DST });
 const mod = device.createShaderModule({ code: SH }), modP = device.createShaderModule({ code: POST });
