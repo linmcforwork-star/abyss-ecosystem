@@ -125,8 +125,8 @@ for (let k = 0, n = 0; k < 8000 && n < 230; k++) { const R = REEF[floor(rr(0, RE
 const row = (m, r) => DRAW[m].rows.push(r);
 for (const c of CORALS) { c.row = [c.x, c.y, c.z, c.s, sin(c.ya), 0, cos(c.ya), 0, 0, KIND(c.m), c.sd, 0]; row(c.m, c.row); }
 for (let k = 0; k < 1100; k++) { const R = REEF[floor(rr(0, REEF.length))], a = rr(0, 6.283), d = sqrt(rnd()) * R[2] * 1.25, x = R[0] + cos(a) * d, z = R[1] + sin(a) * d, y = hgt(x, z), q = rnd(); 
-  if (q < 0.5) { if (reefM(x, z) < 0.22) continue; const sc = rr(0.08, 0.34) * (rnd() < 0.1 ? 2 : 1); row(5 + floor(rr(0, 2)), [x, y - 0.12 * sc, z, sc, sin(a * 3), 0, cos(a * 3), 0, 1, 2, rnd(), 0]); }       // rubble and rock between the colonies (may sit under them)
-  else if (q > 0.85 && reefM(x, z) > 0.45 && free2(x, z, 0.12) && !(x > -1.2 && x < 3.4 && z < 7)) { taken.push([x, z, 0.12]); const ya = 0.3 + rr(-0.6, 0.6); if (q < 0.94) row(2 + floor(rr(0, 2)), [x, y - 0.04, z, rr(0.5, 1.3), sin(ya), 0, cos(ya), 0, 0, 3, rnd(), 0]); else row(4, [x, y - 0.04, z, rr(0.5, 1.1), sin(a), 0, cos(a), 0, 0, 3, rnd(), 0]); } }
+  if (q < 0.5) { if (reefM(x, z) < 0.22) continue; const sc = rr(0.08, 0.3); row(5 + floor(rr(0, 2)), [x, y - 0.12 * sc, z, sc, sin(a * 3), 0, cos(a * 3), 0, 1, 2, rnd(), 0]); }       // rubble and rock between the colonies (may sit under them)
+  else if (q > 0.85 && reefM(x, z) > 0.45 && free2(x, z, 0.12) && !(x > -1.2 && x < 3.4 && z < 7)) { taken.push([x, z, 0.12]); const ya = 0.3 + rr(-0.6, 0.6); if (q < 2) row(2 + floor(rr(0, 2)), [x, y - 0.04, z, rr(0.5, 1.3), sin(ya), 0, cos(ya), 0, 0, 3, rnd(), 0]); else row(4, [x, y - 0.04, z, rr(0.5, 1.1), sin(a), 0, cos(a), 0, 0, 3, rnd(), 0]); } }
 row(1, [0, 0, 0, 1, 0, 0, 1, 0, 0, 2, 0, 0]);
 
 // ---------- the cast ----------
@@ -236,7 +236,7 @@ fn point(wp: vec3f, size: f32, col: vec3f, vi: u32, k: f32) -> PO {
   var o: PO; let c = corner(vi); o.q = c; o.l = vec3f(0.0); let cp = u.vp * vec4f(wp, 1.0); let d = max(cp.w, 0.05);
   let px = size / (d * u.right.w) * u.res.y * 0.5; let pm = clamp(px, 1.15, 48.0); let dim = min((px / pm) * (px / pm), 1.0) * mix(1.0, smoothstep(60.0, 20.0, px), step(0.05, size));
   o.pos = cp + vec4f(c * pm * 2.0 * d * u.res.zw, 0.0, 0.0);
-  let f = exp(-d * SIG * 1.1); if (k > 0.5) { let fb = exp(-d * 0.09); o.c = mix(vec3f(0.006, 0.014, 0.034), mix(vec3f(dot(col, vec3f(0.33))), col, 0.5 + 0.5 * fb), fb); o.k = max(dim, 0.02) * smoothstep(0.12, 0.45, d); let M = normalize(u.moon.xyz); o.l = vec3f(dot(M, u.right.xyz), dot(M, u.up.xyz), -dot(M, u.fwd.xyz)); } else { o.c = col * dim * smoothstep(0.12, 0.45, d) * f; o.k = 0.0; }
+  let f = exp(-d * SIG * 1.1); if (k > 0.5) { let fb = exp(-d * 0.09); o.c = mix(vec3f(0.006, 0.014, 0.034), mix(vec3f(dot(col, vec3f(0.33))), col, 0.5 + 0.5 * fb), fb); o.k = max(dim, 0.02) * smoothstep(0.35, 0.9, d); let M = normalize(u.moon.xyz); o.l = vec3f(dot(M, u.right.xyz), dot(M, u.up.xyz), -dot(M, u.fwd.xyz)); } else { o.c = col * dim * smoothstep(0.12, 0.45, d) * f; o.k = 0.0; }
   if (dot(col, vec3f(1.0)) <= 0.0005) { o.pos = vec4f(2.0, 2.0, 2.0, 1.0); }
   return o; }
 @vertex fn vsSpark(@builtin(vertex_index) vi: u32, @location(0) a: vec4f, @location(1) b: vec4f, @location(2) m: vec4f) -> PO {
@@ -321,7 +321,7 @@ function render(t) {
   resize(); if (placedT !== t) { place(t); placedT = t; }
   const f = [sin(cam.yaw) * cos(cam.pitch), sin(cam.pitch), cos(cam.yaw) * cos(cam.pitch)], r = vnorm(cross(f, [0, 1, 0])), up = cross(r, f), p = cam.p;
   const view = [r[0], up[0], -f[0], 0, r[1], up[1], -f[1], 0, r[2], up[2], -f[2], 0, -(r[0] * p[0] + r[1] * p[1] + r[2] * p[2]), -(up[0] * p[0] + up[1] * p[1] + up[2] * p[2]), f[0] * p[0] + f[1] * p[1] + f[2] * p[2], 1];
-  UD.set(mul(persp(FOVY, W / H, 0.08, 400), view), 0); UD.set([...p, t], 16); UD.set([...r, Math.tan(FOVY / 2)], 20); UD.set([...up, W / H], 24); UD.set([...f, camSpeed], 28); UD.set([W, H, 1 / W, 1 / H], 32); UD.set([...vnorm([0.1, 1, 0.9]), 0.26], 36);
+  UD.set(mul(persp(FOVY, W / H, 0.08, 400), view), 0); UD.set([...p, t], 16); UD.set([...r, Math.tan(FOVY / 2)], 20); UD.set([...up, W / H], 24); UD.set([...f, camSpeed], 28); UD.set([W, H, 1 / W, 1 / H], 32); UD.set([...vnorm([0.1, 1, 0.9]), 0.34], 36);
   device.queue.writeBuffer(ubuf, 0, UD);
   for (let i = 0; i < NFISH; i++) { const F = FISH[i]; ID.set([fpos[i * 3], fpos[i * 3 + 1], fpos[i * 3 + 2], F.sz, fdir[i * 3], fdir[i * 3 + 1], fdir[i * 3 + 2], t * 9 + F.ph, 0, 0, F.ph, 0], i * 12); }
   for (const c of CORALS) { ID[c.row.at + 8] = sst(c.t0 - 9, c.t0 - 2, t); ID[c.row.at + 11] = relOf(c, t); }      // polyps fill with bundles, then empty
