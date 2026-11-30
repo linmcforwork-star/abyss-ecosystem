@@ -85,13 +85,13 @@ const FISH = []; seed = 11; for (let i = 0; i < NSCH; i++) { const a = rr(0, 6.2
 const SCOUT = [[13, -8, -4.2, 15, 1.7, 0.04, 0.1], [15.5, 8, -3.8, 17, -1.6, 0, 0.1], [18, -9, -4.6, 14.5, 1.8, -0.03, 0.15], [20, 8, -3.4, 18, -1.5, 0.04, 0], [41, -8, -4.0, 16, 1.6, 0, 0.1]];
 for (const s of SCOUT) FISH.push({ scout: s, ph: rr(0, 6.283), sz: rr(0.24, 0.32) });
 const schoolC = (s, t = 0) => [-36 + s * 0.95, -3.6 + 1.0 * sin(s * 0.09) + 0.7 * sin(s * 0.3 - t * 0.9), 29 - 10.5 * sin(clamp(s / 70, 0, 1) * PI) + 1.5 * sin(s * 0.21 - t * 0.6)];
-function fishPos(i, t) { const f = FISH[i]; if (f.scout) { const [t0, x, y, z, vx, vy, vz] = f.scout, d = t - t0; return [x + vx * d, y + vy * d + 0.15 * sin(d * 0.9 + f.ph), z + vz * d]; } const s = (t - 15.5) * 3.3 - f.lag, c = schoolC(s, t), w = 0.35; const an = f.lag * 0.4 - t * 0.45, pu = (0.5 + 0.6 * sin(f.lag * 0.55 + t * 0.35) ** 2) * (0.35 + 1.1 * sin(clamp(f.lag / 17, 0, 1) * PI) ** 0.7), X = (f.ox * cos(an) - f.oy * sin(an)) * pu, Y = (f.ox * sin(an) + f.oy * cos(an)) * pu; return [c[0] + X * 0.4 + w * sin(t * 0.8 + f.ph), c[1] + Y * 0.9 + w * sin(t * 0.67 + f.ph * 2.3), c[2] + X + w * cos(t * 0.73 + f.ph * 1.7)]; }
-const DPATH = [[-40, -1.5, 44], [-26, -1.2, 36], [-15, -2.4, 29], [-7, -0.3, 22], [-1.5, -2.0, 14.5], [1, -1.3, 8], [4, -0.3, 0], [6, -1, -10], [8, -1, -20]], DN = DPATH.length - 3, DT0 = 30.5, DOLS = [[0, 0, 0, 0], [0.6, 1.4, -0.5, 1.2], [1.2, -1.2, -0.3, 1.6]];
+function fishPos(i, t) { const f = FISH[i]; if (f.scout) { const [t0, x, y, z, vx, vy, vz] = f.scout, d = t - t0; return [x + vx * d, y + vy * d + 0.15 * sin(d * 0.9 + f.ph), z + vz * d]; } const s = (t - 13.8) * 3.3 - f.lag, c = schoolC(s, t), w = 0.35; const an = f.lag * 0.4 - t * 0.45, pu = (0.5 + 0.6 * sin(f.lag * 0.55 + t * 0.35) ** 2) * (0.35 + 1.1 * sin(clamp(f.lag / 17, 0, 1) * PI) ** 0.7), X = (f.ox * cos(an) - f.oy * sin(an)) * pu, Y = (f.ox * sin(an) + f.oy * cos(an)) * pu; return [c[0] + X * 0.4 + w * sin(t * 0.8 + f.ph), c[1] + Y * 0.9 + w * sin(t * 0.67 + f.ph * 2.3), c[2] + X + w * cos(t * 0.73 + f.ph * 1.7)]; }
+const DPATH = [[-40, -1.5, 44], [-26, -1.2, 36], [-15, -2.4, 29], [-7, -0.3, 22], [-1.5, -2.0, 14.5], [1, -1.3, 8], [4, -0.3, 0], [6, -1, -10], [8, -1, -20]], DN = DPATH.length - 3, DT0 = 29.5, DOLS = [[0, 0, 0, 0], [0.6, 1.4, -0.5, 1.2], [1.2, -1.2, -0.3, 1.6]];
 function dolPos(i, t) { const [lag, ox, oy, oz] = DOLS[i], q = clamp((t - DT0 - lag) / 2, 0, DN - 0.001), k = floor(q), f = q - k, P = j => DPATH[clamp(j + 1, 0, DPATH.length - 1)], a = P(k - 1), b = P(k), c = P(k + 1), d = P(k + 2), o = [ox, oy, oz], r = [0, 0, 0];
   for (let m = 0; m < 3; m++) r[m] = 0.5 * (2 * b[m] + (c[m] - a[m]) * f + (2 * a[m] - 5 * b[m] + 4 * c[m] - d[m]) * f * f + (3 * b[m] - a[m] - 3 * c[m] + d[m]) * f * f * f) + o[m]; r[1] = min(r[1], -0.22); return r; }
 const dolOn = (i, t) => { const q = (t - DT0 - DOLS[i][0]) / 2; return sst(0, 0.4, q) * sst(DN, DN - 0.4, q); };
 function key(t, K) { for (let k = 0; k < K.length - 1; k++) if (t <= K[k + 1][0]) return mix(K[k][1], K[k + 1][1], sst(K[k][0], K[k + 1][0], t)); return K[K.length - 1][1]; }
-const YAW = [[0, 0], [28.5, 0], [31.5, -36], [34.5, -20], [38, 0], [64, 0]], PITCH = [[0, 10], [12.5, 10], [15.5, 15], [23, 15], [26, 9], [29.5, 11], [32.5, 14], [36.5, 21], [39.2, 40], [41, 34], [44.5, 22], [47.2, 24]];
+const YAW = [[0, 0], [27.5, 0], [30.5, -36], [33.5, -20], [37.5, 0], [64, 0]], PITCH = [[0, 10], [12.5, 10], [15.5, 15], [23, 15], [26, 9], [29.5, 11], [32.5, 14], [36.5, 21], [39.2, 40], [41, 34], [44.5, 22], [47.2, 24]];
 const camZ = t => 5.5 * sst(5, 8, t) + 4.6 * sst(10.5, 12.8, t) + 0.05 * t;      // two glides with a stop between: moving is what makes the light
 const CUT = 47.2, IN = 4.4, showCam = t => t < IN ? { p: [3, 1.5, 59 - 0.12 * t], yaw: (192 - 0.8 * t) * PI / 180, pitch: -8 * PI / 180 } : t < CUT ? { p: [0.4 * sin(t * 0.07), -4.6 + 4.35 * sst(44, CUT, t) + 0.1 * sin(t * 0.3) * (t < 44 ? 1 : 0), camZ(t)], yaw: key(t, YAW) * PI / 180, pitch: key(t, PITCH) * PI / 180 }
   : { p: [2, 1.45 + 0.04 * sin(t * 0.5), 46.5 + 0.1 * (t - CUT)], yaw: (38 - 0.5 * (t - CUT)) * PI / 180, pitch: -5 * PI / 180 };      // then a cut: standing in the shallows, looking at the beach
@@ -154,6 +154,10 @@ fn wave(p: vec2f, t: f32) -> vec2f {
   let fo = tn(vec3f(p.x * 0.75, zw * 0.75 - WC * t * 0.15, 9.0)) * 0.6 + tn(vec3f(p.x * 2.1, zw * 2.1, 3.0)) * 0.4;
   let crum = smoothstep(tau * 0.2 + 0.1, tau * 0.2 + 0.3, fo);
   return vec2f(min(amp * sec * smoothstep(0.0, 0.06 + 0.4 * tn(vec3f(p * 1.7, 6.5)), tau) * (exp(-tau / 0.1) * (0.12 + 0.4 * tn(vec3f(p * 5.0, t * 0.8)) + 0.9 * lace(p, t)) + exp(-tau / 0.9) * 0.05 + exp(-tau / 1.5) * crum * max(lace(p, t) - 0.2, 0.0)), 1.15), tau); }
+fn crestL(p: vec2f, t: f32) -> f32 {      // the light a passing crest throws down on whatever is under it
+  let zw = p.y + 4.5 * (tn(vec3f(p.x * 0.06, t * 0.02, 1.5)) - 0.5) + 1.5 * (tn(vec3f(p.x * 0.31, t * 0.05, 6.5)) - 0.5); let ph = (zw - WC * t) / WL; let i = floor(ph); let db = (1.0 - fract(ph)) * WL; let da = WL - db;
+  let a0 = (0.5 + 0.5 * h31(vec3f(i, 7.0, 1.0))) * smoothstep(0.2, 0.52, tn(vec3f(p.x * 0.085 + i * 7.3, i * 3.1 + t * 0.03, 4.0))); let a1 = (0.5 + 0.5 * h31(vec3f(i + 1.0, 7.0, 1.0))) * smoothstep(0.2, 0.52, tn(vec3f(p.x * 0.085 + (i + 1.0) * 7.3, (i + 1.0) * 3.1 + t * 0.03, 4.0)));
+  return a0 * 3.0 / (3.0 + db * db) + a1 * 3.0 / (3.0 + da * da); }
 fn tauS(x: f32, z: f32, t: f32) -> f32 { let zw = z + 4.5 * (tn(vec3f(x * 0.06, t * 0.02, 1.5)) - 0.5); return (1.0 - fract((zw - WC * t) / WL)) * WL / WC; }      // when the last wave reached the sand here (smooth along the shore)
 fn rings(p: vec2f, t: f32) -> f32 { var s = 0.0; for (var i = 0; i < 6; i++) { let e = u.R[i]; let a = t - e.z; if (e.w > 0.0 && a > 0.0 && a < 3.0) { let dp = p - e.xy; let rr = 0.35 + 1.25 * pow(a, 0.7); let w = dp + 0.9 * (vec2f(tn(vec3f(p * 0.8 + e.xy, a * 0.3)), tn(vec3f(p * 0.8 + e.yx + 3.7, a * 0.3))) - 0.5); let k = dot(w, w) / (rr * rr); let edge = exp(-pow((sqrt(k) - 0.8) * 3.0, 2.0)); s += e.w * (0.25 * exp(-k * 1.5) + 0.75 * edge) * max(lace(p * 2.1 + e.xy, t) - 0.12, 0.0) * 1.3 * exp(-a * 1.7) * smoothstep(0.0, 0.12, a); } } return s; }
 fn glowc(gi: f32) -> vec3f { let g0 = max(gi, 0.0); let g = 0.62 * (1.0 - exp(-g0 * g0 / (g0 + 0.22) * 1.25 / 0.62)); return GLOW * g * 3.4 + vec3f(0.55, 0.9, 1.0) * g * g * g * 1.7; }
@@ -181,11 +185,11 @@ fn glints(wp: vec3f, n: vec3f) -> vec3f { var c = vec3f(0.0); for (var i = 0; i 
     n = normalize(n + vec3f(b0 - bx, 0.0, b0 - bz) * mix(1.2, 8.0, rock) + vec3f(rip * 0.1 * (1.0 - rock), 0.0, 0.0));
     let alb = mix(vec3f(0.68, 0.66, 0.62) * (0.85 + 0.3 * tn(i.wp * 7.0)), vec3f(0.17, 0.18, 0.215) * (0.35 + 1.3 * tn(i.wp * 1.7)), rock);
     let ca = tn(vec3f(i.wp.xz * 0.9 + t * 0.12, t * 0.25)); let cb = tn(vec3f(i.wp.xz * 1.7 - t * 0.1, t * 0.33 + 7.0)); let caus = 0.55 + 1.6 * pow(clamp(1.0 - abs(ca - cb), 0.0, 1.0), 6.0);
-    c = alb * (moon * mix(max(dot(n, vec3f(0.0, 0.777, 0.629)), 0.0), max(dot(n, vec3f(0.0, 0.777, 0.629)) * 0.55 + 0.45, 0.0), rock) * caus + vec3f(0.004, 0.008, 0.017) + min(glints(i.wp, n), vec3f(0.6)));
+    c = alb * (moon * mix(max(dot(n, vec3f(0.0, 0.777, 0.629)), 0.0), max(dot(n, vec3f(0.0, 0.777, 0.629)) * 0.55 + 0.45, 0.0), rock) * caus + vec3f(0.004, 0.008, 0.017) + min(glints(i.wp, n), vec3f(0.6)) + GLOW * crestL(i.wp.xz, t) * 0.2 * u.moon.w * (0.35 + 0.65 * max(n.y, 0.0)) * (0.6 + 0.4 * caus));
   } else {            // an animal: a dark shape, lit a little by the moon, sheathed in sparks where the water rubs it
     let dol = k > 0.5; let top = n.y * 0.5 + 0.5;
     let alb = select(mix(vec3f(0.5, 0.52, 0.5), vec3f(0.16, 0.2, 0.26), smoothstep(0.35, 0.6, top)), mix(vec3f(0.42, 0.44, 0.45), vec3f(0.2, 0.22, 0.26), smoothstep(0.25, 0.55, top + 0.6 * (i.lp.y + 0.02))), dol);
-    c = moon * pow(max(n.y, 0.0), 7.0) * select(0.12, 0.75, dol) + alb * (moon * (0.1 + 3.4 * pow(max(n.y, 0.0), 1.5)) + vec3f(0.004, 0.008, 0.015) + glints(i.wp, n) * select(0.5, 0.04, dol));
+    c = moon * pow(max(n.y, 0.0), 7.0) * select(0.12, 0.75, dol) + alb * (moon * (0.1 + 3.4 * pow(max(n.y, 0.0), 1.5)) + vec3f(0.004, 0.008, 0.015) + glints(i.wp, n) * select(0.5, 0.04, dol) + GLOW * crestL(i.wp.xz, t) * 0.11 * u.moon.w * pow(max(n.y, 0.0), 1.5));
     let F = select(16.0, 46.0, dol); let fl = vec3f(0.0, 0.0, t * select(1.6, 1.1, dol));
     let s = pow(tn(i.lp * F + fl * 3.0 + i.misc.z * 31.0), 5.0) * 2.5 + pow(tn(i.lp * F * 2.7 + fl * 6.0), 10.0) * 14.0;
     let rim = pow(clamp(1.0 - abs(dot(n, v)), 0.0, 1.0), select(3.0, 6.0, dol));
@@ -212,7 +216,7 @@ fn sky(v: vec3f) -> vec3f {
       let gx = nv((wp + vec2f(e, 0.0)) * 0.55 + o1, t * 0.2) + 0.5 * n2((wp + vec2f(e, 0.0)) * 1.6 - vec2f(t * 0.3, 0.0), t * 0.35) - hw;
       let gz = nv((wp + vec2f(0.0, e)) * 0.55 + o1, t * 0.2) + 0.5 * n2((wp + vec2f(0.0, e)) * 1.6 - vec2f(t * 0.3, 0.0), t * 0.35) - hw;
       let vr = normalize(v + vec3f(gx, 0.0, gz) * 0.4); let st = length(vr.xz) * 1.333; let win = smoothstep(1.0, 0.82, st);
-      let sv = normalize(vec3f(vr.x * 1.333, sqrt(max(1.0 - st * st, 0.02)), vr.z * 1.333)); var s = mix(vec3f(0.0016, 0.004, 0.011) + vec3f(0.012, 0.022, 0.04) * (1.1 * pow(tn(vec3f(wp.x * 2.6, wp.y * 7.5 - t * 1.4, t * 0.3)), 4.0) * (0.25 + tn(vec3f(wp.x * 0.35, wp.y * 1.1, t * 0.1)))), vec3f(0.008, 0.013, 0.027) * (0.8 + 0.7 * pow(tn(vec3f(wp.x * 2.6, wp.y * 7.5 - t * 1.4, t * 0.3)), 4.0)) * (0.6 + 0.4 * sv.y), win);
+      let sv = normalize(vec3f(vr.x * 1.333, sqrt(max(1.0 - st * st, 0.02)), vr.z * 1.333)); var s = mix(vec3f(0.0016, 0.004, 0.011) + vec3f(0.012, 0.022, 0.04) * (0.9 * pow(tn(vec3f(wp * 5.5, t * 0.7)), 6.0) * (0.3 + tn(vec3f(wp * 0.5, t * 0.1))) * smoothstep(0.1, 0.3, v.y)), vec3f(0.008, 0.013, 0.027) * (0.85 + 0.6 * pow(tn(vec3f(wp * 5.5, t * 0.7)), 6.0)) * (0.6 + 0.4 * sv.y), win);
       let wv = wave(wp + vec2f(gx, gz) * 1.5, t);
       s += glowc(wv.x * 1.25 * exp(-wv.y * 1.2) * mix(1.0, 0.22, smoothstep(0.3, 0.7, v.y))) * hue(wp) * u.moon.w * smoothstep(0.05, 0.2, v.y) + glowc(rings(wp, t));
       let f = tr * smoothstep(0.02, 0.06, tr); c = s * f + c * (1.0 - f);
@@ -220,7 +224,7 @@ fn sky(v: vec3f) -> vec3f {
   } else {            // above water: the swell rolling in to a dark beach
     let az = atan2(v.x, v.z); let hs = (0.008 + 0.026 * tn(vec3f(az * 4.0, 0.5, 0.5)) + 0.01 * tn(vec3f(az * 17.0, 2.5, 0.5))) * smoothstep(-0.1, 0.35, v.z);
     if (v.y > hs) { c = sky(v); let h2 = (0.03 + 0.05 * tn(vec3f(az * 2.3, 3.5, 1.5)) + 0.012 * tn(vec3f(az * 9.0, 6.5, 1.5))) * smoothstep(-0.05, 0.4, v.z); if (v.y < h2) { c = mix(c, vec3f(0.007, 0.01, 0.019), 0.72); } }
-    else if (v.y >= -0.0005 && hs > 0.0015) { let lc = floor(az * 260.0); let lh = h31(vec3f(lc, 4.0, 2.0)); let la = (az + 0.75) / 0.5; c = vec3f(0.004, 0.0055, 0.0105) + vec3f(1.2, 0.6, 0.22) * step(0.8, lh) * exp(-la * la) * smoothstep(0.004, 0.0, abs(v.y - hs * (0.25 + 0.4 * fract(lh * 17.0)))) * (0.4 + 0.6 * fract(lh * 53.0)); }
+    else if (v.y >= -0.0005 && hs > 0.0015) { let lc = floor(az * 260.0); let lh = h31(vec3f(lc, 4.0, 2.0)); let la = (az + 0.75) / 0.5; let lx = fract(az * 260.0) - 0.5; let ly = (v.y - hs * (0.2 + 0.4 * fract(lh * 17.0))) / 0.0016; c = mix(vec3f(0.011, 0.015, 0.028), vec3f(0.004, 0.0055, 0.011), smoothstep(0.0, 1.0, v.y / max(hs, 0.001))) + vec3f(5.0, 2.4, 0.8) * step(0.8, lh) * exp(-la * la) * exp(-lx * lx * 40.0 - ly * ly) * (0.3 + 0.7 * fract(lh * 53.0)); }
     else {
       let d = u.cam.y / -v.y; let wp = u.cam.xz + v.xz * d; let zs = ZS + 6.0 * (tn(vec3f(wp.x * 0.045, 2.0, 2.0)) - 0.5) + 1.3 * (tn(vec3f(wp.x * 0.3, 5.0, 2.0)) - 0.5);
       let ws = vec2f(0.0, tauS(wp.x, zs, t)); let sw = exp(-ws.y * 0.8) * smoothstep(0.0, 1.0, ws.y); let run = 3.6 * exp(-ws.y * 0.5) * smoothstep(0.0, 0.9, ws.y) * smoothstep(4.0, 2.8, ws.y) * (0.6 + 0.8 * tn(vec3f(wp.x * 0.22, t * 0.05, 7.5))); let sg = smoothstep(zs - 2.5, zs + 0.3, wp.y) * 0.42 * sw * (0.1 + 1.2 * lace(wp, t));      // each wave runs up the sand and slides back
@@ -229,7 +233,7 @@ fn sky(v: vec3f) -> vec3f {
       if (wp.y < zs + run) {
         let wv = wave(wp, t); let shoal = 0.45 + 0.75 * smoothstep(ZS - 48.0, ZS - 6.0, wp.y);
         c = sky(vec3f(rf.x, abs(rf.y), rf.z)) * fr * 0.8 + vec3f(0.0009, 0.0026, 0.0065);
-        c += glowc(min(wv.x * shoal * 1.6, 1.0) * (0.015 + 0.985 * smoothstep(2.5, 9.0, d)) * mix(exp(-wv.y * 1.4) * 0.6, 1.0, smoothstep(5.0, 16.0, d))) * hue(wp);
+        c += glowc(min(wv.x * shoal * 1.6, 1.0) * (0.015 + 0.985 * smoothstep(4.0, 13.0, d)) * mix(exp(-wv.y * 1.4) * 0.6, 1.0, smoothstep(6.0, 16.0, d))) * hue(wp);
         c += glowc(min(sg, 1.1)) + glowc(rings(wp, t));
       } else {
         let wet = smoothstep(zs + 9.0, zs + 3.0, wp.y); let cell = floor(wp * 13.0); let gh = h31(vec3f(cell, 3.0)); let g = fract(wp * 13.0) - 0.5 - 0.5 * (vec2f(h31(vec3f(cell, 8.0)), h31(vec3f(cell, 9.0))) - 0.5); let clus = smoothstep(0.3, 0.7, tn(vec3f(wp * 0.6, 3.5)));
@@ -333,12 +337,12 @@ function render(t) {
   UD.set(mul(persp(FOVY, W / H, 0.08, 400), view), 0); UD.set([...p, t], 16); UD.set([...r, Math.tan(FOVY / 2)], 20); UD.set([...up, W / H], 24); UD.set([...f, camSpeed], 28); UD.set([W, H, 1 / W, 1 / H], 32);
   UD.set([0, 1, 0, free ? 1 : sst(12, 13.2, t)], 36); for (let k = 0; k < 6; k++) UD.set(RINGS[k] || [0, 0, 0, 0], 64 + k * 4);
   // lights the sea floor gets from the glowing crowd
-  const sOn = lag => { const s = (t - 15.5) * 3.3 - lag, c = schoolC(s, t); return [...c, 2.4 * sst(0, 8, s) * sst(82, 70, s)]; }; UD.set(sOn(3), 40); UD.set(sOn(9), 44); UD.set(sOn(15), 48);
+  const sOn = lag => { const s = (t - 13.8) * 3.3 - lag, c = schoolC(s, t); return [...c, 2.4 * sst(0, 8, s) * sst(82, 70, s)]; }; UD.set(sOn(3), 40); UD.set(sOn(9), 44); UD.set(sOn(15), 48);
   for (let i = 0; i < NDOL; i++) UD.set([...dpos[i], 2.4 * dolOn(i, t)], 52 + i * 4);
   device.queue.writeBuffer(ubuf, 0, UD);
   let o = 0; const inst = (p, s, d, ph, glow, kind, sd) => { ID.set([p[0], p[1], p[2], s, d[0], d[1], d[2], ph, glow, kind, sd, 0], o * 12); o++; };
   for (let i = 0; i < NFISH; i++) { const F = FISH[i]; inst(fpos.subarray(i * 3, i * 3 + 3), F.sz, fdir.subarray(i * 3, i * 3 + 3), t * (F.scout ? 9 : 14) + F.ph, 0.25, 0, F.ph); }
-  for (let i = 0; i < NDOL; i++) inst(dpos[i], 2.7, ddir[i], t * 7 + i * 2, dolOn(i, t) * 0.2, 1, i * 1.7);
+  for (let i = 0; i < NDOL; i++) inst(dpos[i], 2.7, ddir[i], t * 7 + i * 2, dolOn(i, t) * 0.07, 1, i * 1.7);
   inst([0, 0, 0], 1, [0, 0, 1], 0, 0, 2, 0); device.queue.writeBuffer(ibuf, 0, ID, 0, o * 12);
   if (pCount >= NP) device.queue.writeBuffer(pbuf, 0, PD); else if (pCount > 0) { const a = pDirty0, b = ph; if (b > a) device.queue.writeBuffer(pbuf, a * 48, PD, a * PF, (b - a) * PF); else { device.queue.writeBuffer(pbuf, a * 48, PD, a * PF, (NP - a) * PF); if (b) device.queue.writeBuffer(pbuf, 0, PD, 0, b * PF); } } pDirty0 = ph; pCount = 0;
   const enc = device.createCommandEncoder();
