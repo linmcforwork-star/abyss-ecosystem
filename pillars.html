@@ -98,7 +98,9 @@ const TUN_Y = -80;
 const COLS = [[1, 56, 20], [-66, 52, 19], [70, 30, 21], [12, 150, 22], [-84, 128, 22], [86, 118, 18], [-28, 214, 24], [64, 226, 20],
   [-110, 222, 19], [10, 300, 21], [118, 290, 22], [-74, 310, 20], [150, 60, 20], [-150, 40, 22], [-160, 180, 21], [160, 190, 19]]
   .map(([x, z, r], i) => ({ x, z, r, s: r / 20, yaw: i * 2.4 + 0.7 }));
-const COL_TOP = 64, COL_H = 306;
+const SURF = 120;                                     // the surface: the hall's mouth is 200 m down (the pipe-net zone and the divers' zone are still to come, above the hall)
+const mdJ = (y) => min(y > -40 ? -40 + (y + 40) * 40 / (SURF + 40) : y, 0);      // the light at a height: what used to fade over the top 40 m now fades over 160 m
+const COL_TOP = SURF + 6, COL_H = 370;
 // the cliff face: how far it bulges into the hall at (x, y)
 const wz = (x, y) => { const a = n3(x * 0.035, y * 0.035, 0.5), b = n3(x * 0.11 + 3, y * 0.11, 3.7);
   return -9 * (a - 0.5) - 3.5 * (b - 0.5) + 1.6 * (fbm3(x * 0.3, y * 0.3, 1.3) - 0.44) + 2.6 * sm(0.4, 0.6, n3(x * 0.03, y * 0.16 + 2.5 * a, 8.1)); };
@@ -282,7 +284,6 @@ const add = (name, x, y, z, s, q, col, mat) => { (INST[name] ||= []).push(x, y, 
 const Q0 = [0, 0, 0, 1], W1 = [1, 1, 1];
 MESH.col = meshColumn(144, 1.0); MESH.col_f = meshColumn(64, 3.5);
 for (const c of COLS) add('col', c.x, COL_TOP, c.z, c.s, qYaw(c.yaw), W1, 1);
-MESH.brow = meshRock(1.7, BROW.r, 120, 0.05); add('brow', ...BROW.c, 1, Q0, W1, 0);
 // a few outcrops on the cliff, so that it is not one flat face
 MESH.crag = meshRock(4.4, [1, 0.62, 0.8], 40, 1.3);
 seed = 77; for (const [x, y, s, yw] of [[-58, -92, 17, 0.4], [64, -70, 14, 2.1], [-104, -62, 19, 1.3], [118, -104, 22, 4.0], [26, -128, 16, 5.2], [-36, -150, 20, 0.9], [150, -58, 15, 3.0], [-160, -118, 21, 2.6], [84, -168, 24, 1.1]])
@@ -391,10 +392,13 @@ fn bump(n: vec3f, p: vec3f, h: f32, k: f32) -> vec3f {
 }      // (eased between texels, so close up it is not blocky)
 fn fbd(p: vec3f) -> f32 { return fl4(p).r * 0.72 + fl4(p * 5.3 + 1.7).r * 0.28 + 0.01; }      // with finer detail, for things seen close to
 fn qrot(q: vec4f, v: vec3f) -> vec3f { return v + 2.0 * cross(q.xyz, cross(q.xyz, v) + q.w * v); }
-fn depthAtt(y: f32) -> vec3f { return exp(KL * min(y, 0.0)); }
+const SURF = 120.0;
+fn md(y: f32) -> f32 { return min(select(y, -40.0 + (y + 40.0) * (40.0 / (SURF + 40.0)), y > -40.0), 0.0); }
+fn canopy(top: vec2f) -> f32 { return 0.06 + 0.94 * smoothstep(0.5, 0.72, n2(top * 0.045 + 3.0)); }      // what is overhead lets the sun through in patches (a stand-in until the pipe net is built)
+fn depthAtt(y: f32) -> vec3f { return exp(KL * md(y)); }
 fn hemi(n: vec3f) -> vec3f { let k = 0.5 + 0.5 * n.y; return mix(vec3f(0.006, 0.02, 0.026), vec3f(0.36, 0.72, 0.76), k * k); }
 // underwater light comes from above: the water looks much brighter looking up than sideways, black looking down
-fn dirF(rd: vec3f) -> f32 { return mix(0.05, 0.42, smoothstep(-1.0, 0.05, rd.y)) + 1.1 * pow(max(rd.y, 0.0), 2.5) + 0.8 * pow(max(dot(rd, SUN), 0.0), 30.0); }
+fn dirF(rd: vec3f) -> f32 { return mix(0.05, 0.42, smoothstep(-1.0, 0.05, rd.y)) + 0.2 * pow(max(rd.y, 0.0), 2.5) + 0.08 * pow(max(dot(rd, SUN), 0.0), 30.0); }
 // looking up the water turns blue (not teal) and the light white; sideways it stays grey-green
 fn upT(rd: vec3f) -> vec3f { return mix(vec3f(1.0), vec3f(0.62, 0.78, 1.3), smoothstep(-0.05, 0.6, rd.y)); }
 // moving bright lines of sunlight focused by the waves (caustics)
@@ -403,24 +407,23 @@ fn caus(xz: vec2f, t: f32) -> f32 { let a = n2(xz * 0.16 + vec2f(t * 0.05, t * 0
 // The scattered light fades with depth, so it is summed along the ray in closed form; the top ten metres are brighter and thicker (the legs dissolve
 // into them instead of ending at the surface); inside the rock (the tunnel) the water is dark.
 struct FG { i: vec3f, t: vec3f };
-fn fseg(y0: f32, ry: f32, l: f32, dm: f32) -> FG {
-  let s = SIG * dm; var a = s - KA * ry; a = select(a, vec3f(1e-4), abs(a) < vec3f(1e-4));
-  return FG(WAMB * exp(KA * min(y0, 0.0)) * s * (1.0 - exp(-a * l)) / a, exp(-s * l));
+fn fseg(y0: f32, ry: f32, l: f32, c: f32) -> FG {
+  let s = SIG; var a = s - KA * c * ry; a = select(a, vec3f(1e-4), abs(a) < vec3f(1e-4));
+  return FG(WAMB * exp(KA * md(y0)) * s * (1.0 - exp(-a * l)) / a, exp(-s * l));
 }
 fn fog(ro: vec3f, rd: vec3f, L0: f32) -> FG {
   var L = L0; var t0 = 0.0;
-  if (rd.y > 1e-4) { L = min(L, -ro.y / rd.y); }
+  if (rd.y > 1e-4) { L = min(L, (SURF - ro.y) / rd.y); }
   if (ro.z < -8.0 && ro.y < -44.0) { t0 = L; if (rd.z > 1e-4) { t0 = min(L, (-8.0 - ro.z) / rd.z); } }
   else if (rd.z < -1e-4) { let tc = (-8.0 - ro.z) / rd.z; if (tc > 0.0 && ro.y + rd.y * tc < -44.0) { L = min(L, tc); } }
   var ins = vec3f(0.0); var T = exp(-SIG * t0);
   let l = L - t0;
   if (l > 0.0) {
-    let ya = ro.y + rd.y * t0; let yb = ya + rd.y * l; var l1 = l; var d1 = 1.0; var d2 = 1.0;
-    if (ya > -10.0) { d1 = 1.0; d2 = 1.0; if (yb < -10.0) { l1 = (-10.0 - ya) / rd.y; } }
-    else if (yb > -10.0) { l1 = (-10.0 - ya) / rd.y; }
+    let ya = ro.y + rd.y * t0; let yb = ya + rd.y * l; var l1 = l; let CK = 40.0 / (SURF + 40.0);
+    if ((ya > -40.0) != (yb > -40.0)) { l1 = clamp((-40.0 - ya) / rd.y, 0.0, l); }
+    let d1 = select(1.0, CK, ya + rd.y * l1 * 0.5 > -40.0);
     let A = fseg(ya, rd.y, l1, d1); ins = A.i; var TT = A.t;
-    if (l1 < l) { let B = fseg(ya + rd.y * l1, rd.y, l - l1, d2); ins += TT * B.i; TT *= B.t; }
-    ins *= (1.0 - 0.45 * ss(-0.1, -0.7, rd.z) * ss(130.0, 50.0, ro.z) * ss(-40.0, -60.0, ro.y));      // toward the cliff, under the brow, less light is scattered
+    if (l1 < l) { let B = fseg(-40.0, rd.y, l - l1, 1.0 + CK - d1); ins += TT * B.i; TT *= B.t; }
     ins *= T * dirF(rd) * upT(rd) * mix(1.0, 0.22, ss(-70.0, -130.0, ro.y) * ss(0.1, 0.7, rd.y)); T *= TT;      // from far down the surface is only a pale distant disc
   }
   T *= exp(-SIG * max(L0 - L, 0.0));
@@ -428,7 +431,7 @@ fn fog(ro: vec3f, rd: vec3f, L0: f32) -> FG {
 }
 fn skyCol(ro: vec3f, rd: vec3f) -> vec4f {
   var L = 260.0; var surf = false;
-  if (rd.y > 0.002) { let ts = -ro.y / rd.y; if (ts < 420.0) { L = ts; surf = true; } }
+  if (rd.y > 0.002) { let ts = (SURF - ro.y) / rd.y; if (ts < 420.0) { L = ts; surf = true; } }
   let fg = fog(ro, rd, L); var col = fg.i;
   if (surf) {      // a pale round window of sky straight above; outside it the surface is a mirror of the deep
     let sp = ro + rd * L; let t = u.cam.w;
@@ -453,7 +456,7 @@ fn place(i: VI) -> vec3f {
 @vertex fn vs(i: VI) -> VO {
   var o: VO; let wp = place(i); o.wp = wp; o.pos = u.vp * vec4f(wp, 1.0); o.nrm = qrot(i.iq, i.nrm); o.av = i.av; o.col = i.ic; o.op = i.pos * i.ia.w; o.ph = fract(i.ia.x * 0.37 + i.ia.y * 0.61 + i.ia.z * 0.83); return o;
 }
-@vertex fn vsShadow(i: VI) -> @builtin(position) vec4f { var p = place(i); p.y = min(p.y, 8.0); return u.lvp * vec4f(p, 1.0); }
+@vertex fn vsShadow(i: VI) -> @builtin(position) vec4f { var p = place(i); p.y = min(p.y, SURF + 6.0); return u.lvp * vec4f(p, 1.0); }
 fn shadow(p: vec3f, n: vec3f) -> f32 {
   let s = u.lvp * vec4f(p + n * 0.6, 1.0); let uv = vec2f(s.x * 0.5 + 0.5, 0.5 - s.y * 0.5); let d = s.z - 0.0008;
   let tx = 2.2 / 4096.0;
@@ -492,10 +495,10 @@ fn growth(p: vec3f, f: f32, f2: f32, life: f32) -> vec4f {
 @fragment fn fs(i: VO) -> @location(0) vec4f {
   var p = i.wp; let m = i.col.w; var n = normalize(i.nrm); let dv = p - u.cam.xyz; let dist = length(dv); let rd = dv / dist;
   var fg = fog(u.cam.xyz, rd, dist);
-  if (p.y > 0.0) {      // a leg goes on up through the surface: from below, that part is seen as its image in the underside of the water
+  if (p.y > SURF) {      // a leg goes on up through the surface: from below, that part is seen as its image in the underside of the water
     if (m < 0.5 || m > 1.5) { discard; }
-    let ts = -u.cam.y / max(rd.y, 1e-4); let fb = fog(u.cam.xyz + rd * ts, vec3f(rd.x, -rd.y, rd.z), dist - ts);
-    fg.i += fg.t * exp(SIG * (dist - ts)) * fb.i * 0.35; p.y = -p.y; n.y = -n.y;
+    let ts = (SURF - u.cam.y) / max(rd.y, 1e-4); let fb = fog(u.cam.xyz + rd * ts, vec3f(rd.x, -rd.y, rd.z), dist - ts);
+    fg.i += fg.t * exp(SIG * (dist - ts)) * fb.i * 0.35; p.y = 2.0 * SURF - p.y; n.y = -n.y;
   }
   if (max(fg.t.x, max(fg.t.y, fg.t.z)) < 0.012) { return vec4f(fg.i, dist); }                       // lost in the water: nothing to shade
   if (max(fg.t.x, max(fg.t.y, fg.t.z)) < 0.07 && p.y < -30.0) { return vec4f(fg.i + fg.t * depthAtt(p.y) * vec3f(0.012, 0.03, 0.032) * max(0.3, 0.8 + 1.3 * dot(n.xz, normalize(SUN.xz))) * (1.0 + 1.1 * i.av.y * step(0.5, m) * step(m, 1.5)), dist); }      // a dim shape in the haze: no detail to work out
@@ -549,12 +552,12 @@ fn growth(p: vec3f, f: f32, f2: f32, life: f32) -> vec4f {
     back = vec3f(0.2, 0.16, 0.04) * ss(0.3, 0.95, ao) * (0.4 + 0.9 * pow(max(dot(rd, SUN), 0.0), 2.0)); ao = 1.0;
   }
   // near the cliff, low down, under the brow, less of the scattered light gets in
-  { let wx = ss(95.0, 45.0, abs(p.x)); e = te * mix(1.0, mix(1.0, select(0.42, 0.62, m < 0.5) + 0.4 * ss(18.0, 80.0, p.z), ss(-50.0, -58.0, p.y)), wx); }
+  { let wx = ss(95.0, 45.0, abs(p.x)); e = te * mix(1.0, mix(1.0, select(0.72, 0.82, m < 0.5) + 0.2 * ss(18.0, 80.0, p.z), ss(-50.0, -58.0, p.y)), wx); }
   let att = depthAtt(p.y);
   let dif = max(dot(n, SUN), 0.0);
   var sh = 0.0; if (e > 0.05) { sh = shadow(p, normalize(i.nrm)); }
   let cs = caus(p.xz + SUN.xz / SUN.y * (-p.y), u.cam.w);
-  let sun = SUNC * sh * (0.45 + 1.6 * cs * ss(-95.0, -15.0, p.y));
+  let sun = SUNC * sh * canopy(p.xz + SUN.xz / SUN.y * (-p.y)) * (0.75 + 0.5 * cs * ss(-95.0, -15.0, p.y));
   // sponges, starfish and anemones keep some of their own colour even where the water has taken the red out of the light (they are lit, not glowing)
   let side = 0.98 + 0.75 * dot(n.xz, normalize(SUN.xz)) * (1.0 - abs(n.y));                      // the water is brighter toward the sun: things are rounder for it
   let rim = pow(1.0 - abs(dot(n, rd)), 3.0) * 0.6;
@@ -634,12 +637,15 @@ const SIG = vec3f(0.045, 0.025, 0.023);
 fn h21(p: vec2f) -> f32 { var q = fract(vec3f(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
 fn n2(p: vec2f) -> f32 { let i = floor(p); var f = fract(p); f = f * f * (3.0 - 2.0 * f);
   return mix(mix(h21(i), h21(i + vec2f(1.0, 0.0)), f.x), mix(h21(i + vec2f(0.0, 1.0)), h21(i + vec2f(1.0, 1.0)), f.x), f.y); }
+const SURF = 120.0;
+fn md(y: f32) -> f32 { return min(select(y, -40.0 + (y + 40.0) * (40.0 / (SURF + 40.0)), y > -40.0), 0.0); }
+fn canopy(top: vec2f) -> f32 { return 0.06 + 0.94 * smoothstep(0.5, 0.72, n2(top * 0.045 + 3.0)); }
 @vertex fn vs(@builtin(vertex_index) i: u32) -> @builtin(position) vec4f { return vec4f(f32(i32(i & 1u) * 4 - 1), f32(i32(i >> 1u) * 4 - 1), 0.0, 1.0); }
 @fragment fn fs(@builtin(position) fc: vec4f) -> @location(0) vec4f {
   let full = vec2i(u.mis.xy); let dist = textureLoad(tH, min(vec2i(fc.xy) * 4 + 2, full - 1), 0).a;
   let ndc = vec2f(fc.x * 4.0 / u.mis.x * 2.0 - 1.0, 1.0 - fc.y * 4.0 / u.mis.y * 2.0);
   let rd = normalize(u.fwd.xyz + u.rgt.xyz * ndc.x * u.fwd.w * u.rgt.w + u.upv.xyz * ndc.y * u.fwd.w); let ro = u.cam.xyz;
-  var L = min(dist, 150.0); if (rd.y > 1e-4) { L = min(L, -ro.y / rd.y); }
+  var L = min(dist, 150.0); if (rd.y > 1e-4) { L = min(L, (SURF - ro.y) / rd.y); }
   let N = 22; let dt = L / f32(N); let jit = fract(52.9829189 * fract(0.06711056 * fc.x + 0.00583715 * fc.y) + u.mis.z * 0.618034);
   let cth = dot(rd, SUN); let g = 0.55; let phase = (1.0 - g * g) / pow(1.0 + g * g - 2.0 * g * cth, 1.5) * 0.25;
   let stepT = exp(-SIG * dt); var T = vec3f(1.0); var acc = vec3f(0.0);
@@ -649,10 +655,9 @@ fn n2(p: vec2f) -> f32 { let i = floor(p); var f = fract(p); f = f * f * (3.0 - 
       let s = u.lvp * vec4f(x, 1.0); let vis = textureSampleCompareLevel(tSh, sSh, vec2f(s.x * 0.5 + 0.5, 0.5 - s.y * 0.5), s.z - 0.0005);
       let top = x.xz + SUN.xz / SUN.y * (-x.y);
       let cz = smoothstep(0.5, 0.72, n2(top * 0.2 + vec2f(u.cam.w * 0.03, -u.cam.w * 0.02)));
-      // dimmer low down near the cliff, under the brow
-      let e = mix(1.0, mix(1.0, 0.3 + 0.7 * smoothstep(18.0, 80.0, x.z), 1.0 - smoothstep(-58.0, -50.0, x.y)), 1.0 - smoothstep(45.0, 95.0, abs(x.x)));
-      let sh = vis * (0.02 + 2.6 * cz) * smoothstep(-110.0, -30.0, x.y) * (1.0 - 0.7 * smoothstep(-40.0, -6.0, x.y));
-      acc += T * SUNC * exp(KL * min(x.y, 0.0)) * sh * phase * 0.17 * e * (1.0 - stepT);
+      let e = canopy(top);
+      let sh = vis * (0.02 + 2.6 * cz) * smoothstep(-110.0, -30.0, x.y) * (1.0 - 0.5 * smoothstep(-40.0, 30.0, x.y));
+      acc += T * SUNC * exp(KL * md(x.y)) * sh * phase * 0.13 * e * (1.0 - stepT);
     }
     T *= stepT;
   }
@@ -790,7 +795,7 @@ const mat = { mul(a, b) { const o = new Float32Array(16); for (let c = 0; c < 4;
 // the sun's view: along the sun, wide enough for the whole hall
 const LD = vnorm([0.3215, 0.9186, 0.2297]);
 { const c = [0, -116, 125], f = vmul(LD, -1), r = vnorm(vcross(f, [0, 0, 1])), up = vcross(r, f); let w = 0, h = 0, d = 0;
-  for (const x of [-235, 235]) for (const y of [-242, 10]) for (const z of [-110, 345]) { const q = vsub([x, y, z], c); w = max(w, abs(vdot(q, r))); h = max(h, abs(vdot(q, up))); d = max(d, abs(vdot(q, f))); }
+  for (const x of [-235, 235]) for (const y of [-246, SURF + 8]) for (const z of [-110, 345]) { const q = vsub([x, y, z], c); w = max(w, abs(vdot(q, r))); h = max(h, abs(vdot(q, up))); d = max(d, abs(vdot(q, f))); }
   UD.set(mat.mul(mat.ortho(w, h, 5, 2 * d + 15), mat.view(vadd(c, vmul(LD, d + 10)), r, up, f)), 16); }
 
 let W = 0, H = 0, tMS = null, tDepth = null, tHDR = null, tShaft = null, tPost = null, tOut = null, bgShaft = null, bgPost = null, bgEye = null;
@@ -874,9 +879,7 @@ function collide() {
     if (cam.z < 6 && d < rt + 2.5) { if (cam.z < 0 && d > rt - R) { cam.x -= tx / d * (d - rt + R); cam.y -= ty / d * (d - rt + R); } cam.z = max(cam.z, -68); }
     else cam.z = max(cam.z, wz(cam.x, cam.y) + R + 1.2);
   } else cam.y = max(cam.y, shelfY(cam.x, max(0, wz(cam.x, -40) - cam.z)) + R + 0.6);
-  { const b = BROW, q = [(cam.x - b.c[0]) / (b.r[0] * 1.12 + R), (cam.y - b.c[1]) / (b.r[1] * 1.12 + R), (cam.z - b.c[2]) / (b.r[2] * 1.12 + R)], l = hypot(q[0], q[1], q[2]);
-    if (l < 1 && cam.z > -4) { if (q[1] < 0) cam.y = b.c[1] - (b.r[1] * 1.12 + R) * sqrt(max(0, 1 - q[0] * q[0] - q[2] * q[2])); else cam.y = b.c[1] + (b.r[1] * 1.12 + R) * sqrt(max(0, 1 - q[0] * q[0] - q[2] * q[2])); } }
-  cam.x = min(max(cam.x, -190), 190); cam.z = min(cam.z, 335); cam.y = min(max(cam.y, -145), -3);
+  cam.x = min(max(cam.x, -190), 190); cam.z = min(cam.z, 335); cam.y = min(max(cam.y, -145), SURF - 3);
 }
 
 let mode = SHOT ? 'shot' : 'menu', introT = 0, titleShown = false, lampOn = Q.get('lamp') !== '0';
@@ -896,7 +899,7 @@ addEventListener('mousemove', (e) => {
 canvas.addEventListener('click', () => { if (mode === 'free') canvas.requestPointerLock(); });
 // eye adaptation (Souls-style): coming from the bright shallows the screen first goes dark, as if you closed
 // your eyes, then slowly opens up to the hall's own cold, dim level; colour returns last
-const expoFor = (y) => 0.7 * Math.exp(-0.019 * Math.min(y, 0));
+const expoFor = (y) => 0.7 * Math.exp(-0.019 * mdJ(y));
 const eye = { expo: expoFor(TUN_Y), mult: 1, sat: 1, flash: 0, lamp: 1, fade: 1, lid: 1, blur: 0, ghost: 0, ghostA: 0, ca: 0, top: 1, bot: 1 };
 // the moment of waking, seconds of the intro (o = seconds since the eyes start to open):
 //   0 - 0.8    still the glare of the shallows (it covers everything)
