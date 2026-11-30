@@ -207,8 +207,9 @@ function bush(M, p, d, len, r, lv, ao) {
   for (let j = 0; j < nb; j++) { if (lv < 3 && rnd() < 0.2) { M.sweep([e, vadd(e, vmul(d, len * 0.25))], [r * 0.7, r * 0.5], 5, ao); continue; }      // a branch snapped off short
     bush(M, e, vnorm(vrot(d, vrot(side, d, j * 6.283 / nb + rr(-0.4, 0.4)), rr(0.38, 0.8))), len * rr(0.6, 0.85) * (lv > 3 ? 1.7 : 1), r * 0.72, lv - 1, ao); }
 }
-function meshBush(sd) { seed = sd; const M = new Mesh(); const n = 4 + floor(rr(0, 4)), lx = rr(-0.5, 0.5), lz = rr(-0.5, 0.5), a0 = rr(0, 6.283), arc = rr(2.6, 4.6);      // a lopsided clump: part of it has gone
-  for (let k = 0; k < n; k++) { const a = a0 + rr(0, arc), r = rr(0, 0.3), lean = rr(0.1, 1.05); antler(M, [cos(a) * r, -0.12, sin(a) * r], vnorm([cos(a) * sin(lean) + lx, cos(lean), sin(a) * sin(lean) + lz]), rr(0.4, 0.9), 0.45, 1); }
+function meshBush(sd, flat) { seed = sd; const M = new Mesh(); const n = (flat ? 3 : 4) + floor(rr(0, 4)), lx = rr(-0.5, 0.5), lz = rr(-0.5, 0.5), a0 = rr(0, 6.283), arc = flat ? rr(0.8, 2.2) : rr(2.6, 4.6);      // a lopsided clump: part of it has gone
+  for (let k = 0; k < n; k++) { const a = a0 + rr(0, arc), r = rr(0, 0.3), lean = flat ? rr(1.15, 1.5) : rr(0.1, 1.05), sz = flat && !k ? rr(0.9, 1.2) : rr(0.35, 0.9);      // the fallen ones lie along the silt, one long piece and some short
+    antler(M, [cos(a) * r, flat ? -0.02 : -0.12, sin(a) * r], vnorm([cos(a) * sin(lean) + (flat ? 0 : lx), cos(lean), sin(a) * sin(lean) + (flat ? 0 : lz)]), sz, 0.45, 1); }
   for (let k = 0, nf = floor(rr(1, 3.5)); k < nf; k++) { const a = a0 + arc + rr(0.3, 1.4), r = rr(0.5, 1.0), b2 = rr(0, 6.283); antler(M, [cos(a) * r, -0.03, sin(a) * r], vnorm([cos(b2), rr(0.0, 0.2), sin(b2)]), rr(0.35, 0.6), 0.6, 1); }      // and lies beside it
   return M; }
 function meshBoulder(sd, rx, ry, rz) { const M = new Mesh(); const N = 18, nu = N * 2;
@@ -219,7 +220,7 @@ function meshBoulder(sd, rx, ry, rz) { const M = new Mesh(); const N = 18, nu = 
   for (let j = 0; j < N; j++) for (let i = 0; i < nu; i++) { const a = j * (nu + 1) + i, b = a + 1, c = a + nu + 1, d = c + 1; M.i.push(a, b, c, b, d, c); }
   return M.fix().smooth(); }
 
-function meshPebble(sd) { const M = new Mesh(); const N = 5, nu = 10;
+function meshPebble(sd) { const M = new Mesh(); const N = 9, nu = 18;
   for (let j = 0; j <= N; j++) for (let i = 0; i <= nu; i++) { const th = j / N * PI, ph = (i % nu) / nu * 2 * PI; const d = [sin(th) * cos(ph), cos(th), sin(th) * sin(ph)]; const k = 1 + 0.5 * (fbm2(d[0] * 1.7 + sd, d[2] * 1.7 + d[1] + sd) - 0.5);
     M.vert([d[0] * k, 0.25 + d[1] * 0.6 * k, d[2] * 0.8 * k], d, mix(0.5, 1, sm(-0.6, 0.5, d[1])), 0); }
   for (let j = 0; j < N; j++) for (let i = 0; i < nu; i++) { const a = j * (nu + 1) + i, b = a + 1, c = a + nu + 1, d = c + 1; M.i.push(a, b, c, b, d, c); }
@@ -304,7 +305,7 @@ seed = 4242; for (let t = 0; t < 64; t++) { MESH['ground' + t] = meshGround(t % 
 { const dims = [[8.0, 5.2, 7.0, 11], [5.6, 3.4, 4.8, 23], [3.6, 2.3, 4.2, 37]];
   dims.forEach((d, m) => { for (let lod = 0; lod < 4; lod++) { seed = d[3]; const H = meshHeap(d[0], d[1], d[2], 6.4, lod); if (!lod) MESH['heap' + m + 'c'] = H.core; H.sec.forEach((M, k) => { MESH['heap' + m + 's' + k + (lod ? '_' + lod : '')] = M; }); } }); }
 seed = 5; MESH.piece = meshPiece(); MESH.piece2 = meshPiece(); MESH.piece3 = meshPiece();
-for (let k = 0; k < 4; k++) MESH['bush' + k] = meshBush(91 + k * 13);
+for (let k = 0; k < 6; k++) MESH['bush' + k] = meshBush(91 + k * 13, k > 1);
 seed = 91;
 MESH.pebble = meshPebble(3); MESH.pebble2 = meshPebble(8);
 MESH.boulder = meshBoulder(1, 1.0, 0.75, 0.9); MESH.boulder2 = meshBoulder(2.3, 1.3, 0.5, 0.9); MESH.boulder3 = meshBoulder(4.1, 0.8, 1.1, 0.75);
@@ -348,7 +349,7 @@ for (let k = 0; k < 16; k++) drumAt(rr(-36, 36), rr(0, 80), 0);
 // the dead reef between everything: big, middle and small things, never two alike side by side
 const REEFC = [[0.86, 0.85, 0.76], [0.78, 0.75, 0.6], [0.72, 0.72, 0.64]];
 for (let k = 0, placed = 0; k < 1400 && placed < 96; k++) {
-  const x = rr(-42, 44), z = rr(-6, 100); const u = rnd(); const kind = u < 0.46 ? 'bush' + floor(rr(0, 4)) : 'boulder' + ['', '2', '3'][floor(rr(0, 3))];
+  const x = rr(-42, 44), z = rr(-6, 100); const u = rnd(); const kind = u < 0.46 ? 'bush' + floor(rr(0, 1) ** 0.6 * 6) : 'boulder' + ['', '2', '3'][floor(rr(0, 3))];
   const rock = kind.startsWith('boulder'), bushy = kind.startsWith('bush');
   const s = rock ? rr(0.5, 1) ** 2 * 2.6 + 0.3 : rr(0.7, 1.35); const rad = (rock ? 1.15 : 1.95) * s;
   if (abs(x + 2 - 2 * sin(z * 0.07)) < 3.5 || !free(x, z, rad)) continue;       // keep the way through open
@@ -368,7 +369,10 @@ for (let k = 0, placed = 0; k < 1400 && placed < 96; k++) {
 // pebbles and stones in the silt: in drifts, thick in the hollows, with bare silt between
 for (let d = 0; d < 34; d++) { const cx = rr(-44, 44), cz = rr(-10, 100), n = 6 + floor(rr(0, 16)), sp = rr(1.5, 5);
   for (let k = 0; k < n; k++) { const x = cx + rr(-1, 1) * rr(0, sp), z = cz + rr(-1, 1) * rr(0, sp); const sc = rr(0.3, 1) ** 3 * 0.42 + 0.05;
-    add(rnd() < 0.5 ? 'pebble' : 'pebble2', x, fh(x, z) - sc * 0.3, z, sc, qMul(qYaw(rr(0, 6.283)), qAxis([1, 0, 0], rr(-0.3, 0.3))), [1, 1, 1], 1); } }
+    add(rnd() < 0.5 ? 'pebble' : 'pebble2', x, fh(x, z) - sc * 0.3, z, sc, qMul(qYaw(rr(0, 6.283)), qAxis([1, 0, 0], rr(-0.3, 0.3))), [0.9, 0.9, 0.9], 1); } }
+// stones and scraps lying against the feet of the two nearest legs
+for (const c of [COLS[0], COLS[5]]) for (let k = 0; k < 70; k++) { const a = rr(0, 6.283), r = c[2] * 1.1 + rr(0, 1) ** 2 * 3, x = c[0] + cos(a) * r, z = c[1] + sin(a) * r, sc = rr(0.3, 1) ** 2 * 0.5 + 0.06;
+  if (rnd() < 0.7) add(rnd() < 0.5 ? 'pebble' : 'pebble2', x, fh(x, z) - sc * 0.3, z, sc, qYaw(rr(0, 6.283)), [0.9, 0.9, 0.9], 1); else add(rnd() < 0.5 ? 'rubble' : 'rubble2', x, fh(x, z) - 0.02, z, rr(0.6, 1.4), qYaw(rr(0, 6.283)), [0.5, 0.49, 0.4], 2); }
 // a map of the floor: r = how much each thing shades the silt at its foot, g = how thick the coral crumbs lie (round the heaps and the dead corals)
 const GT = 1024, GX0 = -64, GZ0 = -20, GW = 128, GS = GW / GT, GTEX = new Uint8Array(GT * GT * 2);
 { const splat = (x, z, r, ch, amt) => { const i0 = max(0, floor((x - r - GX0) / GS)), i1 = min(GT - 1, floor((x + r - GX0) / GS)), j0 = max(0, floor((z - r - GZ0) / GS)), j1 = min(GT - 1, floor((z + r - GZ0) / GS));
@@ -512,11 +516,11 @@ fn shadow(p: vec3f, n: vec3f) -> f32 {
   } else if (m < 1.5) {                           // rock under a skin of silt
     let f = fb3(p * 1.4); var pit = 0.5; if (fine > 0.0) { let rp = p * 2.6 + 4.0; pit = fbd(rp); n = normalize(n - vec3f(fbd(rp + vec3f(0.07, 0.0, 0.0)) - pit, fbd(rp + vec3f(0.0, 0.07, 0.0)) - pit, fbd(rp + vec3f(0.0, 0.0, 0.07)) - pit) * 5.5 * fine); }
     alb = vec3f(0.062, 0.06, 0.062) * (0.85 + 0.3 * f) * (0.9 + 0.2 * fb3(p * 9.0) * fine);                 // cool dark stone, a shade darker than the floor
-    alb *= 0.8 + 0.45 * fb3(p * 6.1); alb *= (0.55 + 0.45 * ss(0.35, 0.9, ao)) * (0.68 + 0.32 * ss(0.3, 0.5, pit)); ao *= 0.7 + 0.3 * ss(0.3, 0.52, pit);      // darker in the hollows
+    alb *= 0.8 + 0.45 * fb3(p * 6.1); alb *= (0.55 + 0.45 * ss(0.35, 0.9, ao)) * mix(1.0, 0.68 + 0.32 * ss(0.3, 0.5, pit), ss(0.92, 0.98, i.col.r)); ao *= 0.7 + 0.3 * ss(0.3, 0.52, pit);      // (small stones stay plain)      // darker in the hollows
     alb = mix(alb, vec3f(0.125, 0.112, 0.098) * (0.8 + 0.4 * fb3(p * 4.0)), ss(0.45, 0.9, n.y + 0.3 * (f - 0.47)) * 0.9);            // pale silt settled on top
   } else if (m < 2.5) {                           // bleached coral: chalky, pitted, darker in the gaps; the dark mound underneath has v < 0
     if (i.av.y < -0.5) { alb = vec3f(0.085, 0.08, 0.062) * (0.5 + fb3(p * 3.5)); ao = 0.45; }
-    else { white = 1.0; alb *= 0.86 + 0.1 * fb3(i.op * 5.0); if (grain > 0.0) { alb *= 1.0 + 0.2 * (n3(i.op * 26.0) - 0.5) * grain; let st = ss(9.0, 3.0, dist); if (st > 0.0) { n = normalize(n + (vec3f(n3(i.op * 44.0), n3(i.op * 44.0 + 7.3), n3(i.op * 44.0 + 13.1)) - 0.5) * 0.55 * st); } }
+    else { white = 1.0; alb *= 0.86 + 0.1 * fb3(i.op * 5.0); if (grain > 0.0) { alb *= 1.0 + 0.2 * (n3(i.op * 26.0) - 0.5) * grain; let st = ss(9.0, 3.0, dist); if (st > 0.0) { n = normalize(n + (vec3f(n3(i.op * 44.0), n3(i.op * 44.0 + 7.3), n3(i.op * 44.0 + 13.1)) - 0.5) * 0.9 * st); alb *= 1.0 - 0.22 * ss(0.6, 0.74, n3(i.op * 70.0)) * st; } }
       if (i.col.r < 0.88) { let dust = ss(0.3, 0.9, n.y) * (0.55 + 0.35 * ss(0.3, 0.6, fb3(p * 2.6))) * 0.8; alb = mix(alb, vec3f(0.2, 0.19, 0.14), dust); white = 1.0 - 0.6 * dust; }      /* silt has settled on the old dead reef; the heaps stay clean and bright */
       else { let side = dot(normalize(vec3f(i.rp.x, 2.2, i.rp.z)), vec3f(-0.55, 0.6, -0.58));          // a heap: one side of the mound catches more of the light than the other
         form = (0.4 + 0.68 * ss(0.05, 0.95, side)) * (0.72 + 0.28 * ss(0.0, 2.5, i.rp.y)); }
@@ -536,7 +540,7 @@ fn shadow(p: vec3f, n: vec3f) -> f32 {
     }
   }
   if (m > 0.5 && hag < 0.7) {      // everything stands in the silt, not on it: a skirt of silt up its foot, and less light down there
-    let sk = ss(0.015, select(0.24, select(0.07, 0.3, m > 2.5), white > 0.5) * (0.5 + fb3(p * 3.0)), hag); alb = mix(vec3f(0.085, 0.076, 0.068), alb, sk); white *= sk; occ = 0.5 + 0.5 * ss(0.0, 0.35, hag); }
+    let sk = ss(0.015, select(select(0.24, 1.3, m > 5.5 && m < 6.5), select(0.07, 0.3, m > 2.5), white > 0.5) * (0.5 + fb3(p * select(3.0, 0.7, m > 5.5))), hag); alb = mix(vec3f(0.085, 0.076, 0.068), alb, sk); white *= sk; occ = 0.5 + 0.5 * ss(0.0, 0.35, hag); }
   let amb = mix(vec3f(0.02, 0.022, 0.01), vec3f(0.19, 0.2, 0.085), 0.5 + 0.5 * n.y);
   let dif0 = max(dot(n, LDIR), 0.0);
   let dif = 0.25 + 0.75 * dif0;            // a wide soft light, wrapped round the forms
