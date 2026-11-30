@@ -8,8 +8,9 @@
   canvas { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
   #fade { position: fixed; inset: 0; background: #000; opacity: 1; pointer-events: none; }
   #err { position: fixed; inset: 0; display: none; place-items: center; padding: 2em; text-align: center; font: 16px sans-serif; background: #000; }
-  #title { position: fixed; right: 9vw; top: 14vh; writing-mode: vertical-rl; font-size: min(13vh, 9vw); letter-spacing: .28em; font-weight: 600; color: #e9f8ff; text-shadow: 0 0 .25em rgba(60, 190, 255, .85), 0 0 1.1em rgba(20, 110, 255, .6); opacity: 0; transition: opacity 2.2s; pointer-events: none; }
-  #title small { font-size: .17em; letter-spacing: .5em; margin: .6em 0 0 1.2em; color: #8fd4ff; font-weight: 400; text-shadow: none; }
+  @font-face { font-family: "TitleBrush"; src: url(fonts/title-brush.woff2) format("woff2"); font-display: block; }
+  #title { position: fixed; right: 9vw; top: 14vh; writing-mode: vertical-rl; font-family: "TitleBrush", "Songti SC", serif; font-size: min(19vh, 13vw); letter-spacing: .02em; font-weight: 400; color: #e9f8ff; text-shadow: 0 0 .25em rgba(60, 190, 255, .85), 0 0 1.1em rgba(20, 110, 255, .6); opacity: 0; transition: opacity 2.2s; pointer-events: none; }
+  #title small { font-family: "Songti SC", "Noto Serif CJK SC", serif; font-size: .12em; letter-spacing: .5em; margin: .6em 0 0 1.2em; color: #8fd4ff; font-weight: 400; text-shadow: none; }
   #note { position: fixed; left: 5vw; bottom: 9vh; max-width: min(30em, 80vw); font-size: 15px; line-height: 1.75; padding: 1em 1.3em; background: rgba(2, 10, 22, .62); border-left: 2px solid #49c1ff; opacity: 0; transition: opacity 1.8s; pointer-events: none; }
   #note b { display: block; font-size: 17px; margin-bottom: .3em; color: #e9f8ff; letter-spacing: .1em; }
   #note i { font-style: normal; color: #7fb6d8; font-size: 13px; }
@@ -80,20 +81,20 @@ const NSTAT = STAT.reduce((a, b) => a + b.length, 0);
 const VB = new Float32Array(nV * 8), IB = new Uint32Array(nI); { let v = 0, i = 0; for (const m of MESHES) { VB.set(m.v, v * 8); IB.set(m.i, i); v += m.v.length / 8; i += m.i.length; } }
 
 // ---------- the cast: where everybody is at second t of the show ----------
-const DUR = 64, NSCH = 320, NSCOUT = 5, NFISH = NSCH + NSCOUT, NDOL = 3;
-const FISH = []; seed = 11; for (let i = 0; i < NSCH; i++) { const a = rr(0, 6.283), r = rnd() ** 0.8 * 1.25; FISH.push({ lag: 17 * rnd() ** 1.5, ox: cos(a) * r, oy: sin(a) * r * 0.55, ph: rr(0, 6.283), sz: rr(0.2, 0.28) }); }
+const DUR = 60, NSCH = 1000, NSCOUT = 5, NFISH = NSCH + NSCOUT, NDOL = 3;
+const FISH = []; seed = 11; for (let i = 0; i < NSCH; i++) { const a = rr(0, 6.283), r = rnd() ** 0.45 * 2.1; FISH.push({ lag: 7 * rnd(), ox: cos(a) * r, oy: sin(a) * r * 0.8, ph: rr(0, 6.283), sz: rr(0.2, 0.28) }); }
 const SCOUT = [[13, -8, -4.2, 15, 1.7, 0.04, 0.1], [15.5, 8, -3.8, 17, -1.6, 0, 0.1], [18, -9, -4.6, 14.5, 1.8, -0.03, 0.15], [20, 8, -3.4, 18, -1.5, 0.04, 0], [41, -8, -4.0, 16, 1.6, 0, 0.1]];
 for (const s of SCOUT) FISH.push({ scout: s, ph: rr(0, 6.283), sz: rr(0.24, 0.32) });
 const schoolC = (s, t = 0) => [-36 + s * 0.95, -3.6 + 1.0 * sin(s * 0.09) + 0.7 * sin(s * 0.3 - t * 0.9), 29 - 10.5 * sin(clamp(s / 70, 0, 1) * PI) + 1.5 * sin(s * 0.21 - t * 0.6)];
-function fishPos(i, t) { const f = FISH[i]; if (f.scout) { const [t0, x, y, z, vx, vy, vz] = f.scout, d = t - t0; return [x + vx * d, y + vy * d + 0.15 * sin(d * 0.9 + f.ph), z + vz * d]; } const s = (t + 0.45) * 2.0 - f.lag, c = schoolC(s, t), w = 0.35; const an = f.lag * 0.4 - t * 0.45, pu = (0.5 + 0.6 * sin(f.lag * 0.55 + t * 0.35) ** 2) * (0.35 + 1.1 * sin(clamp(f.lag / 17, 0, 1) * PI) ** 0.7), X = (f.ox * cos(an) - f.oy * sin(an)) * pu, Y = (f.ox * sin(an) + f.oy * cos(an)) * pu; return [c[0] + X * 0.4 + w * sin(t * 0.8 + f.ph), c[1] + Y * 0.9 + w * sin(t * 0.67 + f.ph * 2.3), c[2] + X + w * cos(t * 0.73 + f.ph * 1.7)]; }
-const DPATH = [[34, -2, 36], [26, -2.2, 29], [18, -3.0, 23], [10, -3.6, 17.6], [2, -3.6, 16.6], [-6, -3.3, 17.4], [-13, -1.9, 20.5], [-19, -0.25, 25], [-25, -1.6, 29], [-31, -2, 33]], DN = DPATH.length - 3, DT0 = 27, DOLS = [[0, 0, 0, 0], [0.6, 1.4, -0.5, 1.2], [1.2, -1.2, -0.3, 1.6]];
+function fishPos(i, t) { const f = FISH[i]; if (f.scout) { const [t0, x, y, z, vx, vy, vz] = f.scout, d = t - t0; return [x + vx * d, y + vy * d + 0.15 * sin(d * 0.9 + f.ph), z + vz * d]; } const s = (t + 0.45) * 2.0 - f.lag, c = schoolC(s, t), w = 0.35; const an = f.lag * 0.5 - t * 0.8, pu = (0.8 + 0.2 * sin(f.lag * 0.9 + t * 0.5) ** 2) * (0.25 + 0.85 * sin(clamp(f.lag / 7, 0, 1) * PI) ** 0.6), X = (f.ox * cos(an) - f.oy * sin(an)) * pu, Y = (f.ox * sin(an) + f.oy * cos(an)) * pu; return [c[0] + X * 0.4 + w * sin(t * 0.8 + f.ph), c[1] + Y * 0.9 + w * sin(t * 0.67 + f.ph * 2.3), c[2] + X + w * cos(t * 0.73 + f.ph * 1.7)]; }
+const DPATH = [[34, -2, 36], [26, -2.2, 29], [18, -3.0, 23], [10, -3.6, 17.6], [2, -3.6, 16.6], [-6, -3.3, 17.4], [-13, -1.9, 20.5], [-19, -0.25, 25], [-25, -1.6, 29], [-31, -2, 33]], DN = DPATH.length - 3, DT0 = 24.5, DOLS = [[0, 0, 0, 0], [0.6, 1.4, -0.5, 1.2], [1.2, -1.2, -0.3, 1.6]];
 function dolPos(i, t) { const [lag, ox, oy, oz] = DOLS[i], q = clamp((t - DT0 - lag) / 2, 0, DN - 0.001), k = floor(q), f = q - k, P = j => DPATH[clamp(j + 1, 0, DPATH.length - 1)], a = P(k - 1), b = P(k), c = P(k + 1), d = P(k + 2), o = [ox, oy, oz], r = [0, 0, 0];
   for (let m = 0; m < 3; m++) r[m] = 0.5 * (2 * b[m] + (c[m] - a[m]) * f + (2 * a[m] - 5 * b[m] + 4 * c[m] - d[m]) * f * f + (3 * b[m] - a[m] - 3 * c[m] + d[m]) * f * f * f) + o[m]; r[1] = min(r[1], -0.22); return r; }
 const dolOn = (i, t) => { const q = (t - DT0 - DOLS[i][0]) / 2; return sst(0, 0.4, q) * sst(DN, DN - 0.4, q); };
 function key(t, K) { for (let k = 0; k < K.length - 1; k++) if (t <= K[k + 1][0]) return mix(K[k][1], K[k + 1][1], sst(K[k][0], K[k + 1][0], t)); return K[K.length - 1][1]; }
-const YAW = [[0, 0], [32, 0], [35.5, -24], [38.5, -42], [42, 0], [64, 0]], PITCH = [[0, 10], [12.5, 10], [15.5, 15], [23, 15], [26, 9], [31, 12], [36, 13], [39, 13], [43, 12], [45, 14], [47.2, 24]];
-const camZ = t => 5.5 * sst(5, 8, t) + 4.6 * sst(10.5, 12.8, t) + 1.6 * sst(15.6, 18.4, t) + 3.2 * sst(38, 46, t) + 0.05 * t;      // two glides with a stop between: moving is what makes the light
-const CUT = 47.2, IN = 4.4, showCam = t => t < IN ? { p: [3, 1.5, 59 - 0.12 * t], yaw: (192 - 0.8 * t) * PI / 180, pitch: -8 * PI / 180 } : t < CUT ? { p: [0.4 * sin(t * 0.07), -4.6 + 4.35 * sst(41.5, CUT, t) + 0.1 * sin(t * 0.3) * (1 - sst(37, 39, t)), camZ(t)], yaw: key(t, YAW) * PI / 180, pitch: key(t, PITCH) * PI / 180 }
+const YAW = [[0, 0], [29.5, 0], [33, -24], [36, -42], [39.5, 0], [64, 0]], PITCH = [[0, 10], [12.5, 10], [15.5, 15], [23, 15], [26, 9], [31, 12], [36, 13], [38.5, 13], [41, 22]];
+const camZ = t => 5.5 * sst(5, 8, t) + 4.6 * sst(10.5, 12.8, t) + 1.6 * sst(15.6, 18.4, t) + 3.2 * sst(35, 41, t) + 0.05 * t;      // two glides with a stop between: moving is what makes the light
+const CUT = 41, IN = 9.5, showCam = t => t < IN ? { p: [3, 1.5, 59 - 0.12 * t], yaw: (192 - 0.8 * t) * PI / 180, pitch: -8 * PI / 180 } : t < CUT ? { p: [0.4 * sin(t * 0.07), -4.6 + 4.35 * sst(37, CUT, t) + 0.1 * sin(t * 0.3) * (1 - sst(37, 39, t)), camZ(t)], yaw: key(t, YAW) * PI / 180, pitch: key(t, PITCH) * PI / 180 }
   : { p: [2, 1.45 + 0.04 * sin(t * 0.5), 46.5 + 0.1 * (t - CUT)], yaw: (38 - 0.5 * (t - CUT)) * PI / 180, pitch: -3.2 * PI / 180 };      // then a cut: standing in the shallows, looking at the beach
 const HOPS = [[14, -4, 16], [17.5, 5, 22], [21, -2, 13], [25.5, 6, 18], [29, -6, 24], [50.5, -4, 4], [52.5, 3, 6.5], [54.5, -7, 3], [56.5, 0, 5.5], [58.5, 5, 4]];      // small fish breaking the surface: [second, x, z] ahead of the camera
 const RINGS = []; let dolUp = [0, 0, 0], camUp = false;
@@ -105,22 +106,24 @@ let simT = 0, cam = showCam(0), free = false, camV = [0, 0, 0], camSpeed = 0; co
 function place(t) { for (let i = 0; i < NFISH; i++) { const a = fishPos(i, t), b = fishPos(i, t + 0.05), d = vnorm([b[0] - a[0], b[1] - a[1], b[2] - a[2]]); fpos.set(a, i * 3); fdir.set(d, i * 3); } for (let i = 0; i < NDOL; i++) { const a = dolPos(i, t), b = dolPos(i, t + 0.05); dpos[i] = a; ddir[i] = vnorm([b[0] - a[0], b[1] - a[1], b[2] - a[2]]); } }
 function step(t, dt) {       // everything that moved during dt leaves light behind it
   place(t); placedT = t;
-  for (let i = 0; i < NFISH; i++) { const x = fpos[i * 3], y = fpos[i * 3 + 1], z = fpos[i * 3 + 2]; if (abs(x) > 42 || abs(z - 20) > 45) continue; const dx = fdir[i * 3], dy = fdir[i * 3 + 1], dz = fdir[i * 3 + 2], L = FISH[i].sz, sp = FISH[i].scout ? 1.7 : 3.3, pulse = FISH[i].scout ? 1 : 0.35 + 1.6 * sin(FISH[i].lag * 0.55 - t * 2.2) ** 4; let n = 16 * dt * pulse; n = floor(n) + (rnd() < n % 1 ? 1 : 0);
+  for (let i = 0; i < NFISH; i++) { const x = fpos[i * 3], y = fpos[i * 3 + 1], z = fpos[i * 3 + 2]; if (abs(x) > 42 || abs(z - 20) > 45) continue; const dx = fdir[i * 3], dy = fdir[i * 3 + 1], dz = fdir[i * 3 + 2], L = FISH[i].sz, sp = FISH[i].scout ? 1.7 : 3.3, pulse = FISH[i].scout ? 1 : 0.35 + 1.6 * sin(FISH[i].lag * 0.55 - t * 2.2) ** 4; let n = (FISH[i].scout ? 16 : 5) * dt * pulse; n = floor(n) + (rnd() < n % 1 ? 1 : 0);
     for (let k = 0; k < n; k++) { const b = rr(0.3, 0.7) * L; spark(x - dx * b + rr(-1, 1) * 0.03, y - dy * b + rr(-1, 1) * 0.04, z - dz * b + rr(-1, 1) * 0.03, dx * sp * 0.25 + rr(-1, 1) * 0.1, dy * sp * 0.25 + rr(-1, 1) * 0.1, dz * sp * 0.25 + rr(-1, 1) * 0.1, t - rnd() * dt, rr(0.4, 1.3), 0.006 + 0.012 * rnd() ** 3, 0.4 + 1.6 * rnd() ** 3); }
-    if (rnd() < 1.3 * dt * pulse) spark(x - dx * L * 0.6, y - dy * L * 0.6, z - dz * L * 0.6, dx * sp * 0.2, dy * sp * 0.2, dz * sp * 0.2, t, rr(0.9, 1.8), rr(0.06, 0.1), 0.028); }      // a soft one: the water itself glowing where the tail stirred it
+    if (rnd() < 0.45 * dt * pulse) spark(x - dx * L * 0.6, y - dy * L * 0.6, z - dz * L * 0.6, dx * sp * 0.2, dy * sp * 0.2, dz * sp * 0.2, t, rr(0.9, 1.8), rr(0.06, 0.1), 0.028); }      // a soft one: the water itself glowing where the tail stirred it
   for (let i = 0; i < NDOL; i++) { const on = dolOn(i, t); if (on < 0.02) continue; const p = dpos[i], d = ddir[i], rt = vnorm(cross([0, 1, 0], d)), up = cross(d, rt), beat = 0.5 + 0.5 * sin(t * 7 + i * 2), V = 6;
     const at = (b, ca, sa) => [p[0] - d[0] * b + rt[0] * ca + up[0] * sa, p[1] - d[1] * b + rt[1] * ca + up[1] * sa, p[2] - d[2] * b + rt[2] * ca + up[2] * sa];
     let n = 0 * dt * on; n = floor(n) + (rnd() < n % 1 ? 1 : 0);      // the sheath: water rubbed by the skin, travelling with the animal for a moment
     for (let k = 0; k < n; k++) { const u = rnd() ** 0.8, a = rr(0, 6.283), r = 0.04 + 0.27 * sin(clamp(u * 1.05, 0, 1) * PI) ** 0.6, q = at((u - 0.5) * 2.7, cos(a) * r, sin(a) * r); spark(q[0], q[1], q[2], d[0] * V * 0.8, d[1] * V * 0.8, d[2] * V * 0.8, t - rnd() * dt, rr(0.25, 0.45), rr(0.08, 0.13), 0.045 * (1.3 - u)); }
-    n = (420 + 380 * beat) * dt * on; n = floor(n) + (rnd() < n % 1 ? 1 : 0);      // the wake: a V opening behind the flukes
+    n = (200 + 160 * beat) * dt * on; n = floor(n) + (rnd() < n % 1 ? 1 : 0);      // the wake: a V opening behind the flukes
     for (let k = 0; k < n; k++) { const sd = rnd() < 0.5 ? -1 : 1, w = rr(0, 0.34), q = at(rr(1.25, 1.45), sd * w, rr(-0.06, 0.06)), o = sd * rr(0.25, 1.1); spark(q[0], q[1], q[2], d[0] * 1.3 + rt[0] * o, d[1] * 1.3 + rt[1] * o + rr(-0.5, 0.5) * beat, d[2] * 1.3 + rt[2] * o, t - rnd() * dt, rr(0.8, 3.2), 0.004 + 0.009 * rnd() ** 3, 0.35 + 1.8 * rnd() ** 3); }
+    for (const e of [[0.15, 0, 0.52], [-0.4, 0.5, -0.2], [-0.4, -0.5, -0.2], [1.42, 0.36, 0], [1.42, -0.36, 0], [-1.3, 0, 0]]) { let m = 130 * dt * on; m = floor(m) + (rnd() < m % 1 ? 1 : 0);      // long tails: every tip draws a thin line of light that stays hanging in the water
+      for (let k = 0; k < m; k++) { const q = at(e[0], e[1], e[2]), back = rnd() * V * dt; spark(q[0] - d[0] * back + rr(-1, 1) * 0.015, q[1] - d[1] * back + rr(-1, 1) * 0.015, q[2] - d[2] * back + rr(-1, 1) * 0.015, rr(-1, 1) * 0.04, rr(-1, 1) * 0.04 + 0.02, rr(-1, 1) * 0.04, t - rnd() * dt, rr(2.5, 6.5), 0.004 + 0.007 * rnd() ** 3, 0.5 + 1.5 * rnd() ** 3); } }
     n = 90 * dt * on; n = floor(n) + (rnd() < n % 1 ? 1 : 0);
     for (let k = 0; k < n; k++) { const sd = rnd() < 0.5 ? -1 : 1, q = at(rr(1.2, 1.5), sd * rr(0, 0.3), 0), o = sd * rr(0.2, 0.8); spark(q[0], q[1], q[2], d[0] * 1.0 + rt[0] * o, d[1] * 1.0 + rt[1] * o, d[2] * 1.0 + rt[2] * o, t, rr(1.4, 2.8), rr(0.12, 0.2), 0.02); }
     const upNow = p[1] > -0.5 && on > 0.5; if (upNow && !dolUp[i]) { RINGS.push([p[0], p[2], t, 1.6]); for (let k = 0; k < 260; k++) { const a = rr(0, 6.283), r = rr(0.1, 1.1); spark(p[0] + cos(a) * r, rr(-0.7, -0.03), p[2] + sin(a) * r, cos(a) * 0.7 + d[0], rr(-0.7, 0.1), sin(a) * 0.7 + d[2], t, rr(0.5, 1.6), 0.004 + 0.009 * rnd() ** 3, 0.4 + 1.6 * rnd() ** 3); } } dolUp[i] = upNow; }
   for (const h of HOPS) if (t >= h[0] && t - dt < h[0]) RINGS.push([cam.p[0] + h[1], cam.p[2] + h[2], h[0], 0.9]);
-  { const upNow = cam.p[1] > -0.35; if (upNow && !camUp) { RINGS.push([cam.p[0], cam.p[2], t, 1.5]); for (let k = 0; k < 500; k++) { const a = rr(0, 6.283), r = rr(0.2, 1.6); spark(cam.p[0] + cos(a) * r, rr(-0.9, -0.05), cam.p[2] + sin(a) * r, cos(a) * 0.6, rr(-0.6, 0.1), sin(a) * 0.6, t, rr(0.5, 1.5), 0.006 + 0.014 * rnd() ** 3, 0.4 + 1.6 * rnd() ** 3); } } camUp = upNow; }
+  { const upNow = cam.p[1] > -0.35; if (free && upNow && !camUp) { RINGS.push([cam.p[0], cam.p[2], t, 1.5]); for (let k = 0; k < 500; k++) { const a = rr(0, 6.283), r = rr(0.2, 1.6); spark(cam.p[0] + cos(a) * r, rr(-0.9, -0.05), cam.p[2] + sin(a) * r, cos(a) * 0.6, rr(-0.6, 0.1), sin(a) * 0.6, t, rr(0.5, 1.5), 0.006 + 0.014 * rnd() ** 3, 0.4 + 1.6 * rnd() ** 3); } } camUp = upNow; }
   while (RINGS.length > 6) RINGS.shift();
-  if (camSpeed > 0.12 && cam.p[1] < -0.3) { let n = min(camSpeed, 6) * 1150 * dt; n = floor(n) + (rnd() < n % 1 ? 1 : 0); const v = vnorm(camV), rt = vnorm(cross([0, 1, 0.01], v)), up = cross(v, rt);      // your own body pushing through the water
+  if (free && camSpeed > 0.12 && cam.p[1] < -0.3) { let n = min(camSpeed, 6) * 1150 * dt; n = floor(n) + (rnd() < n % 1 ? 1 : 0); const v = vnorm(camV), rt = vnorm(cross([0, 1, 0.01], v)), up = cross(v, rt);      // your own body pushing through the water
     for (let k = 0; k < n; k += 9) { const a = rr(0, 6.283), far = rnd() < 0.2, r = far ? rr(0.15, 0.9) : rr(0.55, 1.7), f = far ? rr(2.4, 4.5) : rr(0.5, 2.2), x = cam.p[0] + v[0] * f + (rt[0] * cos(a) + up[0] * sin(a)) * r, y = cam.p[1] + v[1] * f + (rt[1] * cos(a) + up[1] * sin(a)) * r - 0.15, z = cam.p[2] + v[2] * f + (rt[2] * cos(a) + up[2] * sin(a)) * r, life = rr(0.28, 0.6), br = 0.5 + 1.4 * rnd() ** 2;
       for (let j = 0; j < 9; j++) { const g = () => (rnd() + rnd() + rnd() - 1.5) * 0.2; spark(x + g(), y + g(), z + g(), v[0] * 0.3 + rr(-1, 1) * 0.22, v[1] * 0.3 + rr(-1, 1) * 0.22, v[2] * 0.3 + rr(-1, 1) * 0.22, t, life * rr(0.6, 1.2), 0.0035 + 0.003 * rnd() ** 3, br * (0.4 + 1.4 * rnd() ** 2)); }
  } }
@@ -335,9 +338,9 @@ function render(t) {
   const f = [sin(cam.yaw) * cos(cam.pitch), sin(cam.pitch), cos(cam.yaw) * cos(cam.pitch)], r = vnorm(cross(f, [0, 1, 0])), up = cross(r, f), p = cam.p;
   const view = [r[0], up[0], -f[0], 0, r[1], up[1], -f[1], 0, r[2], up[2], -f[2], 0, -(r[0] * p[0] + r[1] * p[1] + r[2] * p[2]), -(up[0] * p[0] + up[1] * p[1] + up[2] * p[2]), f[0] * p[0] + f[1] * p[1] + f[2] * p[2], 1];
   UD.set(mul(persp(FOVY, W / H, 0.08, 400), view), 0); UD.set([...p, t], 16); UD.set([...r, Math.tan(FOVY / 2)], 20); UD.set([...up, W / H], 24); UD.set([...f, camSpeed], 28); UD.set([W, H, 1 / W, 1 / H], 32);
-  UD.set([0, 1, 0, free ? 1 : sst(12, 13.2, t)], 36); for (let k = 0; k < 6; k++) UD.set(RINGS[k] || [0, 0, 0, 0], 64 + k * 4);
+  UD.set([0, 1, 0, free ? 1 : sst(9.6, 10.8, t)], 36); for (let k = 0; k < 6; k++) UD.set(RINGS[k] || [0, 0, 0, 0], 64 + k * 4);
   // lights the sea floor gets from the glowing crowd
-  const sOn = lag => { const s = (t + 0.45) * 2.0 - lag, c = schoolC(s, t); return [...c, 2.4 * sst(0, 8, s) * sst(82, 70, s)]; }; UD.set(sOn(3), 40); UD.set(sOn(9), 44); UD.set(sOn(15), 48);
+  const sOn = lag => { const s = (t + 0.45) * 2.0 - lag, c = schoolC(s, t); return [...c, 2.4 * sst(0, 8, s) * sst(82, 70, s)]; }; UD.set(sOn(1.5), 40); UD.set(sOn(3.5), 44); UD.set(sOn(5.5), 48);
   for (let i = 0; i < NDOL; i++) UD.set([...dpos[i], 2.4 * dolOn(i, t)], 52 + i * 4);
   device.queue.writeBuffer(ubuf, 0, UD);
   let o = 0; const inst = (p, s, d, ph, glow, kind, sd) => { ID.set([p[0], p[1], p[2], s, d[0], d[1], d[2], ph, glow, kind, sd, 0], o * 12); o++; };
@@ -358,7 +361,7 @@ function render(t) {
   ps = enc.beginRenderPass({ colorAttachments: [{ view: ctx.getCurrentTexture().createView(), loadOp: 'clear', storeOp: 'store' }] }); ps.setPipeline(pOut); ps.setBindGroup(0, outBG); ps.draw(3); ps.end();
   device.queue.submit([enc.finish()]);
 }
-function overlay(t) { $('fade').style.opacity = free ? 0 : max(1 - sst(0, 1.0, t), sst(DUR - 3, DUR - 0.5, t), clamp(1.15 - abs(t - CUT) / 0.45, 0, 1), clamp(1.15 - abs(t - IN) / 0.45, 0, 1)); $('title').style.opacity = !free && t > 50.5 && t < 60 ? 1 : 0; $('note').style.opacity = !free && t > 53.5 && t < 61.5 ? 1 : 0; }
+function overlay(t) { $('fade').style.opacity = free ? 0 : max(1 - sst(0, 1.0, t), sst(DUR - 3, DUR - 0.5, t), clamp(1.15 - abs(t - CUT) / 0.45, 0, 1), clamp(1.15 - abs(t - IN) / 0.45, 0, 1)); $('title').style.opacity = !free && t > 46.5 && t < 56.5 ? 1 : 0; $('note').style.opacity = !free && t > 49.5 && t < 57.5 ? 1 : 0; }
 
 // ---------- running it ----------
 const keys = {}; let last = 0, T = 0, frames = 0, fpsT = 0;
