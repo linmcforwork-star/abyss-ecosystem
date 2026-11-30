@@ -27,7 +27,7 @@ const $ = id => document.getElementById(id);
 const Q = new URLSearchParams(location.search), SHOT = Q.has('shot');
 function fail(m) { const e = $('err'); e.style.display = 'grid'; e.textContent = m; throw new Error(m); }
 if (!navigator.gpu) fail('这个浏览器不支持 WebGPU，请用新版 Chrome / Edge / Safari 打开。');
-const adapter = await navigator.gpu.requestAdapter(); if (!adapter) fail('没有找到可用的显卡。');
+const adapter = await navigator.gpu.requestAdapter({ powerPreference: 'high-performance' }); if (!adapter) fail('没有找到可用的显卡。');
 const device = await adapter.requestDevice();
 const cv = $('c'), ctx = cv.getContext('webgpu'), FMT = navigator.gpu.getPreferredCanvasFormat();
 ctx.configure({ device, format: FMT, alphaMode: 'opaque' });
@@ -81,32 +81,32 @@ Mesh.prototype.tube = function (P, R, U, ao, S = 5) {
 function meshStag(sd, o) {      // branching Acropora: staghorn thickets, bushy heads, fat fingers
   seed = sd; const M = new Mesh(), BR = []; M.S = []; let top = 0.01, wide = 0.01;
   const grow = (p, d, len, r, depth) => { const D = o.depth, e = vnorm([d[0] + rr(-1, 1) * 0.2, d[1] + rr(-1, 1) * 0.1 + 0.08, d[2] + rr(-1, 1) * 0.2]), p1 = [p[0] + d[0] * len * 0.5, p[1] + d[1] * len * 0.5, p[2] + d[2] * len * 0.5], p2 = [p1[0] + e[0] * len * 0.5, p1[1] + e[1] * len * 0.5, p1[2] + e[2] * len * 0.5], last = depth === 0, u0 = (D - depth) / (D + 1), u1 = (D - depth + 1) / (D + 1);
-    BR.push([[p, p1, p2], [r, r * 0.86, r * (last ? 0.55 : 0.72)], [u0, (u0 + u1) / 2, last ? 1 : u1]]); top = max(top, p2[1]); wide = max(wide, Math.hypot(p2[0], p2[2]));
+    BR.push([[p, p1, p2], [r, r * 0.93, r * (last ? (o.tip || 0.55) : 0.86)], [u0, (u0 + u1) / 2, last ? 1 : u1]]); top = max(top, p2[1]); wide = max(wide, Math.hypot(p2[0], p2[2]));
     const x = vnorm(cross(e, [0.3, 0.2, 0.9])), y = cross(e, x);
     if (depth <= 1) { M.S.push([p2, e]); const a = rr(0, 6.283), n = [x[0] * cos(a) + y[0] * sin(a), x[1] * cos(a) + y[1] * sin(a), x[2] * cos(a) + y[2] * sin(a)]; M.S.push([[p1[0] + n[0] * r, p1[1] + n[1] * r, p1[2] + n[2] * r], n]); }
     if (last) return;
     const n = rnd() < o.three ? 3 : 2, ph = rr(0, 6.283);
-    for (let k = 0; k < n; k++) { const a = ph + k * 6.283 / n + rr(-0.4, 0.4), s = o.spread * rr(0.7, 1.3), c = vnorm([e[0] + (x[0] * cos(a) + y[0] * sin(a)) * s, e[1] + (x[1] * cos(a) + y[1] * sin(a)) * s + o.upb, e[2] + (x[2] * cos(a) + y[2] * sin(a)) * s]); grow(p2, c, len * o.shrink * rr(0.8, 1.15), r * 0.74, depth - 1); } };
-  for (let k = 0; k < o.trunks; k++) { const a = k / o.trunks * 6.283 + rr(-0.3, 0.3), lean = o.lean * rr(0.45, 1.2); grow([cos(a) * 0.07, -0.05, sin(a) * 0.07], vnorm([cos(a) * lean, 1, sin(a) * lean]), o.len * rr(0.85, 1.2), o.rad, o.depth); }
+    for (let k = 0; k < n; k++) { const a = ph + k * 6.283 / n + rr(-0.4, 0.4), s = o.spread * rr(0.7, 1.3), c = vnorm([e[0] + (x[0] * cos(a) + y[0] * sin(a)) * s, e[1] + (x[1] * cos(a) + y[1] * sin(a)) * s + o.upb, e[2] + (x[2] * cos(a) + y[2] * sin(a)) * s]); grow(p2, c, len * o.shrink * rr(0.8, 1.15), r * (o.taper || 0.74), depth - 1); } };
+  for (let k = 0; k < o.trunks; k++) { const a = k / o.trunks * 6.283 + rr(-0.3, 0.3), lean = o.lean * rr(0.45, 1.2); { const bq = (o.base || 0.07) * sqrt(rnd()), ba = rr(0, 6.283); grow([cos(ba) * bq, -0.05, sin(ba) * bq], vnorm([cos(a) * lean, 1, sin(a) * lean]), o.len * rr(0.85, 1.2), o.rad, o.depth); } }
   const ao = p => clamp(0.12 + 0.88 * (0.6 * p[1] / top + 0.4 * Math.hypot(p[0], p[2]) / wide), 0, 1);
   for (const [P, R, U] of BR) M.tube(P, R, U, ao, o.sides || 5); M.top = top; M.wide = wide; return M;
 }
-function meshTable(sd) {       // table Acropora: a thick plate on a short stalk, its top crowded with little upright branchlets
-  seed = sd; const M = new Mesh(); M.S = []; M.tube([[0, -0.05, 0], [0.03, 0.22, 0.02], [0.04, 0.46, 0]], [0.2, 0.13, 0.24], [0.1, 0.1, 0.1], () => 0.25, 7);
-  const A = 30, Rn = 8, b = M.v.length / 8, rim = th => 0.78 + 0.36 * vn2(cos(th) * 1.3 + sd, sin(th) * 1.3 + sd), yTop = (x, z, f) => 0.5 + 0.07 * (1 - f * f) + 0.035 * vn2(x * 3 + sd, z * 3) + 0.06 * x;
-  for (let j = 0; j <= Rn; j++) for (let i = 0; i < A; i++) { const th = i / A * 6.283, f = j / Rn, R = rim(th) * f, x = cos(th) * R, z = sin(th) * R, y = yTop(x, z, f); M.vert([x, y, z], vnorm([cos(th) * 0.25 * f, 1, sin(th) * 0.25 * f]), 1, 0.3 + 0.55 * f ** 4); M.vert([x, y - 0.03 - 0.08 * (1 - f), z], [0, -1, 0], 0.1, 0.05); }
-  for (let j = 0; j < Rn; j++) for (let i = 0; i < A; i++) { const a = b + (j * A + i) * 2, c = b + (j * A + (i + 1) % A) * 2, a2 = a + A * 2, c2 = c + A * 2; M.i.push(a, c, a2, c, c2, a2, a + 1, a2 + 1, c + 1, c + 1, a2 + 1, c2 + 1); }
-  for (let i = 0; i < A; i++) { const a = b + (Rn * A + i) * 2, c = b + (Rn * A + (i + 1) % A) * 2; M.i.push(a, a + 1, c, c, a + 1, c + 1); }
-  for (let k = 0; k < 340; k++) { const th = rr(0, 6.283), f = sqrt(rnd()) * 0.97, R = rim(th) * f, x = cos(th) * R, z = sin(th) * R, y = yTop(x, z, f) - 0.005, h = rr(0.035, 0.08) * (1.15 - 0.5 * f), w = 0.017, out = [cos(th) * 0.5 * f, 1, sin(th) * 0.5 * f], tip = [x + out[0] * h * 0.5, y + h, z + out[2] * h * 0.5], q = M.v.length / 8;
-    for (let m = 0; m < 3; m++) { const a = m * 2.094 + th; M.vert([x + cos(a) * w, y, z + sin(a) * w], vnorm([cos(a), 0.5, sin(a)]), 1, 0.5); } M.vert(tip, vnorm(out), 1, 1); M.i.push(q, q + 1, q + 3, q + 1, q + 2, q + 3, q + 2, q, q + 3); M.S.push([tip, [0, 1, 0]]); }
-  M.top = 0.6; M.wide = 1; return M;
+function meshTable(sd) {       // table Acropora: thin plates in tiers on a short stalk, their tops crowded with tiny upright branchlets
+  seed = sd; const M = new Mesh(); M.S = []; M.tube([[0, -0.05, 0], [0.03, 0.2, 0.02], [0.04, 0.44, 0]], [0.15, 0.09, 0.16], [0.1, 0.1, 0.1], () => 0.25, 7);
+  const plate = (cx, cy, cz, K, nub) => { const A = 30, Rn = 8, b = M.v.length / 8, o = rr(0, 9), rim = th => K * (0.78 + 0.36 * vn2(cos(th) * 1.3 + sd + o, sin(th) * 1.3 + sd)), yTop = (x, z, f) => cy + 0.05 * K * (1 - f * f) + 0.03 * vn2(x * 3 + sd, z * 3 + o) + 0.05 * x;
+    for (let j = 0; j <= Rn; j++) for (let i = 0; i < A; i++) { const th = i / A * 6.283, f = j / Rn, R = rim(th) * f, x = cos(th) * R, z = sin(th) * R, y = yTop(x, z, f); M.vert([cx + x, y, cz + z], vnorm([cos(th) * 0.25 * f, 1, sin(th) * 0.25 * f]), 1, 0.3 + 0.55 * f ** 4); M.vert([cx + x, y - 0.012 - 0.06 * (1 - f) ** 2, cz + z], [0, -1, 0], 0.1, 0.05); }
+    for (let j = 0; j < Rn; j++) for (let i = 0; i < A; i++) { const a = b + (j * A + i) * 2, c = b + (j * A + (i + 1) % A) * 2, a2 = a + A * 2, c2 = c + A * 2; M.i.push(a, c, a2, c, c2, a2, a + 1, a2 + 1, c + 1, c + 1, a2 + 1, c2 + 1); }
+    for (let i = 0; i < A; i++) { const a = b + (Rn * A + i) * 2, c = b + (Rn * A + (i + 1) % A) * 2; M.i.push(a, a + 1, c, c, a + 1, c + 1); }
+    for (let k = 0; k < nub; k++) { const th = rr(0, 6.283), f = sqrt(rnd()) * 0.98, R = rim(th) * f, x = cos(th) * R, z = sin(th) * R, y = yTop(x, z, f) - 0.004, h = rr(0.02, 0.05) * (1.15 - 0.5 * f), w = 0.011, out = [cos(th) * 0.5 * f, 1, sin(th) * 0.5 * f], tip = [cx + x + out[0] * h * 0.5, y + h, cz + z + out[2] * h * 0.5], q = M.v.length / 8;
+      for (let m = 0; m < 3; m++) { const a = m * 2.094 + th; M.vert([cx + x + cos(a) * w, y, cz + z + sin(a) * w], vnorm([cos(a), 0.5, sin(a)]), 1, 0.5); } M.vert(tip, vnorm(out), 1, 1); M.i.push(q, q + 1, q + 3, q + 1, q + 2, q + 3, q + 2, q, q + 3); M.S.push([tip, [0, 1, 0]]); } };
+  plate(0, 0.5, 0, 1, 700); plate(0.42, 0.33, 0.3, 0.55, 220); plate(-0.38, 0.24, -0.3, 0.45, 160); M.top = 0.6; M.wide = 1; return M;
 }
 function meshBrain(sd) {       // a brain coral: a low boulder; its meanders are drawn in the shader
   const M = new Mesh(), A = 30, B = 11; M.S = []; seed = sd;
   for (let j = 0; j <= B; j++) for (let i = 0; i < A; i++) { const th = i / A * 6.283, ph = -0.14 + (j / B) * (PI / 2 + 0.14), d = [cos(th) * cos(ph), sin(ph), sin(th) * cos(ph)], r = 0.84 + 0.32 * fbm2(d[0] * 1.5 + sd + d[1], d[2] * 1.5 + sd), p = [d[0] * r, d[1] * r * 0.8, d[2] * r]; M.vert(p, d, 0.3 + 0.7 * max(sin(ph), 0), 0.5); if (ph > 0.12 && rnd() < 0.8) M.S.push([p, d]); }
   for (let j = 0; j < B; j++) for (let i = 0; i < A; i++) { const a = j * A + i, c = j * A + (i + 1) % A; M.i.push(a, c, a + A, c, c + A, a + A); } M.top = 0.8; M.wide = 1; return M;
 }
-const STAG = { trunks: 10, depth: 4, len: 0.33, rad: 0.05, spread: 0.6, upb: 0.3, shrink: 0.8, three: 0.45, lean: 0.75 }, OPEN = { trunks: 4, depth: 3, len: 0.46, rad: 0.05, spread: 0.7, upb: 0.15, shrink: 0.82, three: 0.2, lean: 0.9 }, BUSH = { trunks: 9, depth: 3, len: 0.2, rad: 0.04, spread: 0.5, upb: 0.5, shrink: 0.85, three: 0.5, lean: 1.1 }, FING = { trunks: 7, depth: 2, len: 0.22, rad: 0.075, spread: 0.5, upb: 0.4, shrink: 0.8, three: 0.3, lean: 0.8, sides: 6 };
+const STAG = { trunks: 14, depth: 3, len: 0.36, rad: 0.062, spread: 0.6, upb: 0.35, shrink: 0.78, three: 0.4, lean: 0.6, base: 0.42, taper: 0.84, tip: 0.8, sides: 6 }, OPEN = { trunks: 7, depth: 3, len: 0.44, rad: 0.06, spread: 0.7, upb: 0.2, shrink: 0.8, three: 0.25, lean: 0.9, base: 0.3, taper: 0.84, tip: 0.8, sides: 6 }, BUSH = { trunks: 9, depth: 3, len: 0.2, rad: 0.04, spread: 0.5, upb: 0.5, shrink: 0.85, three: 0.5, lean: 1.1 }, FING = { trunks: 7, depth: 2, len: 0.22, rad: 0.075, spread: 0.5, upb: 0.4, shrink: 0.8, three: 0.3, lean: 0.8, sides: 6 };
 // mesh table: 0 fish, 1 ground, 2-3 fans, 4 whip, 5-6 boulders, 7-8 staghorn, 9 open staghorn, 10-11 bush, 12 fingers, 13-14 table, 15 brain
 const MESHES = [meshFish(), meshGround(), meshFan(3), meshFan(8), meshWhip(4), meshBoulder(1), meshBoulder(5), meshStag(31, STAG), meshStag(47, STAG), meshStag(12, OPEN), meshStag(5, BUSH), meshStag(77, BUSH), meshStag(9, FING), meshTable(2), meshTable(6), meshBrain(4)], DRAW = []; let nV = 0, nI = 0; for (const m of MESHES) { DRAW.push({ base: nV, first: nI, count: m.i.length, rows: [] }); nV += m.v.length / 8; nI += m.i.length; }
 const VB = new Float32Array(nV * 8), IB = new Uint32Array(nI); { let v = 0, i = 0; for (const m of MESHES) { VB.set(m.v, v * 8); IB.set(m.i, i); v += m.v.length / 8; i += m.i.length; } }
@@ -114,7 +114,7 @@ const VB = new Float32Array(nV * 8), IB = new Uint32Array(nI); { let v = 0, i = 
 // ---------- laying the reef out: a few big colonies picked by hand where the camera looks, the rest filled in around them ----------
 const DUR = 54, HERO = [-0.5, 8.6], CORALS = [], taken = [];
 const KIND = m => m >= 15 ? 6 : m >= 13 ? 5 : 4, FOOT = m => m >= 13 ? 0.95 : m >= 12 ? 0.5 : m >= 10 ? 0.6 : 0.62, EGGS = m => m >= 15 ? 1500 : m >= 13 ? 3800 : m >= 12 ? 1400 : m >= 10 ? 2400 : 3200;
-function addCoral(m, x, z, s, ya, sd, t0) { const d = Math.hypot(x - HERO[0], z - HERO[1]); CORALS.push({ m, x, y: hgt(x, z) - 0.03 * s, z, s, ya, sd, t0: t0 ?? 15 + 0.6 * d + rr(0, 3.5), dur: rr(7, 11), N: EGGS(m) * s * s * (d < 9 ? 1 : 0.5) }); taken.push([x, z, FOOT(m) * s]); }
+function addCoral(m, x, z, s, ya, sd, t0) { const d = Math.hypot(x - HERO[0], z - HERO[1]); CORALS.push({ m, x, y: hgt(x, z) - 0.03 * s, z, s, ya, sd, t0: t0 ?? 15 + 0.6 * d + rr(0, 1.5), dur: rr(7, 11), N: EGGS(m) * s * s * (d < 9 ? 1 : 0.5) }); taken.push([x, z, FOOT(m) * s]); }
 const free2 = (x, z, r) => taken.every(q => Math.hypot(x - q[0], z - q[1]) > (r + q[2]) * 0.72) && !(x > -0.9 && x < 3.2 && z < 6.3);      // nothing overlaps, and the camera's own lane stays empty
 seed = 21;
 addCoral(7, -0.5, 8.6, 1.3, 0.4, 0.165, 13); addCoral(13, 2.5, 10.4, 1.15, 1.0, 0.92, 17); addCoral(15, -2.7, 7.4, 0.75, 0.3, 0.62, 19); addCoral(10, 1.5, 7.5, 0.9, 2.0, 0.34, 16); addCoral(9, -3.4, 11.4, 1.5, 4.0, 0.05, 18); addCoral(14, -0.4, 13.2, 1.5, 2.5, 0.48, 20); addCoral(8, 4.6, 8.2, 1.1, 5.1, 0.76, 18.5); addCoral(12, -1.9, 6.1, 0.7, 1.2, 0.71, 17.5); addCoral(11, 3.6, 6.9, 0.75, 0.5, 0.2, 19.5); addCoral(15, 0.9, 11.2, 1.0, 1.7, 0.16, 21);
@@ -132,23 +132,23 @@ const NFISH = 34, FISH = []; seed = 11; for (let i = 0; i < NFISH; i++) FISH.pus
 function fishPos(i, t) { const F = FISH[i], a = F.a0 + F.w * t + 0.5 * sin(t * F.f[0] + F.p[0]), r = F.r + 0.7 * sin(t * F.f[1] + F.p[1]) + 16 * (1 - sst(F.t0, F.t0 + 7, t)); return [0.5 + cos(a) * r, F.y + 0.4 * sin(t * F.f[2] + F.p[2]), 10 + sin(a) * r * 0.8]; }
 function cr(K, t) { let k = 0; while (k < K.length - 2 && t > K[k + 1][0]) k++; const a = K[max(k - 1, 0)], b = K[k], c = K[k + 1], d = K[min(k + 2, K.length - 1)], f = clamp((t - b[0]) / (c[0] - b[0]), 0, 1), o = []; for (let m = 1; m < b.length; m++) { const ta = (c[m] - a[m]) / (c[0] - a[0]) * (c[0] - b[0]), tb = (d[m] - b[m]) / (d[0] - b[0]) * (c[0] - b[0]), f2 = f * f, f3 = f2 * f; o.push((2 * f3 - 3 * f2 + 1) * b[m] + (f3 - 2 * f2 + f) * ta + (-2 * f3 + 3 * f2) * c[m] + (f3 - f2) * tb); } return o; }
 // one unbroken move: arrive over the sand, lean in to the staghorn as its polyps fill, drift back as it lets go, then follow the snow up to the moon
-const CAM = [[0, 1.8, -3.4, 1.0, 0, -3.9, 9], [7, 1.2, -3.5, 3.6, -0.2, -3.7, 9], [13, 0.35, -3.25, 6.9, -0.5, -3.3, 8.6], [20, 0.6, -3.2, 6.3, -0.4, -2.7, 8.8], [28, 1.4, -3.3, 3.8, -0.2, -2.2, 9.5], [36, 1.2, -3.3, 3.4, 0.2, 0.0, 8.0], [44, 1.0, -3.0, 3.6, 0.6, 0.0, 5.6], [54, 1.0, -2.8, 3.8, 0.7, 0.0, 5.4]];
+const CAM = [[0, 1.8, -3.4, 1.0, -0.5, -3.7, 8.6], [7, 1.2, -3.5, 3.6, -0.5, -3.7, 8.6], [13, 0.35, -3.25, 6.9, -0.5, -2.9, 8.6], [20, 0.7, -3.2, 6.0, -0.4, -2.5, 9], [28, 1.6, -2.9, 1.2, 0, -2.4, 10], [33, 1.4, -3.1, 2.0, 0.1, -1.0, 8.5], [39, 1.0, -3.0, 3.6, 0.0, 0, 5.0], [54, 1.0, -2.2, 3.9, 0.0, 0, 5.0]];
 function showCam(t) { const q = cr(CAM, t), f = vnorm([q[3] - q[0], q[4] - q[1], q[5] - q[2]]); return { p: [q[0], q[1] + 0.03 * sin(t * 0.6), q[2]], yaw: atan2(f[0], f[2]), pitch: Math.asin(f[1]) }; }
 
 // ---------- bundles: a ring of long-lived points, written as they are born ----------
-const NP = 1 << 17, PF = 12, PD = new Float32Array(NP * PF); let ph = 0, pDirty0 = 0, pCount = 0;
-function spark(x, y, z, vx, vy, vz, born, life, size, bright, kind = 0) { const o = ph * PF; PD[o] = x; PD[o + 1] = y; PD[o + 2] = z; PD[o + 3] = born; PD[o + 4] = vx; PD[o + 5] = vy; PD[o + 6] = vz; PD[o + 7] = life; PD[o + 8] = size; PD[o + 9] = bright; PD[o + 10] = rnd(); PD[o + 11] = kind; ph = (ph + 1) % NP; pCount++; }
+const NP = 1 << 17, PF = 12, PD = new Float32Array(NP * PF); let ph = 0, pDirty0 = 0, pCount = 0, pTotal = 0;
+function spark(x, y, z, vx, vy, vz, born, life, size, bright, kind = 0) { const o = ph * PF; PD[o] = x; PD[o + 1] = y; PD[o + 2] = z; PD[o + 3] = born; PD[o + 4] = vx; PD[o + 5] = vy; PD[o + 6] = vz; PD[o + 7] = life; PD[o + 8] = size; PD[o + 9] = bright; PD[o + 10] = rnd(); PD[o + 11] = kind; ph = (ph + 1) % NP; pCount++; pTotal++; }
 let simT = 0, cam = showCam(0), free = false, camV = [0, 0, 0], camSpeed = 0; const fpos = new Float32Array(NFISH * 3), fdir = new Float32Array(NFISH * 3);
 function place(t) { for (let i = 0; i < NFISH; i++) { const a = fishPos(i, t), b = fishPos(i, t + 0.05), d = vnorm([b[0] - a[0], b[1] - a[1], b[2] - a[2]]); fpos.set(a, i * 3); fdir.set(d, i * 3); } }
-const relOf = (c, t) => sst(c.t0, c.t0 + c.dur, t);
+const relOf = (c, t) => { const f = clamp((t - c.t0) / c.dur, 0, 1); return f * f * (3 - 2 * f) * (0.35 + 0.65 * f); };
 function step(t, dt) {       // every colony lets its bundles go in pulses, a wave that spreads outward from the first one
-  for (const c of CORALS) { const dr = relOf(c, t) - relOf(c, t - dt) + 0.012 * (sst(c.t0 - 2.5, c.t0, t) - sst(c.t0 - 2.5, c.t0, t - dt)); if (dr <= 0) continue;
+  for (const c of CORALS) { const dr = relOf(c, t) - relOf(c, t - dt) + 0.02 * (sst(c.t0 - 4, c.t0, t) - sst(c.t0 - 4, c.t0, t - dt)); if (dr <= 0) continue;
     const S = MESHES[c.m].S, dx = sin(c.ya), dz = cos(c.ya), W = (p, k) => [(dz * p[0] + dx * p[2]) * k, p[1] * k, (-dx * p[0] + dz * p[2]) * k];
     let n = c.N * dr * (0.35 + 1.3 * sin(t * 1.9 + c.sd * 40) ** 2); n = floor(n) + (rnd() < n % 1 ? 1 : 0);
-    for (let k = 0; k < n; k++) { const s = S[floor(rnd() * S.length)], p = W(s[0], c.s), nn = W(s[1], 1), o = rr(0.03, 0.14); spark(c.x + p[0] + nn[0] * 0.012, c.y + p[1] + nn[1] * 0.012, c.z + p[2] + nn[2] * 0.012, nn[0] * o, 0.1 + 0.32 * rnd() ** 1.4, nn[2] * o, t - rnd() * dt, 60, 0.0075 + 0.006 * rnd(), rr(0.7, 1.3)); }
-    if (KIND(c.m) === 6 || c.sd > 0.7) { let m = 16 * dt * (dr > 0 ? 1 : 0) * sst(c.t0, c.t0 + 1.5, t); m = floor(m) + (rnd() < m % 1 ? 1 : 0); for (let k = 0; k < m; k++) { const s = S[floor(rnd() * S.length)], p = W(s[0], c.s); spark(c.x + p[0], c.y + p[1], c.z + p[2], rr(-0.02, 0.02), rr(0.08, 0.15), rr(-0.02, 0.02), t, rr(7, 12), rr(0.07, 0.12), 0.05, 1); } } }      // some colonies give off sperm instead: a slow milky smoke
+    for (let k = 0; k < n; k++) { const s = S[floor(rnd() * S.length)], p = W(s[0], c.s), nn = W(s[1], 1), o = rr(0.01, 0.05); spark(c.x + p[0] + nn[0] * 0.012, c.y + p[1] + nn[1] * 0.012, c.z + p[2] + nn[2] * 0.012, nn[0] * o, 0.1 + 0.32 * rnd() ** 1.4, nn[2] * o, t - rnd() * dt, 60, 0.0075 + 0.006 * rnd(), rr(0.7, 1.3)); }
+    if (KIND(c.m) === 6 || c.sd > 0.7) { let m = 10 * dt * (dr > 0 ? 1 : 0) * sst(c.t0, c.t0 + 1.5, t); m = floor(m) + (rnd() < m % 1 ? 1 : 0); for (let k = 0; k < m; k++) { const s = S[floor(rnd() * S.length)], p = W(s[0], c.s); spark(c.x + p[0], c.y + p[1], c.z + p[2], rr(-0.02, 0.02), rr(0.08, 0.15), rr(-0.02, 0.02), t, rr(7, 12), rr(0.07, 0.12), 0.045, 1); } } }      // some colonies give off sperm instead: a slow milky smoke
 }
-function reset() { PD.fill(0); for (let i = 0; i < NP; i++) PD[i * PF + 3] = -1e3; ph = 0; pCount = NP; pDirty0 = 0; simT = 0; seed = 99; }
+function reset() { PD.fill(0); for (let i = 0; i < NP; i++) PD[i * PF + 3] = -1e3; ph = 0; pCount = NP; pDirty0 = 0; simT = 0; seed = 99; pTotal = 0; }
 reset();
 
 // ---------- GPU ----------
@@ -165,7 +165,7 @@ fn vn(p: vec3f) -> f32 { let i = floor(p); let f = fract(p); let w = f * f * (3.
 fn bg(v: vec3f) -> vec3f { return mix(vec3f(0.0015, 0.004, 0.013), vec3f(0.005, 0.014, 0.036), smoothstep(-0.4, 1.0, v.y)); }
 // moonlight comes down through the moving surface in soft shafts; everything in the water is lit by this one function
 fn shaft(wp: vec3f, t: f32) -> f32 { let s = wp.xz - u.moon.xz / u.moon.y * wp.y; let a = tn(vec3f(s * 0.33 + t * 0.03, t * 0.05)); let b = tn(vec3f(s * 0.61 - t * 0.025 + 7.0, t * 0.07 + 3.0)); return pow(clamp(1.0 - abs(a - b) * 1.5, 0.0, 1.0), 3.0) * (0.35 + 1.3 * tn(vec3f(s * 0.12, t * 0.02 + 5.0))); }
-fn rays(ro: vec3f, v: vec3f, d: f32, t: f32, dz: f32) -> vec3f { var s = 0.0; let L = min(d, 24.0); for (var i = 0; i < 8; i++) { let x = (f32(i) + dz) / 8.0 * L; let p = ro + v * x; if (p.y < -0.05) { s += shaft(p, t) * exp(-x * SIG) * exp(p.y * 0.16); } } return vec3f(0.2, 0.42, 0.8) * s * L / 8.0 * 0.016 * u.moon.w; }
+fn rays(ro: vec3f, v: vec3f, d: f32, t: f32, dz: f32) -> vec3f { var s = 0.0; let L = min(d, 24.0); for (var i = 0; i < 6; i++) { let x = (f32(i) + dz) / 6.0 * L; let p = ro + v * x; if (p.y < -0.05) { s += shaft(p, t) * exp(-x * SIG) * exp(p.y * 0.16); } } return vec3f(0.2, 0.42, 0.8) * s * L / 6.0 * 0.016 * u.moon.w; }
 fn fog(c: vec3f, v: vec3f, d: f32, t: f32, dz: f32) -> vec3f { let f = exp(-d * SIG); return c * f + bg(v) * (1.0 - f) + rays(u.cam.xyz, v, d, t, dz); }
 fn dith(p: vec2f) -> f32 { return fract(sin(dot(p, vec2f(12.9898, 78.233))) * 43758.5453); }
 `;
@@ -184,24 +184,27 @@ struct VO { @builtin(position) pos: vec4f, @location(0) wp: vec3f, @location(1) 
     let sd = i.misc.z; let tip = i.uv.x; let ao = i.uv.y; let pi = floor(fract(sd * 7.31) * 6.0);
     var base = vec3f(0.55, 0.38, 0.22); var tipc = vec3f(0.9, 0.8, 0.62);
     if (pi > 4.5) { base = vec3f(0.45, 0.33, 0.6); tipc = vec3f(0.85, 0.75, 1.0); } else if (pi > 3.5) { base = vec3f(0.62, 0.5, 0.16); tipc = vec3f(1.0, 0.92, 0.6); } else if (pi > 2.5) { base = vec3f(0.24, 0.46, 0.26); tipc = vec3f(0.7, 0.9, 0.6); } else if (pi > 1.5) { base = vec3f(0.66, 0.28, 0.4); tipc = vec3f(1.0, 0.7, 0.78); } else if (pi > 0.5) { base = vec3f(0.22, 0.26, 0.62); tipc = vec3f(0.55, 0.65, 1.0); }
-    var alb = mix(base, tipc, pow(tip, 2.5)); var dots = smoothstep(0.15, 0.4, tip);
-    if (k > 5.5) { let m = abs(2.0 * tn(i.lp * 5.5 + sd * 9.0) - 1.0); let m2 = abs(2.0 * tn(i.lp * 5.5 + vec3f(4.1, 1.7, 9.2) + sd * 9.0) - 1.0); alb = mix(base * 0.4, mix(base, tipc, 0.4), smoothstep(0.0, 0.22, min(m, m2))); dots = 1.0; }
+    if (k > 4.5 && k < 5.5) { base = mix(vec3f(0.5, 0.4, 0.27), vec3f(0.4, 0.42, 0.26), fract(sd * 3.3)); tipc = vec3f(0.9, 0.84, 0.66); }
+    base = mix(base, vec3f(dot(base, vec3f(0.33))) * vec3f(0.92, 0.97, 1.1), 0.38); tipc = mix(tipc, vec3f(0.85, 0.88, 0.95), 0.3);
+    var alb = mix(base, tipc, pow(tip, 3.0)); var dots = smoothstep(0.3, 0.55, tip);
+    if (k > 5.5) { let m = abs(2.0 * tn(i.lp * 7.5 + sd * 9.0) - 1.0); let m2 = abs(2.0 * tn(i.lp * 7.5 + vec3f(4.1, 1.7, 9.2) + sd * 9.0) - 1.0); alb = mix(base * 0.4, mix(base, tipc, 0.4), smoothstep(0.0, 0.2, min(m, m2))); dots = 1.0; }
     else if (k > 4.5) { alb *= 0.8 + 0.4 * tn(i.lp * 14.0); dots = step(0.2, tip); }
-    alb *= 0.8 + 0.4 * tn(i.lp * 60.0);
-    c = alb * (light * max(dot(n, L) * 0.6 + 0.4, 0.0) * (0.22 + 0.78 * ao) * (0.5 + 1.6 * sh) + amb * (0.4 + 0.6 * ao));
-    // bundles sitting ready in the polyp mouths, gone once they are let go
-    let q = i.lp * 26.0; let cc = floor(q); let hh = h31(cc + sd * 17.0); let g = fract(q) - 0.5 - 0.5 * (vec3f(h31(cc + 3.1), h31(cc + 7.7), h31(cc + 11.3)) - 0.5);
-    let on = step(hh, 0.62 * i.misc.x) * step(i.misc.w, fract(hh * 7.13) + 0.001) * smoothstep(0.1, 0.035, dot(g, g)) * dots;
-    c = mix(c, mix(vec3f(1.0, 0.36, 0.46), vec3f(1.0, 0.55, 0.32), fract(hh * 3.7)) * (light * (0.7 + 1.5 * sh) * 2.4 + 0.02), on);
+    // every polyp is a little cup (corallite); before the release a bundle sits bulging in each one
+    let q = i.lp * 44.0; let cc = floor(q); let hh = h31(cc + sd * 17.0); let g = fract(q) - 0.5 - 0.4 * (vec3f(h31(cc + 3.1), h31(cc + 7.7), h31(cc + 11.3)) - 0.5); let d2 = dot(g, g);
+    alb *= (0.78 + 0.36 * smoothstep(0.17, 0.08, d2) - 0.32 * smoothstep(0.035, 0.015, d2)) * (0.85 + 0.3 * tn(i.lp * 60.0));
+    let dif = max(dot(n, L) * 0.6 + 0.4, 0.0);
+    c = alb * (light * dif * (0.22 + 0.78 * ao) * (0.5 + 1.6 * sh) + amb * (0.4 + 0.6 * ao));
+    let on = step(hh, 0.9 * i.misc.x) * step(i.misc.w, fract(hh * 7.13) + 0.001) * smoothstep(0.075, 0.04, d2) * dots;
+    c = mix(c, mix(vec3f(0.95, 0.4, 0.5), vec3f(0.98, 0.56, 0.45), fract(hh * 3.7)) * (light * (0.25 + 0.75 * dif) * (0.6 + 1.5 * sh) * 1.25 + amb), on);
   } else if (k > 2.5) {       // sea fans and whips
-    c = vec3f(0.5, 0.16, 0.14) * (light * (0.4 + 1.2 * sh) * 0.8 + amb);
+    c = vec3f(0.34, 0.15, 0.16) * (light * (0.4 + 1.2 * sh) * 0.8 + amb);
   } else if (k > 1.5) {       // sea floor: pale sand, dark reef rock
-    let rock = max(smoothstep(0.25, 0.6, i.uv.x + 0.5 * (tn(i.wp * 0.9) - 0.5)), i.misc.x);
+    let rock = max(smoothstep(0.08, 0.4, i.uv.x + 0.5 * (tn(i.wp * 0.9) - 0.5)), i.misc.x);
     let e = 0.06; let b0 = vn(i.wp * 2.6); let bx = vn((i.wp + vec3f(e, 0, 0)) * 2.6); let bz = vn((i.wp + vec3f(0, 0, e)) * 2.6);
     let rip = sin(i.wp.x * 5.2 + 2.0 * tn(i.wp * 0.45) * 6.283 + i.wp.z * 1.3);
     n = normalize(n + vec3f(b0 - bx, 0.0, b0 - bz) * mix(1.2, 7.0, rock) + vec3f(rip * 0.1 * (1.0 - rock), 0.0, 0.0));
     let alb = mix(vec3f(0.66, 0.64, 0.6) * (0.85 + 0.3 * tn(i.wp * 7.0)), mix(vec3f(0.2, 0.2, 0.23), vec3f(0.3, 0.2, 0.26), tn(i.wp * 0.6)) * (0.4 + 1.2 * tn(i.wp * 1.7)), rock);
-    let ca = tn(vec3f(i.wp.xz * 0.9 + t * 0.12, t * 0.25)); let cb = tn(vec3f(i.wp.xz * 1.7 - t * 0.1, t * 0.33 + 7.0)); let caus = 0.5 + 1.7 * pow(clamp(1.0 - abs(ca - cb), 0.0, 1.0), 6.0);
+    let ca = tn(vec3f(i.wp.xz * 0.9 + t * 0.12, t * 0.25)); let cb = tn(vec3f(i.wp.xz * 1.7 - t * 0.1, t * 0.33 + 7.0)); let caus = 0.6 + 0.9 * pow(clamp(1.0 - abs(ca - cb), 0.0, 1.0), 6.0);
     c = alb * (light * max(dot(n, L), 0.0) * caus * (0.45 + 1.3 * sh) + amb);
   } else {            // a fish: a dark shape with the moon on its back
     let top = n.y * 0.5 + 0.5; let alb = mix(vec3f(0.5, 0.52, 0.5), vec3f(0.16, 0.2, 0.26), smoothstep(0.35, 0.6, top));
@@ -218,20 +221,20 @@ fn sw(p: vec2f, t: f32) -> f32 { return vn(vec3f(p * 0.55 + vec2f(t * 0.25, t * 
     d = -u.cam.y / v.y; let tr = exp(-d * SIG); let wp = u.cam.xz + v.xz * d; let e = 0.12; let hw = sw(wp, t);
     let vr = normalize(v + vec3f(sw(wp + vec2f(e, 0.0), t) - hw, 0.0, sw(wp + vec2f(0.0, e), t) - hw) * 0.4); let st = length(vr.xz) * 1.333; let win = smoothstep(1.0, 0.86, st);
     let sv = normalize(vec3f(vr.x * 1.333, sqrt(max(1.0 - st * st, 0.02)), vr.z * 1.333)); let md = max(dot(sv, normalize(u.moon.xyz)), 0.0);
-    let s = mix(vec3f(0.003, 0.007, 0.018), vec3f(0.012, 0.022, 0.05) + vec3f(0.06, 0.09, 0.14) * pow(md, 24.0) + vec3f(1.0, 0.96, 0.86) * (smoothstep(0.9987, 0.9994, md) * 14.0 + pow(md, 900.0) * 1.5), win);
+    let gl = pow(clamp(1.0 - abs(sw(wp * 1.3 + 3.0, t * 1.3) - sw(wp * 0.8, t)) * 1.6, 0.0, 1.0), 3.0); let s = mix(vec3f(0.002, 0.005, 0.014) + vec3f(0.004, 0.008, 0.016) * gl, vec3f(0.02, 0.036, 0.075) + vec3f(0.012, 0.02, 0.034) * gl + vec3f(0.07, 0.1, 0.15) * pow(md, 24.0) + vec3f(0.3, 0.33, 0.36) * pow(md, 160.0) * gl + vec3f(1.0, 0.96, 0.86) * (smoothstep(0.9987, 0.9994, md) * 14.0 + pow(md, 900.0) * 1.5), win);
     c = s * tr + c * (1.0 - tr);
   }
   c += rays(u.cam.xyz, v, d, t, dith(i.pos.xy));
   return vec4f(clamp(c, vec3f(0.0), vec3f(40.0)), 1.0);
 }
 // points: bundles (small lit pearls), sperm smoke (soft puffs), and the dust that hangs in the water
-struct PO { @builtin(position) pos: vec4f, @location(0) q: vec2f, @location(1) c: vec3f, @location(2) k: f32 }
+struct PO { @builtin(position) pos: vec4f, @location(0) q: vec2f, @location(1) c: vec3f, @location(2) k: f32, @location(3) l: vec3f }
 fn corner(vi: u32) -> vec2f { const C = array<vec2f, 6>(vec2f(-1, -1), vec2f(1, -1), vec2f(-1, 1), vec2f(-1, 1), vec2f(1, -1), vec2f(1, 1)); return C[vi]; }
 fn point(wp: vec3f, size: f32, col: vec3f, vi: u32, k: f32) -> PO {
-  var o: PO; let c = corner(vi); o.q = c; o.k = k; let cp = u.vp * vec4f(wp, 1.0); let d = max(cp.w, 0.05);
-  let px = size / (d * u.right.w) * u.res.y * 0.5; let pm = clamp(px, 1.15, 90.0); let dim = min((px / pm) * (px / pm), 1.0) * mix(1.0, smoothstep(60.0, 20.0, px), step(0.05, size));
+  var o: PO; let c = corner(vi); o.q = c; o.l = vec3f(0.0); let cp = u.vp * vec4f(wp, 1.0); let d = max(cp.w, 0.05);
+  let px = size / (d * u.right.w) * u.res.y * 0.5; let pm = clamp(px, 1.15, 48.0); let dim = min((px / pm) * (px / pm), 1.0) * mix(1.0, smoothstep(60.0, 20.0, px), step(0.05, size));
   o.pos = cp + vec4f(c * pm * 2.0 * d * u.res.zw, 0.0, 0.0);
-  o.c = col * dim * smoothstep(0.12, 0.45, d) * exp(-d * SIG * 1.1);
+  let f = exp(-d * SIG * 1.1); if (k > 0.5) { o.c = col * f + vec3f(0.003, 0.008, 0.02) * (1.0 - f); o.k = max(dim, 0.02) * smoothstep(0.12, 0.45, d); let M = normalize(u.moon.xyz); o.l = vec3f(dot(M, u.right.xyz), dot(M, u.up.xyz), -dot(M, u.fwd.xyz)); } else { o.c = col * dim * smoothstep(0.12, 0.45, d) * f; o.k = 0.0; }
   if (dot(col, vec3f(1.0)) <= 0.0005) { o.pos = vec4f(2.0, 2.0, 2.0, 1.0); }
   return o; }
 @vertex fn vsSpark(@builtin(vertex_index) vi: u32, @location(0) a: vec4f, @location(1) b: vec4f, @location(2) m: vec4f) -> PO {
@@ -245,18 +248,18 @@ fn point(wp: vec3f, size: f32, col: vec3f, vi: u32, k: f32) -> PO {
   var wp = a.xyz + vec3f(b.x, 0.0, b.z) * (1.0 - exp(-age * 1.8)) / 1.8; wp.y += b.y * (age - (1.0 - exp(-age * 1.3)) / 1.3);
   let top = -0.05 - 0.05 * fract(s * 91.0); let over = max(wp.y - top, 0.0); wp.y = min(wp.y, top); let ts = over / b.y;      // at the surface they stop and gather into a slick
   let g = smoothstep(0.0, 2.5, age); let amp = 0.04 + 0.09 * fract(s * 13.0);
-  wp.x += (sin(age * (0.5 + 0.6 * fract(s * 7.0)) + s * 40.0) * amp + 0.22 * sin(wp.y * 0.7 + t * 0.2 + 1.0)) * g + 0.03 * age + 0.05 * ts + cos(s * 631.0) * (0.02 + 0.07 * fract(s * 29.0)) * age + 0.5 * (tn(vec3f(wp.y * 0.35, s * 3.0, t * 0.03)) - 0.5) * g;
+  wp.x += (sin(age * (0.5 + 0.6 * fract(s * 7.0)) + s * 40.0) * amp + 0.22 * sin(wp.y * 0.7 + t * 0.2 + 1.0)) * g + 0.03 * age + 0.1 * (wp.y + 5.0) * g + 0.05 * ts - 0.75 * sin(wp.x * 1.5 + 1.5 * sin(wp.z * 0.5)) * clamp(ts / 6.0, 0.0, 1.0) + cos(s * 631.0) * (0.02 + 0.07 * fract(s * 29.0)) * age + 0.5 * (tn(vec3f(wp.y * 0.35, s * 3.0, t * 0.03)) - 0.5) * g;
   wp.z += (cos(age * (0.45 + 0.5 * fract(s * 5.0)) + s * 70.0) * amp + 0.16 * cos(wp.y * 0.55 + t * 0.17 + 1.0)) * g + 0.02 * ts + sin(s * 631.0) * (0.02 + 0.07 * fract(s * 29.0)) * age + 0.5 * (tn(vec3f(s * 3.0, wp.y * 0.35, t * 0.03 + 4.0)) - 0.5) * g;
   let lit = u.moon.w * (0.55 + 2.4 * shaft(wp, t)) * exp(wp.y * 0.04);
-  let col = mix(mix(vec3f(1.0, 0.3, 0.42), vec3f(1.0, 0.48, 0.26), smoothstep(0.3, 0.5, fract(s * 3.0))), vec3f(1.0, 0.8, 0.72), smoothstep(0.8, 0.95, fract(s * 3.0)));
-  return point(wp, m.x, col * m.y * lit * 1.5 * smoothstep(0.0, 0.5, age) * (0.8 + 0.2 * sin(age * 2.0 + s * 50.0)) * ok, vi, 1.0); }
+  let col = mix(mix(vec3f(0.95, 0.4, 0.5), vec3f(0.98, 0.56, 0.45), fract(s * 3.0)), vec3f(1.0, 0.78, 0.74), smoothstep(0.85, 0.97, fract(s * 11.0)));
+  return point(wp, m.x * smoothstep(0.0, 0.6, age) * ok * (1.0 + 0.5 * step(0.001, over)), min(col * m.y * lit * 1.9, vec3f(0.85)) + vec3f(0.001), vi, 1.0); }
 @vertex fn vsDrift(@builtin(vertex_index) vi: u32, @location(0) a: vec4f) -> PO {
   let t = u.cam.w; let L = 30.0; let base = a.xyz * L + vec3f(sin(t * 0.21 + a.w * 40.0), 0.6 * sin(t * 0.17 + a.w * 70.0) + t * 0.01, cos(t * 0.19 + a.w * 55.0)) * 0.35;
   let wp = (fract((base - u.cam.xyz) / L + 0.5) - 0.5) * L + u.cam.xyz; var b = u.moon.w * shaft(wp, t) * 0.5 * smoothstep(1.0, 3.0, distance(wp, u.cam.xyz)); if (wp.y > -0.1) { b = 0.0; }
-  return point(wp, 0.004 + 0.004 * a.w, vec3f(0.55, 0.75, 1.0) * b, vi, 0.0); }
-@fragment fn fsPoint(i: PO) -> @location(0) vec4f { let r2 = dot(i.q, i.q); if (r2 > 1.0) { discard; } var a = exp(-r2 * 4.5);
-  if (i.k > 0.5) { let h = i.q - vec2f(-0.3, 0.35); a = smoothstep(1.0, 0.6, r2) * (0.45 + 0.55 * (1.0 - r2)) + 0.8 * exp(-dot(h, h) * 9.0); }
-  return vec4f(clamp(i.c * a, vec3f(0.0), vec3f(40.0)), 0.0); }
+  return point(wp, 0.004 + 0.004 * a.w, vec3f(0.55, 0.75, 1.0) * b * 0.5, vi, 0.0); }
+@fragment fn fsPoint(i: PO) -> @location(0) vec4f { let r2 = dot(i.q, i.q); if (r2 > 1.0) { discard; }
+  if (i.k > 0.0) { let nz = sqrt(1.0 - r2); let n = vec3f(i.q.x, i.q.y, nz); let cov = smoothstep(1.0, 0.75, r2) * i.k; let sh = 0.22 + 0.85 * max(dot(n, i.l) * 0.6 + 0.4, 0.0) + 0.7 * pow(1.0 - nz, 1.5) * max(-i.l.z, 0.0); return vec4f(i.c * sh * cov, cov); }      // a bead: lit from the moon's side, dark underneath, a little light through its rim when the moon is behind it
+  return vec4f(clamp(i.c * exp(-r2 * 4.5), vec3f(0.0), vec3f(40.0)), 0.0); }
 `;
 const POST = /*wgsl*/`
 @group(0) @binding(0) var smp: sampler; @group(0) @binding(1) var src: texture_2d<f32>;
@@ -284,7 +287,7 @@ const ND = 26000, DD = new Float32Array(ND * 4); seed = 5; for (let i = 0; i < N
 const NTX = device.createTexture({ size: [64, 64, 64], dimension: '3d', format: 'r8unorm', usage: TU.TEXTURE_BINDING | TU.COPY_DST }); { const d = new Uint8Array(64 ** 3); seed = 3; for (let i = 0; i < d.length; i++) d[i] = rnd() * 256; device.queue.writeTexture({ texture: NTX }, d, { bytesPerRow: 64, rowsPerImage: 64 }, [64, 64, 64]); }
 { let o = NFISH; DRAW[0].inst0 = 0; DRAW[0].n = NFISH; for (let m = 1; m < DRAW.length; m++) { DRAW[m].inst0 = o; DRAW[m].n = DRAW[m].rows.length; for (const r of DRAW[m].rows) { r.at = o * 12; ID.set(r, o * 12); o++; } } }
 const bgl = device.createBindGroupLayout({ entries: [{ binding: 0, visibility: 3, buffer: {} }, { binding: 1, visibility: 3, texture: { viewDimension: '3d' } }, { binding: 2, visibility: 3, sampler: {} }] }), ubg = device.createBindGroup({ layout: bgl, entries: [{ binding: 0, resource: { buffer: ubuf } }, { binding: 1, resource: NTX.createView() }, { binding: 2, resource: device.createSampler({ magFilter: 'linear', minFilter: 'linear', addressModeU: 'repeat', addressModeV: 'repeat', addressModeW: 'repeat' }) }] }), lay = device.createPipelineLayout({ bindGroupLayouts: [bgl] });
-const A = (shaderLocation, offset, format) => ({ shaderLocation, offset, format }), ADD = { color: { srcFactor: 'one', dstFactor: 'one' }, alpha: { srcFactor: 'one', dstFactor: 'one' } };
+const A = (shaderLocation, offset, format) => ({ shaderLocation, offset, format }), ADD = { color: { srcFactor: 'one', dstFactor: 'one-minus-src-alpha' }, alpha: { srcFactor: 'one', dstFactor: 'one-minus-src-alpha' } };
 const pSolid = device.createRenderPipeline({ layout: lay, vertex: { module: mScene, entryPoint: 'vsSolid', buffers: [{ arrayStride: 32, attributes: [A(0, 0, 'float32x3'), A(1, 12, 'float32x3'), A(2, 24, 'float32x2')] }, { arrayStride: 48, stepMode: 'instance', attributes: [A(3, 0, 'float32x4'), A(4, 16, 'float32x4'), A(5, 32, 'float32x4')] }] }, fragment: { module: mScene, entryPoint: 'fsSolid', targets: [{ format: HDR }] }, primitive: { cullMode: 'none' }, depthStencil: { format: 'depth24plus', depthWriteEnabled: true, depthCompare: 'less' } });
 const pBg = device.createRenderPipeline({ layout: lay, vertex: { module: mScene, entryPoint: 'vsBg' }, fragment: { module: mScene, entryPoint: 'fsBg', targets: [{ format: HDR }] }, depthStencil: { format: 'depth24plus', depthWriteEnabled: false, depthCompare: 'less-equal' } });
 const pt = (entry, stride, attrs) => device.createRenderPipeline({ layout: lay, vertex: { module: mScene, entryPoint: entry, buffers: [{ arrayStride: stride, stepMode: 'instance', attributes: attrs }] }, fragment: { module: mScene, entryPoint: 'fsPoint', targets: [{ format: HDR, blend: ADD }] }, depthStencil: { format: 'depth24plus', depthWriteEnabled: false, depthCompare: 'less' } });
@@ -327,13 +330,13 @@ function render(t) {
   ps.setBindGroup(0, ubg); ps.setPipeline(pSolid); ps.setVertexBuffer(0, vb); ps.setVertexBuffer(1, ibuf); ps.setIndexBuffer(ib, 'uint32');
   for (const d of DRAW) if (d.n) ps.drawIndexed(d.count, d.n, d.first, d.base, d.inst0);
   ps.setPipeline(pBg); ps.draw(3);
-  ps.setPipeline(pDrift); ps.setVertexBuffer(0, dbuf); ps.draw(6, ND); ps.setPipeline(pSpark); ps.setVertexBuffer(0, pbuf); ps.draw(6, NP); ps.end();
+  ps.setPipeline(pDrift); ps.setVertexBuffer(0, dbuf); ps.draw(6, ND); ps.setPipeline(pSpark); ps.setVertexBuffer(0, pbuf); ps.draw(6, max(1, min(NP, pTotal))); ps.end();
   for (let k = 0; k < 4; k++) { ps = enc.beginRenderPass({ colorAttachments: [{ view: blooms[k].createView(), loadOp: 'clear', storeOp: 'store' }] }); ps.setPipeline(pDown); ps.setBindGroup(0, downBG[k]); ps.draw(3); ps.end(); }
   ps = enc.beginRenderPass({ colorAttachments: [{ view: bmix.createView(), loadOp: 'clear', storeOp: 'store' }] }); ps.setPipeline(pMix); ps.setBindGroup(0, mixBG); ps.draw(3); ps.end();
   ps = enc.beginRenderPass({ colorAttachments: [{ view: ctx.getCurrentTexture().createView(), loadOp: 'clear', storeOp: 'store' }] }); ps.setPipeline(pOut); ps.setBindGroup(0, outBG); ps.draw(3); ps.end();
   device.queue.submit([enc.finish()]);
 }
-function overlay(t) { $('fade').style.opacity = free ? 0 : max(1 - sst(0, 1.5, t), sst(DUR - 3, DUR - 0.5, t)); $('title').style.opacity = !free && t > 39 && t < 50 ? 1 : 0; $('note').style.opacity = !free && t > 42 && t < 51 ? 1 : 0; }
+function overlay(t) { $('fade').style.opacity = free ? 0 : max(1 - sst(0, 1.5, t), sst(DUR - 3, DUR - 0.5, t)); $('title').style.opacity = !free && t > 41 && t < 51 ? 1 : 0; $('note').style.opacity = !free && t > 44 && t < 52 ? 1 : 0; }
 
 // ---------- running it ----------
 const keys = {}; let last = 0, T = 0, frames = 0, fpsT = 0;
