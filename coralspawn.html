@@ -95,7 +95,7 @@ function meshStag(sd, o) {      // branching Acropora: staghorn thickets, bushy 
   if (o.nubs) for (const [P, R, U] of BR) for (let k = 0; k < 2; k++) {      // the hero is seen close: real little tubes (radial corallites) roughen its outline
     const a = P[k], b = P[k + 1], e = vnorm([b[0] - a[0], b[1] - a[1], b[2] - a[2]]), len = Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]), x = vnorm(cross(e, [0.3, 0.2, 0.9])), y = cross(e, x), cnt = floor(len / 0.03);
     for (let j = 0; j < cnt; j++) for (let q = 0; q < 3; q++) { const f = (j + rnd()) / cnt, rad = R[k] + (R[k + 1] - R[k]) * f, an = rr(0, 6.283), n = [x[0] * cos(an) + y[0] * sin(an), x[1] * cos(an) + y[1] * sin(an), x[2] * cos(an) + y[2] * sin(an)], p = [0, 1, 2].map(c => a[c] + (b[c] - a[c]) * f + n[c] * rad * 0.85), d = vnorm([0, 1, 2].map(c => n[c] * 0.8 + e[c] * 0.6)), L = rr(0.012, 0.024), nr = min(0.011, rad * 0.4) * rr(0.8, 1.2);
-      M.tube([p, [p[0] + d[0] * L, p[1] + d[1] * L, p[2] + d[2] * L]], [nr, nr * 0.75], [U[k], U[k]], ao, 6); } }
+      const pe = [p[0] + d[0] * L, p[1] + d[1] * L, p[2] + d[2] * L], pm = [p[0] + d[0] * L * 0.8, p[1] + d[1] * L * 0.8, p[2] + d[2] * L * 0.8]; M.tube([p, pm, pe], [nr * 1.15, nr * 0.95, nr * 0.5], [U[k], U[k], U[k]], q => q === pe ? 0.04 : ao(q), 8); } }
   M.top = top; M.wide = wide; return M;
 }
 function meshTable(sd) {       // table Acropora: thin plates in tiers on a short stalk, their tops crowded with tiny upright branchlets
@@ -121,7 +121,7 @@ const VB = new Float32Array(nV * 8), IB = new Uint32Array(nI); { let v = 0, i = 
 // ---------- laying the reef out: a few big colonies picked by hand where the camera looks, the rest filled in around them ----------
 const DUR = 58, HERO = [-0.5, 8.6], CORALS = [], taken = [];
 const KIND = m => m >= 16 ? 4 : m >= 15 ? 6 : m >= 13 ? 5 : 4, FOOT = m => m >= 18 ? 0.62 : m >= 13 ? 0.95 : m >= 12 ? 0.5 : m >= 10 ? 0.6 : 0.62, EGGS = m => m >= 18 ? 3200 : m >= 15 ? 1500 : m >= 13 ? 3800 : m >= 12 ? 1400 : m >= 10 ? 2400 : 3200;
-function addCoral(m, x, z, s, ya, sd, t0) { const d = Math.hypot(x - HERO[0], z - HERO[1]); CORALS.push({ m, x, y: hgt(x, z) - 0.03 * s, z, s, ya, sd, t0: m === 18 ? 14 : 24.5 + min(0.42 * d, 5) + rr(0, 1), dur: m === 18 ? 15 : rr(5.5, 8), N: EGGS(m) * s * s * (d < 9 ? 1 : 0.35) * (m === 18 ? 0.6 : 1), smoke: t0 === 19 }); taken.push([x, z, FOOT(m) * s]); }
+function addCoral(m, x, z, s, ya, sd, t0) { const d = Math.hypot(x - HERO[0], z - HERO[1]); CORALS.push({ m, x, y: hgt(x, z) - 0.03 * s, z, s, ya, sd, t0: m === 18 ? 14 : 23.5 + min(0.42 * d, 5) + rr(0, 1), dur: m === 18 ? 11 : rr(5.5, 8), N: EGGS(m) * s * s * (d < 9 ? 1 : 0.35) * (m === 18 ? 0.6 : 1), smoke: t0 === 19 }); taken.push([x, z, FOOT(m) * s]); }
 const free2 = (x, z, r) => taken.every(q => Math.hypot(x - q[0], z - q[1]) > (r + q[2]) * 0.72) && !(r > 0.42 && x > -0.4 && x < 2.7 && z < 6.3);      // nothing overlaps, and the camera's own lane stays empty
 seed = 21;
 addCoral(18, -0.5, 8.6, 1.3, 0.4, 0.165, 13); addCoral(13, 2.5, 10.4, 1.15, 1.0, 0.92, 17); addCoral(15, -2.7, 7.4, 0.75, 0.3, 0.62, 19); addCoral(10, 1.5, 7.5, 0.9, 2.0, 0.34, 16); addCoral(9, -3.4, 11.4, 1.5, 4.0, 0.05, 18); addCoral(14, -0.4, 13.2, 1.5, 2.5, 0.48, 20); addCoral(8, 4.6, 8.2, 1.1, 5.1, 0.76, 18.5); addCoral(12, -1.9, 6.1, 0.7, 1.2, 0.71, 17.5); addCoral(14, 3.4, 6.1, 1.0, 0.5, 0.2, 18); addCoral(15, 0.9, 11.2, 1.0, 1.7, 0.16, 21); addCoral(9, 3.5, 3.4, 1.0, 2.2, 0.83, 23); addCoral(12, -1.3, 4.3, 0.6, 0.2, 0.4, 22);
@@ -143,9 +143,9 @@ function cr(K, t) { let k = 0; while (k < K.length - 2 && t > K[k + 1][0]) k++; 
 const TIP = (() => { const c = CORALS[0], dx = sin(c.ya), dz = cos(c.ya), W = (p, k) => [(dz * p[0] + dx * p[2]) * k, p[1] * k, (-dx * p[0] + dz * p[2]) * k]; let best = null, bs = -1e9;
   for (const q of MESHES[18].S) { const p = W(q[0], c.s), e = W(q[1], 1); if (e[1] < 0.75) continue; const sc = p[1] * 1.6 - p[2] - 0.4 * abs(p[0]); if (sc > bs) { bs = sc; best = [c.x + p[0] + e[0] * 0.026, c.y + p[1] + e[1] * 0.026, c.z + p[2] + e[2] * 0.026, e]; } } return best; })();
 const CAM = (() => { const T = TIP, u = vnorm([0.32, 0.04, -1]), at = (d, up = 0) => [T[0] + u[0] * d, T[1] + u[1] * d + up, T[2] + u[2] * d], K = (t, p, g, f) => [t, ...p, ...g, f];
-  return [K(0, at(0.27, 0.035), [T[0], T[1] + 0.012, T[2]], 26), K(7, at(0.265, 0.05), [T[0], T[1] + 0.02, T[2]], 26), K(9, at(0.27, 0.07), [T[0], T[1] + 0.065, T[2]], 27), K(11.5, at(0.33, 0.1), [T[0], T[1] + 0.14, T[2]], 30),
-    K(14, at(0.42, 0.1), [T[0], T[1] + 0.12, T[2]], 34), K(16, at(0.55, 0.09), [T[0], T[1] + 0.04, T[2]], 38), K(21, at(1.0, 0.18), [T[0], T[1] - 0.12, T[2]], 46), K(25.9, at(1.65, 0.32), [T[0], T[1] - 0.2, T[2]], 50), K(25.95, at(1.66, 0.32), [T[0], T[1] - 0.2, T[2]], 50),
-    [26, 1.2, -3.1, 4.3, -0.2, -2.3, 9, 65], [26.05, 1.2, -3.1, 4.3, -0.2, -2.3, 9, 65], [32, 1.3, -3.05, 3.7, -0.1, -2.1, 9, 65], [37, 1.4, -3.0, 3.2, 0, -1.7, 9, 64], [42, 1.2, -3.0, 3.4, 0, -0.7, 7.6, 62], [47, 1.0, -2.9, 3.6, 0, 0, 6.4, 60], [58, 1.7, -2.2, 4.8, 0.7, 0, 7.8, 60]]; })();
+  return [K(0, at(0.27, -0.06), [T[0], T[1] + 0.012, T[2]], 26), K(7, at(0.265, -0.045), [T[0], T[1] + 0.02, T[2]], 26), K(9, at(0.28, -0.03), [T[0], T[1] + 0.045, T[2]], 28), K(11.5, at(0.36, 0.0), [T[0], T[1] + 0.085, T[2]], 31),
+    K(13, at(0.43, 0.02), [T[0], T[1] + 0.12, T[2]], 33), K(14.5, at(0.5, 0.03), [T[0], T[1] + 0.13, T[2]], 36), K(17, at(0.62, 0.05), [T[0], T[1] + 0.1, T[2]], 40), K(21, at(1.05, -0.05), [T[0], T[1] + 0.08, T[2]], 46), K(25.9, at(1.65, -0.15), [T[0], T[1] + 0.14, T[2]], 50), K(25.95, at(1.66, -0.15), [T[0], T[1] + 0.14, T[2]], 50),
+    [26, 1.0, -3.0, 5.2, -0.3, -2.3, 9, 65], [26.05, 1.0, -3.0, 5.2, -0.3, -2.3, 9, 65], [31, 1.2, -3.0, 4.4, -0.1, -2.1, 9, 65], [35, 1.3, -3.0, 3.8, 0, -1.8, 9, 64], [41, 1.2, -3.0, 3.5, 0, -0.7, 7.6, 62], [47, 1.0, -2.9, 3.6, 0, 0, 6.4, 60], [58, 1.7, -2.2, 4.8, 0.7, 0, 7.8, 60]]; })();
 function showCam(t) { const q = cr(CAM, t), f = vnorm([q[3] - q[0], q[4] - q[1], q[5] - q[2]]); return { p: [q[0], q[1] + 0.03 * sin(t * 0.6) * sst(12, 26, t), q[2]], yaw: atan2(f[0], f[2]), pitch: Math.asin(f[1]), fov: q[6] }; }
 
 // ---------- bundles: a ring of long-lived points, written as they are born ----------
@@ -162,8 +162,8 @@ function step(t, dt) {       // every colony lets its bundles go in pulses, a wa
     if ((KIND(c.m) === 6 || c.sd > 0.7) && c.s > 0.65) { let m = 22 * dt * (dr > 0 ? 1 : 0) * sst(c.t0, c.t0 + 1.5, t); m = floor(m) + (rnd() < m % 1 ? 1 : 0); for (let k = 0; k < m; k++) { const s = S[floor(rnd() * S.length)], p = W(s[0], c.s); spark(c.x + p[0], c.y + p[1], c.z + p[2], rr(-0.03, 0.03), rr(0.14, 0.3), rr(-0.03, 0.03), t, rr(8, 13), rr(0.13, 0.2), c.smoke ? 0.05 : 0.008, 1); } } }      // some colonies give off sperm instead: a slow milky smoke
 }
 function firsts() {       // the first bundles are placed by hand: one swells out of the branch tip and leaves at 7 s, then four more, closer and closer together
-  const e = TIP[3], x = vnorm(cross(e, [0.3, 0.2, 0.9])), y = cross(e, x), F = [[7, 0, 0, 0.0095], [10, 0.6, 0.03, 0.008], [11.5, 2.7, 0.018, 0.0085], [12.5, 4.4, 0.04, 0.0075], [13, 1.7, 0.05, 0.008]];
-  for (const [T, a, dn, sz] of F) { const k = dn > 0 ? 0.027 : 0, p = [0, 1, 2].map(c => TIP[c] - e[c] * (dn + (dn > 0 ? 0.022 : 0)) + (x[c] * cos(a) + y[c] * sin(a)) * k); spark(p[0], p[1], p[2], 0, 0.03, 0, T, 60, sz, 1, 2); } }
+  const e = TIP[3], x = vnorm(cross(e, [0.3, 0.2, 0.9])), y = cross(e, x), F = [[7, 0, 0, 0.0095], [9.6, 0.6, 0.03, 0.008], [10.6, 2.7, 0.018, 0.0085], [11.5, 4.4, 0.04, 0.0075], [12.4, 1.7, 0.05, 0.008]];
+  for (const [T, a, dn, sz] of F) { const k = dn > 0 ? 0.027 : 0, p = [0, 1, 2].map(c => TIP[c] - e[c] * (dn + (dn > 0 ? 0.022 : 0)) + (x[c] * cos(a) + y[c] * sin(a)) * k); spark(p[0], p[1], p[2], T === 7 ? 6.5 : 2.2, 0.03, 0, T, 60, sz, 1, 2); } }
 function reset() { PD.fill(0); for (let i = 0; i < NP; i++) PD[i * PF + 3] = -1e3; ph = 0; pCount = NP; pDirty0 = 0; simT = 0; seed = 99; pTotal = 0; firsts(); }
 firsts();
 reset();
@@ -181,7 +181,8 @@ fn vn(p: vec3f) -> f32 { let i = floor(p); let f = fract(p); let w = f * f * (3.
   return mix(mix(mix(h31(i), h31(i + vec3f(1, 0, 0)), w.x), mix(h31(i + vec3f(0, 1, 0)), h31(i + vec3f(1, 1, 0)), w.x), w.y), mix(mix(h31(i + vec3f(0, 0, 1)), h31(i + vec3f(1, 0, 1)), w.x), mix(h31(i + vec3f(0, 1, 1)), h31(i + vec3f(1, 1, 1)), w.x), w.y), w.z); }
 fn bg(v: vec3f) -> vec3f { return mix(vec3f(0.0015, 0.004, 0.013), vec3f(0.005, 0.014, 0.036), smoothstep(-0.4, 1.0, v.y)); }
 // moonlight comes down through the moving surface in soft shafts; everything in the water is lit by this one function
-fn shaft(wp: vec3f, t: f32) -> f32 { let s = wp.xz - u.moon.xz / u.moon.y * wp.y; let a = tn(vec3f(s * 0.24 + t * 0.03, t * 0.05)); let b = tn(vec3f(s * 0.43 - t * 0.025 + 7.0, t * 0.07 + 3.0)); return pow(clamp(1.0 - abs(a - b) * 1.5, 0.0, 1.0), 5.0) * (0.15 + 2.6 * tn(vec3f(s * 0.12, t * 0.02 + 5.0))); }
+const HS = vec2f(${(TIP[0] - 0.1 * TIP[1]).toFixed(3)}, ${(TIP[2] - 0.9 * TIP[1]).toFixed(3)});
+fn shaft(wp: vec3f, t: f32) -> f32 { let s = wp.xz - u.moon.xz / u.moon.y * wp.y; let a = tn(vec3f(s * 0.24 + t * 0.03, t * 0.05)); let b = tn(vec3f(s * 0.43 - t * 0.025 + 7.0, t * 0.07 + 3.0)); return pow(clamp(1.0 - abs(a - b) * 1.5, 0.0, 1.0), 5.0) * (0.15 + 2.6 * tn(vec3f(s * 0.12, t * 0.02 + 5.0))) + 0.85 * exp(-dot(s - HS, s - HS) / 0.3) * (0.8 + 0.2 * sin(t * 0.5)); }
 fn rays(ro: vec3f, v: vec3f, d: f32, t: f32, dz: f32) -> vec3f { var s = 0.0; let L = min(d, 24.0); for (var i = 0; i < 8; i++) { let x = (f32(i) + dz) / 8.0 * L; let p = ro + v * x; if (p.y < -0.05) { s += shaft(p, t) * exp(-x * SIG) * exp(p.y * 0.16); } } return vec3f(0.13, 0.4, 0.85) * s * L / 8.0 * 0.036 * u.moon.w; }
 fn fog(c: vec3f, v: vec3f, d: f32, t: f32, dz: f32) -> vec3f { let f = exp(-d * SIG); return c * f + bg(v) * (1.0 - f) + rays(u.cam.xyz, v, d, t, dz); }
 fn dith(p: vec2f) -> f32 { return fract(sin(dot(p, vec2f(12.9898, 78.233))) * 43758.5453); }
@@ -258,10 +259,10 @@ fn point(wp: vec3f, size: f32, col: vec3f, vi: u32, k: f32) -> PO {
 @vertex fn vsSpark(@builtin(vertex_index) vi: u32, @location(0) a: vec4f, @location(1) b: vec4f, @location(2) m: vec4f) -> PO {
   let t = u.cam.w; let age = clamp(t - a.w, 0.0, 200.0); let kr = (t - a.w) / max(b.w, 0.01); let ok = f32(kr > 0.0 && kr < 1.0); let s = m.z;
   if (m.w > 1.5) {       // the hand-placed first bundles: swell in the polyp's mouth, then let go and drift up slowly
-    let ag = max(t - a.w, 0.0); let sw = smoothstep(a.w - 6.5, a.w - 0.6, t); var hp = a.xyz; hp.y += b.y * ag * (1.0 + 0.09 * ag) + 0.0015 * sin(t * 2.1 + s * 30.0) * (1.0 - step(0.001, ag));
+    let ag = max(t - a.w, 0.0); let sw = smoothstep(a.w - b.x, a.w - 0.3, t); var hp = a.xyz; hp.y += b.y * ag * (1.0 + 0.09 * ag) + 0.0015 * sin(t * 2.1 + s * 30.0) * (1.0 - step(0.001, ag));
     hp.x += 0.006 * sin(ag * 1.3 + s * 40.0) * smoothstep(0.0, 2.0, ag) + 0.004 * ag; hp.z += 0.005 * cos(ag * 1.1 + s * 70.0) * smoothstep(0.0, 2.0, ag); hp.y = min(hp.y, -0.06);
     let hl = u.moon.w * (0.2 + 2.6 * max(shaft(hp, t), 0.5)); var hc = vec3f(1.0, 0.45, 0.45) * hl * 1.9; hc *= min(1.0, 0.74 / max(hc.r, 0.001));
-    return point(hp, m.x * (0.25 + 0.75 * sw) * step(a.w - 6.5, t), hc * step(a.w - 6.5, t) + vec3f(0.001), vi, 2.0); }
+    return point(hp, m.x * (0.2 + 0.8 * sw) * step(a.w - b.x, t), hc * step(a.w - b.x, t), vi, 2.0); }
   if (m.w > 0.5) {       // smoke: rises slowly, billows, thins
     let k = clamp(kr, 0.0, 1.0); let bl = smoothstep(0.3, 4.0, age);
     let wp = a.xyz + b.xyz * age + vec3f(sin(a.y * 5.0 + age * 0.6 + s * 20.0), 0.3 * sin(age * 0.5 + s * 9.0), cos(a.x * 4.0 + age * 0.5 + s * 30.0)) * 0.5 * bl;
@@ -287,17 +288,17 @@ fn point(wp: vec3f, size: f32, col: vec3f, vi: u32, k: f32) -> PO {
   if (i.k > 0.0) { let bl = length(i.l) - 1.0; let L = i.l / (1.0 + bl); let back = max(-L.z, 0.0); let px = 2.0 / max(fw, 0.0001);
     var n = normalize(vec3f(i.q.xy, sqrt(1.0 - r2))); var edge = smoothstep(1.0, mix(0.6, 0.0, clamp(bl * 1.4, 0.0, 1.0)), r2); var crease = 1.0; var spec = 0.0;
     if (px > 9.0) {       // seen close, a bundle is a little raspberry of packed eggs, not a ball
-      let sd = fract(i.c.r * 37.0 + i.c.g * 91.0) * 6.283; let cs = cos(sd); let sn = sin(sd); let p = vec2f(i.q.x * cs - i.q.y * sn, i.q.x * sn + i.q.y * cs) * vec2f(2.0, 1.75) + vec2f(sd, sd * 0.7);
+      let sd = fract(i.c.r * 37.0 + i.c.g * 91.0) * 6.283; let cs = cos(sd); let sn = sin(sd); let p = vec2f(i.q.x * cs - i.q.y * sn, i.q.x * sn + i.q.y * cs) * vec2f(3.1, 2.7) + vec2f(sd, sd * 0.7);
       let cell = floor(p); var md = 9.0; var mv = vec2f(0.0); let o0 = vec2f(sd, sd * 0.7);
-      for (var y = -1; y <= 1; y++) { for (var x = -1; x <= 1; x++) { let c = cell + vec2f(f32(x), f32(y)); let h = fract(sin(vec2f(dot(c, vec2f(127.1, 311.7)), dot(c, vec2f(269.5, 183.3)))) * 43758.5453); let ctr = c + 0.5 + (h - 0.5) * 0.55;
-        if (length((ctr - o0) / vec2f(2.0, 1.75)) < 0.78) { let dv = p - ctr; let dd = length(dv); if (dd < md) { md = dd; mv = dv; } } } }
+      for (var y = -1; y <= 1; y++) { for (var x = -1; x <= 1; x++) { let c = cell + vec2f(f32(x), f32(y)); let h = fract(sin(vec2f(dot(c, vec2f(127.1, 311.7)), dot(c, vec2f(269.5, 183.3)))) * 43758.5453); let ctr = c + 0.5 + (h - 0.5) * 0.8;
+        if (length((ctr - o0) / vec2f(3.1, 2.7)) < 0.8) { let dv = p - ctr; let dd = length(dv); if (dd < md) { md = dd; mv = dv; } } } }
       let er = 0.66; let f = smoothstep(9.0, 22.0, px); if (md > er && f > 0.5 && bl < 0.2) { discard; }
       let en = normalize(vec3f(mv / er, sqrt(max(1.0 - md * md / (er * er), 0.02)))); n = normalize(mix(n, vec3f(en.x * cs + en.y * sn, -en.x * sn + en.y * cs, en.z), 0.75 * f));
       crease = mix(1.0, 0.45 + 0.55 * smoothstep(er, er * 0.45, md), f); edge = mix(edge, smoothstep(er, er * 0.8, md), f * (1.0 - clamp(bl * 2.0, 0.0, 1.0)));
       spec = f * pow(max(dot(n, normalize(L + vec3f(0.0, 0.0, 1.0))), 0.0), 40.0) * (1.0 - clamp(bl * 2.0, 0.0, 1.0)); }
     let cov = edge * i.k; let top = smoothstep(-0.2, 0.9, dot(n.xy, normalize(L.xy + vec2f(0.0001, 0.0))));
-    let sh = (0.24 + 0.76 * max(dot(n, L) * 0.6 + 0.4, 0.0)) * crease + back * (0.2 + 0.9 * pow(1.0 - n.z, 1.6));
-    let c = i.c * sh * mix(vec3f(1.0), vec3f(1.12, 1.0, 0.86), n.z * n.z * crease) + vec3f(0.55, 0.68, 0.9) * (0.1 * top * pow(1.0 - n.z, 2.0) + 0.5 * spec) * dot(i.c, vec3f(0.6));
+    let sh = (0.16 + 0.84 * pow(max(dot(n, L) * 0.6 + 0.4, 0.0), 1.5)) * crease + back * (0.2 + 0.9 * pow(1.0 - n.z, 1.6));
+    let c = i.c * sh * mix(vec3f(1.0), vec3f(1.12, 1.0, 0.86), n.z * n.z * crease) + vec3f(0.55, 0.68, 0.9) * (0.22 * top * pow(1.0 - n.z, 2.0) + 1.3 * spec) * dot(i.c, vec3f(0.6));
     return vec4f(c * cov, cov); }
   return vec4f(clamp(i.c * exp(-r2 * 4.5), vec3f(0.0), vec3f(40.0)), 0.0); }
 `;
