@@ -1165,7 +1165,7 @@ fn critHash(c: vec2f) -> f32 { return fract(sin(dot(c, vec2f(127.1, 311.7))) * 4
     // blue sea star (Linckia laevigata): an even, strong blue, a little paler and greyer in soft blotches, the skin finely
     // grained with darker pores; nothing else, the plain colour is how it is known
     let q = p * 55.; let bl = sin(q.x + sin(q.z * 1.3) * 1.6) * sin(q.z * 1.1 + sin(q.x * .9) * 1.4);
-    alb = mix(vec3f(.012, .09, .62), vec3f(.04, .2, .8), ss(-.2, .8, bl));
+    alb = mix(vec3f(.015, .1, .64), vec3f(.03, .16, .74), ss(-.2, .8, bl)) * (.5 + .5 * ss(.0, .022, p.y)); // (darker low on the sides: it sits on the rock)
     let c2 = floor(p.xz * 900.); let f2 = fract(p.xz * 900.) - .5; alb *= 1. - .28 * ss(.3, .12, length(f2 - (vec2f(critHash(c2), critHash(c2 + 7.)) - .5) * .5));
     glass = .04;
   }
@@ -1183,7 +1183,7 @@ fn critHash(c: vec2f) -> f32 { return fract(sin(dot(c, vec2f(127.1, 311.7))) * 4
     let blue = vec3f(.2, .26, 1.) * sat((ndl + .6) / 1.6) * (1. - key) * .12 * (1. - .7 * glass);
     let warm = select(vec3f(1.), vec3f(1.25, 1., .78), kind > 8.5);   // the crab keeps its warm cream and red dots under the blue light
     let star = f32(kind > 9.5); // the sea star: no wet white highlight (it would wash the blue out), and dark outside the torch like the rock it sits on
-    c += (body * warm * (1. + .5 * star) + (sp + rim) * (1. - .75 * star) + blue) * (.35 - .2 * star + tI) * nite();
+    c += (body * warm * (1. + .5 * star) + (sp + rim) * (1. - star) + blue * (1. - star)) * (.35 - .29 * star + tI) * nite();
   }
   { c = max(c, vec3f(0.)); let mx = max(c.r, max(c.g, c.b)); c *= mix(1. / (1. + 2. * max(mx - .3, 0.)), 1. / (1. + .8 * max(mx - .5, 0.)), nite()); }
   { let fc = floor(i.sp.y * .5); // the near/far cross-fade (as in fsAnem)

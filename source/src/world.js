@@ -561,7 +561,7 @@ function makeWorld(D, T, flyPts, POSES) {
       // blue sea stars (kind 10) on the arch's stones, on the faces the visitor sees: singly, at uneven heights, on bare rock
       // between the anemone clumps (cluster() keeps them off everything already placed); each gets its own turn (the colour slot)
       const rockface = seen((k) => wall(k) || foot(k));
-      for (const [dz, dy, s] of [[9.5, 3, 1.9], [8.3, 5.6, 1.25], [7, 1.3, 1.6], [-8.5, 2.2, 1.8], [-7.6, 6.9, 1.1], [-6.5, 1, 1.45], [12, 2, 1.2]]) cluster(1, 10, rr(0, 5), s, s, rockface, 1.3, [hx + 1.5, fl + dy, hz + dz]);
+      for (const [dz, dy, s] of [[9.5, 3, 1.9], [8.3, 5.6, 1.25], [7, 1.3, 1.6], [-6.5, 1, 1.45], [12, 2, 1.2]]) cluster(1, 10, rr(0, 5), s, s, rockface, 1.3, [hx + 1.5, fl + dy, hz + dz]);
     });
     // two more anemone spots the owner picked (daylight, no clearing): the big ring arch between 4 and D/E on the map, and
     // the small tunnel near 7E; magnificent clumps on the rock, bubble-tips at the feet and in the tunnel mouths
