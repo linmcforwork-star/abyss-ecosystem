@@ -1,3 +1,4 @@
+const TORCHW = typeof location !== 'undefined' && /warmtorch/.test(location.search); // see torch() below
 // ============================================================================
 // WGSL sources
 // ============================================================================
@@ -214,7 +215,13 @@ fn torchI(p: vec3f, n: vec3f) -> f32 {
   let dc = distance(p, g.cam.xyz);
   return g.lmp.w * spot(l) * (.25 + .75 * sat(-dot(n, l))) * exp(-.06 * (d + dc)) / (1. + .05 * d * d);
 }
-fn torch(p: vec3f, n: vec3f) -> vec3f { return mix(vec3f(1.6, 1.05, .6), vec3f(.05, .12, .6), nite()) * torchI(p, n); }
+// TORCHW (dev.html?warmtorch, a trial for the clownfish home, 2026-11-28): at night a dive light's warm-white core, blue only
+// toward the edge, so the clownfish's orange shows where the beam lands
+fn torch(p: vec3f, n: vec3f) -> vec3f {
+  var nc = vec3f(.05, .12, .6);
+  if (${TORCHW}) { let c = dot(normalize(p - g.lmp.xyz), g.lmd.xyz); nc = mix(nc, vec3f(.75, .62, .45), ss(.93, .98, c)); }
+  return mix(vec3f(1.6, 1.05, .6), nc, nite()) * torchI(p, n);
+}
 // the glow a fluorescent surface of colour a gives back under the blue light
 fn fluo(a: vec3f, p: vec3f, n: vec3f) -> vec3f { let m = max(max(a.r, a.g), a.b); return a / max(m, .05) * m * nite() * torchI(p, n); }
 // the light the beam scatters toward you on its way through the water (the visible cone)
@@ -300,6 +307,8 @@ fn qrot(q: vec4f, v: vec3f) -> vec3f { return v + 2. * cross(q.xyz, cross(q.xyz,
 
 // ---------------------------------------------------------------- solid meshes (terrain, rocks, set pieces, sponges, coral)
 const W_SOLID = S_B + /*wgsl*/`
+override FAR2: bool = false; // past 40 m: one detail layer, one shadow tap
+override FARP: bool = false; // the far version of a coral or rock: no fine detail layers, one shadow sample
 struct VI { @location(0) p: vec3f, @location(1) n: vec4f, @location(2) a: vec4f, @location(3) b: vec4f, @location(4) c: vec4f };
 struct VO { @builtin(position) cp: vec4f, @location(0) wp: vec3f, @location(1) n: vec3f, @location(2) op: vec3f, @location(3) on: vec3f,
   @location(4) @interpolate(flat) m: vec4f, @location(5) @interpolate(flat) q: vec4f, @location(6) ao: f32 };
@@ -339,7 +348,8 @@ fn tri(p: vec3f, n: vec3f, s: f32) -> TP {
   let on = normalize(i.on) * fl_; let n0 = normalize(i.n) * fl_;
   let dist = length(i.wp - g.cam.xyz);
   let ts = select(1., i.m.z, mat >= 2);
-  let A = tri(i.op, on, .1 * ts); let B = tri(i.op, on, .43 * ts); let C = tri(i.op, on, 1.9 * ts); let F = tri(i.op, on, 6.7 * ts); let fk = ss(10., 1.5, dist) * f32(mat <= 1);
+  let A = tri(i.op, on, .1 * ts); var B = A; if (!FAR2) { B = tri(i.op, on, .43 * ts); } var C = B; var F = B;
+  if (!FARP && !FAR2) { C = tri(i.op, on, 1.9 * ts); F = tri(i.op, on, 6.7 * ts); } let fk = ss(10., 1.5, dist) * f32(mat <= 1);
   let Wd = textureSample(tD, sR, vec2f(i.op.x * .06, (i.op.y + i.op.z) * .7));
   let big = textureSample(tD, sR, i.op.xz * .013 + i.op.y * .021).a;
   let big2 = textureSample(tD, sR, i.op.zx * .031 + i.op.y * .043 + .37).a;
@@ -347,7 +357,7 @@ fn tri(p: vec3f, n: vec3f, s: f32) -> TP {
   let sk = textureSample(tD, sR, vec2f((i.op.x + i.op.z) * .33, i.op.y * .035));
   let sk2 = textureSample(tD, sR, vec2f((i.op.x - i.op.z) * 1.1, i.op.y * .11));
   let gm = textureSample(tM, sC, i.wp.xz / 384. + .5);
-  let ca = caus(i.wp, dist);
+  let ca = caus(i.wp, dist); // (kept in every tier: caustics only fade out from 35 to 100 m)
   let hgt = A.h * .5 + B.h * .35 + C.h * .15;
   var bump = 1.7; var gloss = .1; var alb = vec3f(0.); var emi = vec3f(0.); var vao = 1.; var flu = 0.;
   let flt = ss(.72, .93, n0.y);
@@ -451,7 +461,9 @@ fn tri(p: vec3f, n: vec3f, s: f32) -> TP {
       for (var a = -1; a <= 1; a++) { for (var b = -1; b <= 1; b++) {
         let c = ip + vec2f(f32(a), f32(b)); let pn = c + vec2f(hs(c.x * 7.1 + c.y * 3.3), hs(c.x * 1.7 + c.y * 9.2));
         let dd = length(g - pn); if (dd < d1) { d2 = d1; d1 = dd; } else if (dd < d2) { d2 = dd; } } }
-      if (d2 - d1 > .16) { discard; }
+      // (no discard while the sea fan is shelved: one discard anywhere in this shader turns off Apple GPUs' hidden-surface
+      // removal for terrain, rocks and corals, so every hidden pixel gets shaded; give the fan its own pipeline when it returns)
+      if (d2 - d1 > .16) { alb *= .0; }
     }
     alb = mix(base * .62, base, ss(.5, .75, i.ao)) * (.8 + .3 * C.h);
     flu = .1; gloss = .1; bump = .6; vao = 1.;
@@ -489,7 +501,8 @@ fn tri(p: vec3f, n: vec3f, s: f32) -> TP {
   let v1 = vol(i.wp + n0 * 1.5); let v2 = vol(i.wp + n0 * 4.5);
   let ao = (sat((v1.r - .5) * 8.) * .55 + sat((v2.r - .5) * 2.7) * .45) * vao * ss(.12, .6, hgt);
   let z = zone(i.wp);
-  let E = sunE(i.wp.y, z) * shadow9(i.wp + n0 * .35);
+  var sh = 1.; if (FARP || FAR2) { sh = shadow1(i.wp + n0 * .35); } else { sh = shadow9(i.wp + n0 * .35); }
+  let E = sunE(i.wp.y, z) * sh;
   let ndl = sat(dot(N, L));
   let am = (amb(i.wp, N, v1.g, z) + side(i.wp, N, sat((v2.r - .5) * 2.7), z)) * ao;
   let dl = E * ndl * (.10 + mix(vec3f(.33), ca, ss(.1, .45, dot(n0, L))) * 2.5);
@@ -574,9 +587,11 @@ struct GO { @builtin(position) cp: vec4f, @location(0) uv: vec2f, @location(1) @
   var p = a.xyz; let sw = sway(a.xz, a.w, t); p.x += sw.x; p.z += sw.y;
   p += .1 * vec3f(sin(t * .7 + b.x * 50.), sin(t * .9 + b.x * 70.), cos(t * .8 + b.x * 90.));
   let d = length(p - g.cam.xyz);
-  if (d > 120. || dot(p - g.cam.xyz, g.fwd.xyz) < -1.) { o.cp = vec4f(0., 0., 2., 1.); return o; }
-  let tw = pow(.5 + .5 * sin(t * (.35 + .9 * hs(b.x)) + b.x * 100.), 4.);
   let sz = min(max(b.z, d * .0026), d * .0045);
+  // a glint smaller than its pixel footprint fades as (b.z / sz)^2: past ~45 m it is under 1% bright, so skip it before
+  // any lighting (they are many thousands; this was 2.5 ms on an M2)
+  if (b.z < .08 * sz || d > 60. || dot(p - g.cam.xyz, g.fwd.xyz) < -1.) { o.cp = vec4f(0., 0., 2., 1.); return o; }
+  let tw = pow(.5 + .5 * sin(t * (.35 + .9 * hs(b.x)) + b.x * 100.), 4.);
   let w = p + (g.right.xyz * q.x + g.up.xyz * q.y) * sz;
   o.cp = g.vp * vec4f(w, 1.); o.uv = q;
   let z = zone(p);
@@ -974,7 +989,7 @@ fn spots(p: vec2f, sc: f32, r: f32) -> f32 { let q = p * sc; let c = floor(q); l
   let k = u32(fract(i.sp.x) * 6.) % 6u; let kind = floor(i.sp.x);
   //                              blue                  peach-orange           violet-pink           golden                green                 rose-red
   var CB = array<vec3f, 6>(vec3f(.06, .07, .5), vec3f(.40, .12, .08), vec3f(.40, .15, .55), vec3f(.25, .12, .01), vec3f(.01, .14, .07), vec3f(.30, .02, .07));
-  var CM = array<vec3f, 6>(vec3f(.03, .22, 1.), vec3f(1., .5, .25), vec3f(1., .33, .33), vec3f(1., .48, .05), vec3f(.12, .85, .35), vec3f(1., .15, .3));
+  var CM = array<vec3f, 6>(vec3f(.03, .22, 1.), vec3f(1., .5, .25), vec3f(1., .33, .33), vec3f(1., .48, .05), vec3f(.14, .74, .34), vec3f(1., .15, .3)); // (green a little calmer: review 2026-11-28)
   var CT = array<vec3f, 6>(vec3f(.43, .62, 1.), vec3f(1., .72, .55), vec3f(.7, .55, 1.), vec3f(1., .97, .55), vec3f(.75, 1., .65), vec3f(1., .7, .9));
   var B = CB[k]; var M = CM[k]; var T = CT[k];
     if (kind == 2.) { B = vec3f(.42, .1, .04); M = vec3f(1., .46, .2); T = vec3f(1., .76, .52); }  // bubble-tip: one colour, peach
@@ -1216,6 +1231,8 @@ fn quad(i: u32) -> vec2f { return vec2f(f32(i & 1u), f32(i >> 1u)) * 2. - 1.; }
   p.x += sin(t * 1.7 + b.x * 50. + h * .6) * wob + sin(h * .13 + b.x * 9.) * b.w * 2.;
   p.z += cos(t * 1.3 + b.x * 33. + h * .5) * wob + cos(h * .11 + b.x * 7.) * b.w * 2.;
   let sz = a.w * (.55 + .7 * life) * ss(0., .03, life) * ss(0., -1.2, p.y);
+  // far (sub-pixel) or behind the camera: skip before the shadow lookup
+  if (distance(p, g.cam.xyz) > 60. || dot(p - g.cam.xyz, g.fwd.xyz) < -1.) { o.cp = vec4f(0., 0., 2., 1.); return o; }
   let w = p + (g.right.xyz * q.x + g.up.xyz * q.y) * sz;
   o.cp = g.vp * vec4f(w, 1.); o.uv = q; o.wp = p;
   o.pr = vec4f(b.x, sz, shadow1(p), 0.);
@@ -1350,7 +1367,7 @@ fn sat3(x: vec3f) -> vec3f { return clamp(x, vec3f(0.), vec3f(1.)); }
   { // the torch beam
     let nd = vec2f(uv.x * 2. - 1., 1. - uv.y * 2.);
     let rv = g.fwd.xyz + g.right.xyz * (nd.x * g.right.w) + g.up.xyz * (nd.y * g.up.w); let rl = length(rv);
-    c += beam(rv / rl, zf * rl);
+    c += beam(rv / rl, zf * rl) * select(1., .6, ${TORCHW}); // (the warm trial also thins the beam's haze)
   }
   let bl = textureSampleLevel(tB, sC, uv, 0.).rgb;
   c = mix(c, bl, .06 * (1. - .6 * nite())) + bl * .03 * (1. - .6 * nite()); // less bloom at night: anemones are lit, they don't glow

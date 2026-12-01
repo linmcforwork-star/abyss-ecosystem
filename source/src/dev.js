@@ -37,6 +37,31 @@
     } else if (/Digit[1-6]/.test(e.code)) stop();
   });
 }
+// P  profile: holds the resolution, measures the GPU time with each part of the scene switched off in turn (~1.5 s each)
+//    and shows what each part costs; stand still at the slow spot while it runs (about 20 s)
+{
+  const PARTS = [['all', 0], ['terrain', 1], ['rocks', 2], ['corals', 4], ['fish', 8], ['anemones+critters', 16], ['kelp+plants', 32], ['ground cover', 64], ['light rays', 128], ['bloom', 256], ['bubbles', 512], ['glints', 1024], ['marine snow', 2048], ['corals: texture work free', 4096]];
+  let k = -1, n = 0, sum = 0, cnt = 0, base = 0; const res = [];
+  const draw2 = render;
+  render = () => {
+    if (k >= 0) {
+      if (++n > 12 && F[GPU] > 0) { sum += F[GPU]; cnt++; }
+      if (n > 90) {
+        const avg = cnt ? sum / cnt : 0; if (k === 0) base = avg;
+        res.push(k === 0 ? `all on: ${avg.toFixed(1)} ms GPU at ${W}x${H}` : `${PARTS[k][0].padEnd(18)} ${(base - avg).toFixed(1)} ms`);
+        k++; n = 0; sum = 0; cnt = 0;
+        if (k >= PARTS.length) { k = -1; OFF = 0; dynT = 0; info.textContent = 'Profile (cost of each part)\n' + res.join('\n'); }
+        else { OFF = PARTS[k][1]; info.textContent = `profiling… ${k}/${PARTS.length - 1}`; }
+      }
+    }
+    draw2();
+  };
+  addEventListener('keydown', (e) => {
+    if (menu || e.repeat || e.code !== 'KeyP') return;
+    if (!hasTS) { info.textContent = 'GPU timing unavailable in this browser'; return; }
+    hud = false; dynT = -Infinity; k = 0; n = 0; sum = 0; cnt = 0; res.length = 0; OFF = 0; info.textContent = 'profiling…';
+  });
+}
 // test hook: lets automated screenshot scripts move the camera, set the time and frame an animal (dev.html only)
 // test tank (dev only): three hero anemones side by side on bare sand, two clownfish each; everything else is hidden,
 // so a close-up renders fast. Same meshes and shaders as the garden.
@@ -64,7 +89,7 @@ function lineup(x, y, z, vrs = [0, 1, 2, 3], gap = 0.9) {
   for (let i = 0, k = 0; i < nA && k < vrs.length; i++) if (SP[i] === 0 && !FROZ[i] && !(i in tank.used)) { FROZ[i] = 1; VR[i] = vrs[k]; LEN[i] = vrs[k] === 4 ? 0.2 : 0.3 * (vrs[k] === 3 ? 1.2 : vrs[k] === 1 ? 0.92 : 1); P[i * 3] = x + (k - (vrs.length - 1) / 2) * gap; P[i * 3 + 1] = y; P[i * 3 + 2] = z; Hd[i * 3] = 1; Hd[i * 3 + 1] = 0; Hd[i * 3 + 2] = 0; ids.push(i); k++; }
   return ids;
 }
-window.__dev = { lookAt, F, POSES, tank, VR, lineup, FROZ, TG, HM, set tankOff(v) { TANK = 0; }, set nearK(v) { NEARK = v; }, set gn(v) { GNITE = v; }, set clip(v) { CLIPD = v; }, get T() { return T; }, get menu() { return menu; }, go: () => ui(false), setHour: (h) => { HOUR = h; }, P, SP, ST, LEN, Hd, get nA() { return nA; }, follow, camTo, unfollow, get fol() { return fol; }, ANE, HEADS, STA, HOL, AN, get counts() { return [nEcoF, nEcoS, nEcoE, nAnem, nA]; }, floorAt, rockAt };
+window.__dev = { nGl, stats: () => PM.map((m, i) => [i, Wd.props[i].n, meshes[m].ib.length / 3, PLOD[i] ? meshes[PLOD[i]].ib.length / 3 : 0]), chunkStats: () => Wd.chunks.map((c, i) => [i, c.n, meshes[14 + i].ib.length / 3]), lookAt, F, POSES, tank, VR, lineup, FROZ, TG, HM, set tankOff(v) { TANK = 0; }, set nearK(v) { NEARK = v; }, set gn(v) { GNITE = v; }, set clip(v) { CLIPD = v; }, get T() { return T; }, get menu() { return menu; }, go: () => ui(false), setHour: (h) => { HOUR = h; }, P, SP, ST, LEN, Hd, get nA() { return nA; }, follow, camTo, unfollow, get fol() { return fol; }, ANE, HEADS, STA, HOL, AN, get counts() { return [nEcoF, nEcoS, nEcoE, nAnem, nA]; }, floorAt, rockAt };
 // dev.html?clip=30 draws only what lies within 30 m of the camera (fast review renders of one zone)
 { const m = /clip=(\d+)/.exec(location.search); if (m) CLIPD = +m[1]; }
 // dev.html?tank opens straight at the five clownfish-home anemones in a row (test tank), for reviewing the look

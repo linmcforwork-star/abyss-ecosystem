@@ -86,7 +86,7 @@ const ibSnow = { arrayStride: 16, stepMode: 'instance', attributes: [A(0, 0, 'fl
 
 const scenePipe = (m, vsE, fsE, buffers, o = {}) => device.createRenderPipeline({ layout: pl0,
   vertex: { module: m, entryPoint: vsE, buffers, constants: o.constants },
-  fragment: { module: m, entryPoint: fsE, targets: [{ format: HDR, blend: o.blend }] },
+  fragment: { module: m, entryPoint: fsE, targets: [{ format: HDR, blend: o.blend }], constants: o.fconst },
   primitive: { topology: o.strip ? 'triangle-strip' : 'triangle-list', cullMode: o.cull || 'none' },
   depthStencil: { format: DEPTH, depthWriteEnabled: !o.blend, depthCompare: 'greater' }, multisample: { count: AA } });
 const shadowPipe = (m, vsE, buffers, o = {}) => device.createRenderPipeline({ layout: pl0,
@@ -98,6 +98,8 @@ await say('正在编译着色器…', 0.05, 300);
 const mSolid = mod(W_SOLID), mLeaf = mod(W_LEAF), mAnim = mod(W_ANIM), mSurf = mod(W_SURF), mSpr = mod(W_SPR);
 const pTerrain = scenePipe(mSolid, 'vs', 'fs', [vbSolid, ibSolid], { cull: 'back' });
 const pSolid = scenePipe(mSolid, 'vs', 'fs', [vbSolid, ibSolid]);
+const pSolidFar = scenePipe(mSolid, 'vs', 'fs', [vbSolid, ibSolid], { fconst: { FARP: 1 } }); // far LOD of corals and rocks
+const pSolidFar2 = scenePipe(mSolid, 'vs', 'fs', [vbSolid, ibSolid], { fconst: { FAR2: 1 } }); // past 40 m
 const pLeaf = scenePipe(mLeaf, 'vs', 'fs', [ibLeaf], { strip: true, constants: { ROWS: 9 } });
 const pLeaf5 = scenePipe(mLeaf, 'vs', 'fs', [ibLeaf], { strip: true, constants: { ROWS: 5 } });
 const pLeafS = scenePipe(mLeaf, 'vs', 'fs', [ibLeaf], { strip: true, constants: { ROWS: 3, FAR: 70 } });
@@ -290,6 +292,13 @@ for (let j = 1; j < 20; j++) meshes.push(meshAnem(j >> 1, j & 1).build()); // an
 { const b = meshes.length;
   meshes.push(meshCoral(0, LV > 1, 1).build(), meshCoral(0, LV > 1, 2).build(), ...[0, 1, 2, 3, 4].map((k) => meshVariant(k).build()), meshCoral(0, 1, 1).build(), meshCoral(0, 1, 2).build());
   PM.push(b, b + 1, b + 2, b + 3, b + 4, b + 5, b + 6); PLOD[8] = b + 7; PLOD[9] = b + 8; }
+// a third, far LOD (beyond PM2 m) for the numerous corals: barrels, leathers, staghorns, fused barrels; and mid versions
+// where there were none (Subnautica-style: thousands of colonies, so far away each is a few hundred triangles)
+const PLOD2 = {};
+{ const b = meshes.length, mid = [[0, meshBarrel(0.85, 0.55, 212, 1)], [1, meshLeather(0, 1)], [2, meshLeather(1, 1)], [5, meshTubes(1)], [14, meshVariant(4, 1)]];
+  const far = [[0, meshBarrel(0.85, 0.55, 212, 2)], [1, meshLeather(0, 2)], [2, meshLeather(1, 2)], [3, meshCoral(0, 2)], [5, meshTubes(2)], [8, meshCoral(0, 2, 1)], [9, meshCoral(0, 2, 2)], [14, meshVariant(4, 2)]];
+  mid.forEach(([g, m], i) => { meshes.push(m.build()); PLOD[g] = b + i; });
+  far.forEach(([g, m], i) => { meshes.push(m.build()); PLOD2[g] = b + mid.length + i; }); }
 let nV = 0, nI = 0;
 for (const m of meshes) { m.v0 = nV; m.i0 = nI; nV += m.nv; nI += m.ib.length; }
 const allV = new Uint8Array(nV * 16), allI = new Uint32Array(nI);
@@ -302,7 +311,9 @@ const ibSolids = buf(solidData, BU.VERTEX);
 const ibChunk = Wd.chunks.map((c) => buf(c.data, BU.VERTEX)), ibProp = Wd.props.map((c) => buf(c.data, BU.VERTEX));
 const ibBig = buf(new Uint8Array(Wd.big.buf), BU.VERTEX), ibBigF = buf(new Uint8Array(Wd.bigF.buf), BU.VERTEX), ibSmall = buf(new Uint8Array(Wd.small.buf), BU.VERTEX);
 const ibFish = buf(Wd.fish, BU.VERTEX), ibManta = buf(Wd.mantas, BU.VERTEX), ibBubbles = buf(Wd.bubbles, BU.VERTEX), ibSnowB = buf(Wd.snow, BU.VERTEX);
-const ibGl = buf(Wd.glints, BU.VERTEX), nGl = Wd.glints.length / 8;
+const ibGl = buf(Wd.glints.data, BU.VERTEX), nGl = Wd.glints.n;
+// fish schools: runs of instances sharing a centre and radius -> [first, count, x, y, z, R] for per-school culling
+const SCHOOLS = []; for (let i = 0, f = Wd.fish; i < f.length; i += 8) { const L = SCHOOLS[SCHOOLS.length - 1]; if (L && L[2] === f[i] && L[3] === f[i + 1] && L[4] === f[i + 2] && L[5] === f[i + 3]) L[1]++; else SCHOOLS.push([i / 8, 1, f[i], f[i + 1], f[i + 2], f[i + 3]]); }
 const nFish = Wd.fish.length / 8, nManta = Wd.mantas.length / 8, nBub = Wd.bubbles.length / 8, nSnow = Wd.snow.length / 4;
 const MANTA = meshes[12], FISH = meshes[13];
 // the reef animals (eco.js) write their instances here every frame: fish, then sharks, then eels; 8 floats each
@@ -318,6 +329,7 @@ function anemSort() {
       // near mesh inside D - X, far mesh beyond D + X, and both in between, cross-fading (see fsAnem)
       const D = (5 + 2 * AN[b + 3]) * NEARK, X = 1 + 0.15 * D, far = j & 1;
       if ((j >> 1) !== kind || (far ? d < D - X : d > D + X) || d > min(75, CLIPD) || k < TANK || o >= 640) continue;
+      if ((AN[b] - F[CX]) * F[FX] + (AN[b + 1] - F[CY]) * F[FY] + (AN[b + 2] - F[CZ]) * F[FZ] < -3 - 2 * AN[b + 3]) continue; // behind the camera
       for (let q = 0; q < 8; q++) ANd[o * 8 + q] = AN[b + q];
       if (d > D - X && d < D + X) ANd[o * 8 + 5] += 2 * ((far ? 129 : 1) + Math.round(100 * sstep(D + X, D - X, d)));
       o++;
@@ -357,15 +369,15 @@ Q.writeTexture({ texture: tMap }, Wd.gm, { bytesPerRow: 2048 }, [512, 512]);
   Q.submit([e.finish()]);
 }
 // the GPU has its own copies now: let go of the generator's (about 300 MB)
-for (const o of [Wd.big, Wd.bigF, Wd.small, ...Wd.chunks, ...Wd.props]) o.buf = o.data = 0;
-Wd.glints = Wd.volD = Wd.gm = T.vb = T.ib = 0; if (!/keepT/.test(location.search)) T.wp = T.wn = 0; // (dev: ?keepT keeps the terrain points for probing)
+for (const o of [Wd.big, Wd.bigF, Wd.small, Wd.glints, ...Wd.chunks, ...Wd.props]) o.buf = o.data = 0;
+Wd.volD = Wd.gm = T.vb = T.ib = 0; if (!/keepT/.test(location.search)) T.wp = T.wn = 0; // (dev: ?keepT keeps the terrain points for probing)
 
 // ---------------------------------------------------------------- render targets (rebuilt on resize)
 // The scene is drawn at `pix` pixels and scaled up to the window. frame() tunes it and the draw distance scale `det`
 // for 60 fps; both start where the last visit left them.
-const PIXMAX = 2560 * 1440, PIXMIN = mob ? 25e4 : 5e5, DETMIN = 0.4;
+const PIXMAX = 2560 * 1440, PIXMIN = mob ? 25e4 : 5e5, DETMIN = 0.65; // (below ~0.65 the shrunken draw distances pop up close)
 let lamp = true; // the diver's lamp (L)
-let W = 0, H = 0, DW = 0, DH = 0, pix = +SV[1] || (LV > 1 ? 41e4 : mob ? 1280 * 720 : PIXMAX), det = +SV[2] || 1, dynN = 0, dynT = 0, dynG = 0, dynGN = 0, dynBad = 0, dynOk = 0, dynWait = 3;
+let W = 0, H = 0, DW = 0, DH = 0, pix = +SV[1] || (LV > 1 ? 41e4 : mob ? 1280 * 720 : PIXMAX), det = max(+SV[2] || 1, DETMIN), dynN = 0, dynT = 0, dynG = 0, dynGN = 0, dynBad = 0, dynOk = 0, dynWait = 3;
 let passScene, passRays, passBlur, bgBlur, passPost, bgRays, bgPost, bloomPass = [], bloomBG = [], targets = [];
 const NB = 6;
 function resize() {
@@ -422,7 +434,7 @@ if (hasTS) {
 }
 
 // ---------------------------------------------------------------- frame
-let hud = false;
+let waterN = 0, hud = false, OFF = 0; // OFF: dev profiler, bit mask of skipped parts
 let kf = 0, kb = 0, kl = 0, kr = 0, ku = 0, kd = 0, ks = 0, mdx = 0, mdy = 0, lkx = 0, lky = 0, l2x = 0, l2y = 0, hN = 0, hMax = 0, hMin = 1e9, hPer = 1e9, hLate = 0, hTot = 0, tId = -1, tN = 0, tx0 = 0, ty0 = 0, tx = 0, ty = 0;
 const TANH = 0.6, NEAR = 0.1, EXPO = 0.62, RAYS = 0.54;
 const submitList = [null];
@@ -494,62 +506,98 @@ function render() {
   const e = device.createCommandEncoder();
   let slot = null;
   if (hasTS) { for (let i = 0; i < qRead.length; i++) if (!qRead[i].busy) { slot = qRead[i]; break; } }
-  waterPass[0].timestampWrites = slot ? tsBegin : undefined;
+  // animated water texture + mips: every second frame (the caustics drift slowly; 30 updates a second read the same)
+  const wat = (waterN = (waterN + 1) & 1) === 0;
+  waterPass[0].timestampWrites = slot && wat ? tsBegin : undefined;
+  passScene.timestampWrites = slot && !wat ? tsBegin : undefined;
   passPost.timestampWrites = slot ? tsEnd : undefined;
-  // animated water texture + mips
-  let r = e.beginRenderPass(waterPass[0]); r.setPipeline(pWater); r.setBindGroup(0, bgWater); r.draw(3); r.end();
-  for (let i = 1; i < 5; i++) { r = e.beginRenderPass(waterPass[i]); r.setPipeline(pMip16); r.setBindGroup(0, waterBG[i - 1]); r.draw(3); r.end(); }
+  let r;
+  if (wat) {
+    r = e.beginRenderPass(waterPass[0]); r.setPipeline(pWater); r.setBindGroup(0, bgWater); r.draw(3); r.end();
+    for (let i = 1; i < 5; i++) { r = e.beginRenderPass(waterPass[i]); r.setPipeline(pMip16); r.setBindGroup(0, waterBG[i - 1]); r.draw(3); r.end(); }
+  }
   // scene
   r = e.beginRenderPass(passScene);
   r.setBindGroup(0, bg0);
   r.setPipeline(pTerrain); r.setVertexBuffer(0, vbTerrain); r.setVertexBuffer(1, ibSolids); r.setIndexBuffer(ibTerrain, 'uint32');
-  drawCells(r, T.start, T.lo, T.hi, 1.5, 1, 0, 0, TANK ? 160 : 240);
+  if (!(OFF & 1)) drawCells(r, T.start, T.lo, T.hi, 1.5, 1, 0, 0, TANK ? 160 : 240);
   r.setVertexBuffer(0, vbMesh); r.setIndexBuffer(ibMesh, 'uint32');
   if (!TANK) {
   r.setPipeline(pSolid);
-  for (let i = 0; i < 12; i++) { const g = Wd.solids.ranges[i]; if (g[1]) r.drawIndexed(meshes[i].ib.length, g[1], meshes[i].i0, meshes[i].v0, g[0]); }
-  for (let i = 0; i < NCHUNK; i++) {
+  if (!(OFF & 2)) for (let i = 0; i < 12; i++) { const c = Wd.solids.cells[i]; if (Wd.solids.ranges[i][1]) drawCells(r, c.start, c.lo, c.hi, c.mar, meshes[i], 0, 0, 240); } // cell-culled
+  // near (full shader) first, then the far parts with the cheap shader (FARP): Subnautica-style shader LOD
+  // LOD and shader-tier switch distances stay fixed (divided by det, which drawCells multiplies in): only the outer
+  // draw distance shrinks when the GPU is slow, so a model never swaps right in front of the viewer
+  const ID = 1 / det, RF = 12 * ID, PF = [10, 8, 6][LV] * ID, PM2 = [30, 24, 18][LV] * ID, T2D = 40 * ID, PFAR = [110, 85, 65][LV]; // Medium/Low: shorter coral distances
+  for (let i = 0; i < NCHUNK && !(OFF & 2); i++) {
     const c = Wd.chunks[i], big = i > 2 && i < 6; r.setVertexBuffer(1, ibChunk[i]);
-    drawCells(r, c.start, c.lo, c.hi, 3, meshes[14 + i], 0, 0, i > 5 ? 30 : big ? 40 : 96);
-    if (big) drawCells(r, c.start, c.lo, c.hi, 3, meshes[20 + i], 0, 40, 150);
+    drawCells(r, c.start, c.lo, c.hi, 3, meshes[14 + i], 0, 0, min(RF, i > 5 ? 30 : big ? 40 : 96));
   }
-  for (let i = 0; i < PM.length; i++) {
-    const lod = PLOD[i]; r.setVertexBuffer(1, ibProp[i]);
-    drawCells(r, Wd.props[i].start, Wd.props[i].lo, Wd.props[i].hi, 3, meshes[PM[i]], 0, 0, lod ? 6 : 110);
-    if (lod) drawCells(r, Wd.props[i].start, Wd.props[i].lo, Wd.props[i].hi, 3, meshes[lod], 0, 6, 110);
+  // dev experiment (profiler row "corals: texture work free"): near and mid corals with the one-layer T2 shader, i.e.
+  // about what baked textures would cost; tells whether baking is worth building
+  if (OFF & 4096) r.setPipeline(pSolidFar2);
+  for (let i = 0; i < PM.length && !(OFF & 4); i++) { r.setVertexBuffer(1, ibProp[i]); drawCells(r, Wd.props[i].start, Wd.props[i].lo, Wd.props[i].hi, 3, meshes[PM[i]], 0, 0, PF); }
+  r.setPipeline(pSolidFar);
+  for (let i = 0; i < NCHUNK && !(OFF & 2); i++) {
+    const c = Wd.chunks[i], big = i > 2 && i < 6; r.setVertexBuffer(1, ibChunk[i]);
+    drawCells(r, c.start, c.lo, c.hi, 3, meshes[14 + i], 0, RF, min(T2D, i > 5 ? 30 : big ? 40 * ID : 96));
   }
-  r.setPipeline(pManta); r.setVertexBuffer(1, ibManta); r.drawIndexed(MANTA.ib.length, nManta, MANTA.i0, MANTA.v0, 0);
-  r.setPipeline(pFish); r.setVertexBuffer(1, ibFish); r.drawIndexed(FISH.ib.length, nFish, FISH.i0, FISH.v0, 0);
+  if (OFF & 4096) r.setPipeline(pSolidFar2);
+  for (let i = 0; i < PM.length && !(OFF & 4); i++) {
+    const P = Wd.props[i], mid = meshes[PLOD[i] || PM[i]]; r.setVertexBuffer(1, ibProp[i]);
+    if (PLOD2[i]) { drawCells(r, P.start, P.lo, P.hi, 3, mid, 0, PF, PM2); drawCells(r, P.start, P.lo, P.hi, 3, meshes[PLOD2[i]], 0, PM2, T2D); }
+    else drawCells(r, P.start, P.lo, P.hi, 3, mid, 0, PF, T2D);
   }
-  if (nEcoF + nEcoS + nEcoE) {
+  // shader tier T2 (rules doc): past 40 m one detail layer
+  r.setPipeline(pSolidFar2);
+  for (let i = 0; i < NCHUNK && !(OFF & 2); i++) {
+    const c = Wd.chunks[i], big = i > 2 && i < 6; r.setVertexBuffer(1, ibChunk[i]);
+    drawCells(r, c.start, c.lo, c.hi, 3, meshes[14 + i], 0, T2D, i > 5 ? 30 : big ? 40 * ID : 96);
+    if (big) drawCells(r, c.start, c.lo, c.hi, 3, meshes[20 + i], 0, 40 * ID, 150);
+  }
+  for (let i = 0; i < PM.length && !(OFF & 4); i++) { const P = Wd.props[i]; r.setVertexBuffer(1, ibProp[i]); drawCells(r, P.start, P.lo, P.hi, 3, meshes[PLOD2[i] || PLOD[i] || PM[i]], 0, T2D, PFAR); }
+  if (!(OFF & 8)) { r.setPipeline(pManta); r.setVertexBuffer(1, ibManta); r.drawIndexed(MANTA.ib.length, nManta, MANTA.i0, MANTA.v0, 0);
+  r.setPipeline(pFish); r.setVertexBuffer(1, ibFish);
+  // per school: skip a school whose whole sphere is past the fog or behind the camera (it was ~4300 fish always drawn)
+  for (const [a, n, x, y, z, R] of SCHOOLS) {
+    const dx = x - F[CX], dy = y - F[CY], dz = z - F[CZ], rr = R + 8;
+    if (hypot(dx, dy, dz) - rr > 190 * det || dx * F[FX] + dy * F[FY] + dz * F[FZ] < -rr) continue;
+    r.drawIndexed(FISH.ib.length, n, FISH.i0, FISH.v0, a);
+  } }
+  }
+  if (nEcoF + nEcoS + nEcoE && !(OFF & 8)) {
     Q.writeBuffer(ibEco, 0, EB, 0, (nEcoF + nEcoS + nEcoE) * 8);
     r.setPipeline(pReef); r.setVertexBuffer(1, ibEco);
     if (nEcoF) r.drawIndexed(meshes[28].ib.length, nEcoF, meshes[28].i0, meshes[28].v0, 0);
     if (nEcoS && !TANK) r.drawIndexed(meshes[29].ib.length, nEcoS, meshes[29].i0, meshes[29].v0, nEcoF);
     if (nEcoE) r.drawIndexed(meshes[30].ib.length, nEcoE, meshes[30].i0, meshes[30].v0, nEcoF + nEcoS);
   }
-  if (nAnem) {
+  if (nAnem && !(OFF & 16)) {
     anemSort(); Q.writeBuffer(ibAnem, 0, ANd, 0, ANC[20] * 8); r.setPipeline(pAnem); r.setVertexBuffer(1, ibAnem);
     for (let j = 0; j < 20; j++) { if (j === 16) r.setPipeline(pCrit); const n = ANC[j + 1] - ANC[j], M = meshes[31 + j]; if (n) r.drawIndexed(M.ib.length, n, M.i0, M.v0, ANC[j]); }
   }
   // kelp and plants: 9-row blades up close, 5 rows mid-range, a decimated set far away
   if (!TANK) {
-  r.setPipeline(pLeaf); r.setVertexBuffer(0, ibBig); drawCells(r, Wd.big.start, Wd.big.lo, Wd.big.hi, 5, false, 18, 0, 24);
-  r.setPipeline(pLeaf5); drawCells(r, Wd.big.start, Wd.big.lo, Wd.big.hi, 5, false, 10, 24, 58);
-  r.setPipeline(pLeafF); r.setVertexBuffer(0, ibBigF); drawCells(r, Wd.bigF.start, Wd.bigF.lo, Wd.bigF.hi, 5, false, 6, 58, 150);
-  r.setPipeline(pLeafS); r.setVertexBuffer(0, ibSmall); drawCells(r, Wd.small.start, Wd.small.lo, Wd.small.hi, 1.5, false, 6, 0, 70);
+  if (!(OFF & 32)) {
+  r.setPipeline(pLeaf); r.setVertexBuffer(0, ibBig); drawCells(r, Wd.big.start, Wd.big.lo, Wd.big.hi, 5, false, 18, 0, 16 / det);
+  r.setPipeline(pLeaf5); drawCells(r, Wd.big.start, Wd.big.lo, Wd.big.hi, 5, false, 10, 16 / det, 58 / det);
+  r.setPipeline(pLeafF); r.setVertexBuffer(0, ibBigF); drawCells(r, Wd.bigF.start, Wd.bigF.lo, Wd.bigF.hi, 5, false, 6, 58 / det, 150);
+  }
+  if (!(OFF & 64)) { r.setPipeline(pLeafS); r.setVertexBuffer(0, ibSmall); drawCells(r, Wd.small.start, Wd.small.lo, Wd.small.hi, 1.5, false, 6, 0, 70); }
   }
   r.setPipeline(pSurf); r.draw(4);
   r.setPipeline(pBack); r.draw(4);
-  r.setPipeline(pBub); r.setVertexBuffer(0, ibBubbles); r.draw(4, nBub);
-  r.setPipeline(pGl); r.setVertexBuffer(0, ibGl); r.draw(4, nGl);
-  r.setPipeline(pSnow); r.setVertexBuffer(0, ibSnowB); r.draw(4, nSnow);
+  if (!(OFF & 512)) { r.setPipeline(pBub); r.setVertexBuffer(0, ibBubbles); r.draw(4, nBub); }
+  if (!(OFF & 1024)) { r.setPipeline(pGl); r.setVertexBuffer(0, ibGl); drawCells(r, Wd.glints.start, Wd.glints.lo, Wd.glints.hi, 1, false, 4, 0, 45); } // only the cells within 45 m (kelp sparkles still read at 30-40 m)
+  if (!(OFF & 2048)) { r.setPipeline(pSnow); r.setVertexBuffer(0, ibSnowB); r.draw(4, nSnow); }
   r.end();
   // light shafts
+  if (!(OFF & 128)) {
   r = e.beginRenderPass(passRays); r.setPipeline(pRays); r.setBindGroup(0, bgRays); r.draw(3); r.end();
   r = e.beginRenderPass(passBlur); r.setPipeline(pRB); r.setBindGroup(0, bgBlur); r.draw(3); r.end();
+  }
   // bloom
-  for (let i = 0; i < bloomPass.length; i++) {
+  for (let i = 0; i < bloomPass.length && !(OFF & 256); i++) {
     r = e.beginRenderPass(bloomPass[i]); r.setPipeline(i === 0 ? pDown0 : i < NB ? pDown : pUp); r.setBindGroup(0, bloomBG[i]); r.draw(3); r.end();
   }
   // composite
@@ -622,7 +670,7 @@ function frame(now) {
       lkx += jx * 1.5 * dt; lky += jy * dt;
     }
     // mouse look through two cascaded low-pass stages
-    const kq = 1 - exp(-dt * 30); lkx += mdx * 0.0022; lky += mdy * 0.0022; mdx = 0; mdy = 0;
+    const kq = 1 - exp(-dt * 60); lkx += mdx * 0.0022; lky += mdy * 0.0022; mdx = 0; mdy = 0;
     const ax = lkx * kq, ay = lky * kq; lkx -= ax; lky -= ay; l2x += ax; l2y += ay;
     const dyw = l2x * kq, dpt = l2y * kq; l2x -= dyw; l2y -= dpt;
     const yaw = F[YAW] + dyw; let pitch = F[PIT] - dpt; pitch = pitch < -1.55 ? -1.55 : pitch > 1.55 ? 1.55 : pitch;
@@ -657,7 +705,10 @@ const key = (e, v) => {
   }
 };
 // behind the menu only the stats and mute keys work
-addEventListener('keydown', (e) => { if (menu && e.code !== 'KeyH' && e.code !== 'KeyV') return; sound(); key(e, 1); });
+addEventListener('keydown', (e) => {
+  // Esc again behind the menu resumes; browsers may refuse the mouse grab from Esc, then any click on the scene takes it
+  if (menu && e.code === 'Escape' && !e.repeat && bDive.textContent === '继续') { ui(false); if (!mob) capture(); return; }
+  if (menu && e.code !== 'KeyH' && e.code !== 'KeyV') return; sound(); key(e, 1); });
 addEventListener('keyup', (e) => key(e, 0));
 const release = () => { kf = kb = kl = kr = ku = kd = ks = 0; tId = -1; tN = 0; };
 const capture = () => { sound(); const p = canvas.requestPointerLock({ unadjustedMovement: true }); if (p && p.catch) p.catch(() => canvas.requestPointerLock()).catch(() => 0); };

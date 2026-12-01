@@ -446,6 +446,7 @@ function icosphere(sub, fn) {
   return m;
 }
 
+const TORCHW = typeof location !== 'undefined' && /warmtorch/.test(location.search); // see torch() below
 // ============================================================================
 // WGSL sources
 // ============================================================================
@@ -662,7 +663,13 @@ fn torchI(p: vec3f, n: vec3f) -> f32 {
   let dc = distance(p, g.cam.xyz);
   return g.lmp.w * spot(l) * (.25 + .75 * sat(-dot(n, l))) * exp(-.06 * (d + dc)) / (1. + .05 * d * d);
 }
-fn torch(p: vec3f, n: vec3f) -> vec3f { return mix(vec3f(1.6, 1.05, .6), vec3f(.05, .12, .6), nite()) * torchI(p, n); }
+// TORCHW (dev.html?warmtorch, a trial for the clownfish home, 2026-11-28): at night a dive light's warm-white core, blue only
+// toward the edge, so the clownfish's orange shows where the beam lands
+fn torch(p: vec3f, n: vec3f) -> vec3f {
+  var nc = vec3f(.05, .12, .6);
+  if (${TORCHW}) { let c = dot(normalize(p - g.lmp.xyz), g.lmd.xyz); nc = mix(nc, vec3f(.75, .62, .45), ss(.93, .98, c)); }
+  return mix(vec3f(1.6, 1.05, .6), nc, nite()) * torchI(p, n);
+}
 // the glow a fluorescent surface of colour a gives back under the blue light
 fn fluo(a: vec3f, p: vec3f, n: vec3f) -> vec3f { let m = max(max(a.r, a.g), a.b); return a / max(m, .05) * m * nite() * torchI(p, n); }
 // the light the beam scatters toward you on its way through the water (the visible cone)
@@ -748,6 +755,8 @@ fn qrot(q: vec4f, v: vec3f) -> vec3f { return v + 2. * cross(q.xyz, cross(q.xyz,
 
 // ---------------------------------------------------------------- solid meshes (terrain, rocks, set pieces, sponges, coral)
 const W_SOLID = S_B + /*wgsl*/`
+override FAR2: bool = false; // past 40 m: one detail layer, one shadow tap
+override FARP: bool = false; // the far version of a coral or rock: no fine detail layers, one shadow sample
 struct VI { @location(0) p: vec3f, @location(1) n: vec4f, @location(2) a: vec4f, @location(3) b: vec4f, @location(4) c: vec4f };
 struct VO { @builtin(position) cp: vec4f, @location(0) wp: vec3f, @location(1) n: vec3f, @location(2) op: vec3f, @location(3) on: vec3f,
   @location(4) @interpolate(flat) m: vec4f, @location(5) @interpolate(flat) q: vec4f, @location(6) ao: f32 };
@@ -787,7 +796,8 @@ fn tri(p: vec3f, n: vec3f, s: f32) -> TP {
   let on = normalize(i.on) * fl_; let n0 = normalize(i.n) * fl_;
   let dist = length(i.wp - g.cam.xyz);
   let ts = select(1., i.m.z, mat >= 2);
-  let A = tri(i.op, on, .1 * ts); let B = tri(i.op, on, .43 * ts); let C = tri(i.op, on, 1.9 * ts); let F = tri(i.op, on, 6.7 * ts); let fk = ss(10., 1.5, dist) * f32(mat <= 1);
+  let A = tri(i.op, on, .1 * ts); var B = A; if (!FAR2) { B = tri(i.op, on, .43 * ts); } var C = B; var F = B;
+  if (!FARP && !FAR2) { C = tri(i.op, on, 1.9 * ts); F = tri(i.op, on, 6.7 * ts); } let fk = ss(10., 1.5, dist) * f32(mat <= 1);
   let Wd = textureSample(tD, sR, vec2f(i.op.x * .06, (i.op.y + i.op.z) * .7));
   let big = textureSample(tD, sR, i.op.xz * .013 + i.op.y * .021).a;
   let big2 = textureSample(tD, sR, i.op.zx * .031 + i.op.y * .043 + .37).a;
@@ -795,7 +805,7 @@ fn tri(p: vec3f, n: vec3f, s: f32) -> TP {
   let sk = textureSample(tD, sR, vec2f((i.op.x + i.op.z) * .33, i.op.y * .035));
   let sk2 = textureSample(tD, sR, vec2f((i.op.x - i.op.z) * 1.1, i.op.y * .11));
   let gm = textureSample(tM, sC, i.wp.xz / 384. + .5);
-  let ca = caus(i.wp, dist);
+  let ca = caus(i.wp, dist); // (kept in every tier: caustics only fade out from 35 to 100 m)
   let hgt = A.h * .5 + B.h * .35 + C.h * .15;
   var bump = 1.7; var gloss = .1; var alb = vec3f(0.); var emi = vec3f(0.); var vao = 1.; var flu = 0.;
   let flt = ss(.72, .93, n0.y);
@@ -899,7 +909,9 @@ fn tri(p: vec3f, n: vec3f, s: f32) -> TP {
       for (var a = -1; a <= 1; a++) { for (var b = -1; b <= 1; b++) {
         let c = ip + vec2f(f32(a), f32(b)); let pn = c + vec2f(hs(c.x * 7.1 + c.y * 3.3), hs(c.x * 1.7 + c.y * 9.2));
         let dd = length(g - pn); if (dd < d1) { d2 = d1; d1 = dd; } else if (dd < d2) { d2 = dd; } } }
-      if (d2 - d1 > .16) { discard; }
+      // (no discard while the sea fan is shelved: one discard anywhere in this shader turns off Apple GPUs' hidden-surface
+      // removal for terrain, rocks and corals, so every hidden pixel gets shaded; give the fan its own pipeline when it returns)
+      if (d2 - d1 > .16) { alb *= .0; }
     }
     alb = mix(base * .62, base, ss(.5, .75, i.ao)) * (.8 + .3 * C.h);
     flu = .1; gloss = .1; bump = .6; vao = 1.;
@@ -937,7 +949,8 @@ fn tri(p: vec3f, n: vec3f, s: f32) -> TP {
   let v1 = vol(i.wp + n0 * 1.5); let v2 = vol(i.wp + n0 * 4.5);
   let ao = (sat((v1.r - .5) * 8.) * .55 + sat((v2.r - .5) * 2.7) * .45) * vao * ss(.12, .6, hgt);
   let z = zone(i.wp);
-  let E = sunE(i.wp.y, z) * shadow9(i.wp + n0 * .35);
+  var sh = 1.; if (FARP || FAR2) { sh = shadow1(i.wp + n0 * .35); } else { sh = shadow9(i.wp + n0 * .35); }
+  let E = sunE(i.wp.y, z) * sh;
   let ndl = sat(dot(N, L));
   let am = (amb(i.wp, N, v1.g, z) + side(i.wp, N, sat((v2.r - .5) * 2.7), z)) * ao;
   let dl = E * ndl * (.10 + mix(vec3f(.33), ca, ss(.1, .45, dot(n0, L))) * 2.5);
@@ -1022,9 +1035,11 @@ struct GO { @builtin(position) cp: vec4f, @location(0) uv: vec2f, @location(1) @
   var p = a.xyz; let sw = sway(a.xz, a.w, t); p.x += sw.x; p.z += sw.y;
   p += .1 * vec3f(sin(t * .7 + b.x * 50.), sin(t * .9 + b.x * 70.), cos(t * .8 + b.x * 90.));
   let d = length(p - g.cam.xyz);
-  if (d > 120. || dot(p - g.cam.xyz, g.fwd.xyz) < -1.) { o.cp = vec4f(0., 0., 2., 1.); return o; }
-  let tw = pow(.5 + .5 * sin(t * (.35 + .9 * hs(b.x)) + b.x * 100.), 4.);
   let sz = min(max(b.z, d * .0026), d * .0045);
+  // a glint smaller than its pixel footprint fades as (b.z / sz)^2: past ~45 m it is under 1% bright, so skip it before
+  // any lighting (they are many thousands; this was 2.5 ms on an M2)
+  if (b.z < .08 * sz || d > 60. || dot(p - g.cam.xyz, g.fwd.xyz) < -1.) { o.cp = vec4f(0., 0., 2., 1.); return o; }
+  let tw = pow(.5 + .5 * sin(t * (.35 + .9 * hs(b.x)) + b.x * 100.), 4.);
   let w = p + (g.right.xyz * q.x + g.up.xyz * q.y) * sz;
   o.cp = g.vp * vec4f(w, 1.); o.uv = q;
   let z = zone(p);
@@ -1422,7 +1437,7 @@ fn spots(p: vec2f, sc: f32, r: f32) -> f32 { let q = p * sc; let c = floor(q); l
   let k = u32(fract(i.sp.x) * 6.) % 6u; let kind = floor(i.sp.x);
   //                              blue                  peach-orange           violet-pink           golden                green                 rose-red
   var CB = array<vec3f, 6>(vec3f(.06, .07, .5), vec3f(.40, .12, .08), vec3f(.40, .15, .55), vec3f(.25, .12, .01), vec3f(.01, .14, .07), vec3f(.30, .02, .07));
-  var CM = array<vec3f, 6>(vec3f(.03, .22, 1.), vec3f(1., .5, .25), vec3f(1., .33, .33), vec3f(1., .48, .05), vec3f(.12, .85, .35), vec3f(1., .15, .3));
+  var CM = array<vec3f, 6>(vec3f(.03, .22, 1.), vec3f(1., .5, .25), vec3f(1., .33, .33), vec3f(1., .48, .05), vec3f(.14, .74, .34), vec3f(1., .15, .3)); // (green a little calmer: review 2026-11-28)
   var CT = array<vec3f, 6>(vec3f(.43, .62, 1.), vec3f(1., .72, .55), vec3f(.7, .55, 1.), vec3f(1., .97, .55), vec3f(.75, 1., .65), vec3f(1., .7, .9));
   var B = CB[k]; var M = CM[k]; var T = CT[k];
     if (kind == 2.) { B = vec3f(.42, .1, .04); M = vec3f(1., .46, .2); T = vec3f(1., .76, .52); }  // bubble-tip: one colour, peach
@@ -1664,6 +1679,8 @@ fn quad(i: u32) -> vec2f { return vec2f(f32(i & 1u), f32(i >> 1u)) * 2. - 1.; }
   p.x += sin(t * 1.7 + b.x * 50. + h * .6) * wob + sin(h * .13 + b.x * 9.) * b.w * 2.;
   p.z += cos(t * 1.3 + b.x * 33. + h * .5) * wob + cos(h * .11 + b.x * 7.) * b.w * 2.;
   let sz = a.w * (.55 + .7 * life) * ss(0., .03, life) * ss(0., -1.2, p.y);
+  // far (sub-pixel) or behind the camera: skip before the shadow lookup
+  if (distance(p, g.cam.xyz) > 60. || dot(p - g.cam.xyz, g.fwd.xyz) < -1.) { o.cp = vec4f(0., 0., 2., 1.); return o; }
   let w = p + (g.right.xyz * q.x + g.up.xyz * q.y) * sz;
   o.cp = g.vp * vec4f(w, 1.); o.uv = q; o.wp = p;
   o.pr = vec4f(b.x, sz, shadow1(p), 0.);
@@ -1798,7 +1815,7 @@ fn sat3(x: vec3f) -> vec3f { return clamp(x, vec3f(0.), vec3f(1.)); }
   { // the torch beam
     let nd = vec2f(uv.x * 2. - 1., 1. - uv.y * 2.);
     let rv = g.fwd.xyz + g.right.xyz * (nd.x * g.right.w) + g.up.xyz * (nd.y * g.up.w); let rl = length(rv);
-    c += beam(rv / rl, zf * rl);
+    c += beam(rv / rl, zf * rl) * select(1., .6, ${TORCHW}); // (the warm trial also thins the beam's haze)
   }
   let bl = textureSampleLevel(tB, sC, uv, 0.).rgb;
   c = mix(c, bl, .06 * (1. - .6 * nite())) + bl * .03 * (1. - .6 * nite()); // less bloom at night: anemones are lit, they don't glow
@@ -1874,6 +1891,7 @@ function primBuffer() {
 }
 
 // ---------------------------------------------------------------- terrain mesh from the density grid
+const BACKYARD = true; // thin the corals round the clownfish home (false: as before)
 const HOMEP = [-40, 44]; // the clownfish home: at the third ring arch (ARCHES[2]), minimap C/D x 5/6
 function buildTerrain(D) {
   const sn = surfaceNets(D, NX, NY, NZ), nv = sn.nv, gp = sn.pos;
@@ -1915,7 +1933,7 @@ function makeWorld(D, T, flyPts, POSES) {
   // Medium and Low keep every 2nd / 4th leaf (but every kelp stem), made wider; the random stream is the same
   let nth = 0;
   const leaf = (L, x, y, z, len, yaw, tilt, wid, hA, type, s1, s2, bend) => { if (type === 1 || !(nth++ % THIN)) L[cellOf(x, z)].push(x, y, z, len, yaw, tilt, type === 1 ? wid : wid * (1 + LV / 2), hA, type, s1, s2, bend); };
-  const glint = (...a) => { nth++ % THIN || glints.push(...a); };
+  const glint = (...a) => { nth++ % THIN || glints[cellOf(a[0], a[2])].push(...a); }; // sorted by culling cell (drawn only near)
   const solids = []; // per mesh id: arrays of 12 floats
   const props = Array.from({ length: 15 }, () => Array.from({ length: nCells }, () => []));
   // prop groups: 0-5 meshes 4-9, 6 brain 26, 7 table 27, then the growth-form variants (main.js PM): 8, 9 staghorn open /
@@ -1932,9 +1950,9 @@ function makeWorld(D, T, flyPts, POSES) {
   };
   const SEAFAN = false; // the sea fan did not pass review (owner 2026-11-27): its spots get a staghorn thicket until it is redone
   const MATOF = { 4: 4, 5: 9, 6: 9, 7: 5, 8: 8, 9: 4 };   // the coral species decide their own material (barrel sponge 4, leather 9, staghorn 5, sea fan 8)
-  const solid = (mesh, x, y, z, sc, q, mat, seed, ts = 1, bob = 0) => { if (mesh === 8 && !SEAFAN) { mesh = 7; sc *= 0.7; } if (mesh === 7) sc = min(sc * 1.3, 2.4); if (MATOF[mesh]) mat = MATOF[mesh]; const g = propGroup(mesh, seed); if (g >= 0) { const gs = sqrt(-2 * Math.log(0.001 + 0.998 * fract(seed * 3.71 + 0.5))) * cos(TAU * fract(seed * 5.13 + 0.2)); sc *= clamp(exp(0.35 * gs - 0.06), 0.45, 1.6); y -= sc * 0.08 * fract(seed * 9.1); } (g >= 0 ? props[g][cellOf(x, z)] : (solids[mesh] ||= [])).push(x, y, z, sc, q[0], q[1], q[2], q[3], mat, seed, ts, bob); };
+  const solid = (mesh, x, y, z, sc, q, mat, seed, ts = 1, bob = 0) => { if (mesh === 8 && !SEAFAN) { mesh = 5 + (fract(seed * 4.3) < 0.5 ? 0 : 1); sc *= 0.6; } if (mesh === 7) sc = min(sc, 2.2); if (MATOF[mesh]) mat = MATOF[mesh]; const g = propGroup(mesh, seed); if (g >= 0 && fract(seed * 23.9) < [0, 0.25, 0.45][LV]) return; /* Medium/Low: fewer corals */ if (g >= 0) { const gs = sqrt(-2 * Math.log(0.001 + 0.998 * fract(seed * 3.71 + 0.5))) * cos(TAU * fract(seed * 5.13 + 0.2)); sc *= clamp(exp(0.35 * gs - 0.06), 0.45, 1.6); y -= sc * 0.08 * fract(seed * 9.1); } (g >= 0 ? props[g][cellOf(x, z)] : (solids[mesh] ||= [])).push(x, y, z, sc, q[0], q[1], q[2], q[3], mat, seed, ts, bob); };
   const chunks = Array.from({ length: NCHUNK }, () => Array.from({ length: nCells }, () => []));
-  const glints = [];
+  const glints = Array.from({ length: CELLS * CELLS }, () => []);
   const rel = (i, f, r) => { const p = POSES[i]; let fx = p[3] - p[0], fz = p[5] - p[2]; const l = hypot(fx, fz); fx /= l; fz /= l; return [p[0] + fx * f - fz * r, p[2] + fz * f + fx * r]; };
   const bubbles = [], kelpAbs = new Float32Array((NX / 2) * (NY / 2) * (NZ / 2));
 
@@ -2317,12 +2335,12 @@ function makeWorld(D, T, flyPts, POSES) {
         for (const k of V) { if (!test(k)) continue; const d = hypot(T.wp[k] - at[0], (T.wp[k + 1] - (at[1] ?? T.wp[k + 1])) * 1.5, T.wp[k + 2] - at[2]); if (d < bd && free3(k, 1)) { bd = d; s0 = k; } }
         if (s0 < 0) return 0;
         const near = V.filter((k) => hypot(T.wp[k] - T.wp[s0], T.wp[k + 1] - T.wp[s0 + 1], T.wp[k + 2] - T.wp[s0 + 2]) < spread && test(k));
-        let m = 0; for (let i = 0; i < 4000 && m < n && near.length; i++) { const k = near[(rnd() * near.length) | 0], sc = rr(lo, hi); if (!free3(k, sc * 0.34)) continue; put(k, sc, kind, col); m++; }
+        let m = 0; for (let i = 0; i < 4000 && m < n && near.length; i++) { const k = near[(rnd() * near.length) | 0], u = rnd(), sc = rr(lo, hi) * (u < 0.3 ? rr(0.6, 0.8) : u > 0.85 ? rr(1.15, 1.4) : 1); /* sizes 0.6-1.4x: few big, many small, no even row */ if (!free3(k, sc * 0.34)) continue; put(k, sc, kind, col); m++; }
         return m;
       };
-      fn(cluster, wall, foot, sand, fl);
+      fn(cluster, wall, foot, sand, fl, used);
     };
-    if (ARCH) aSite(HOMEP[0], HOMEP[1], 16, (cluster, wall, foot, sand, fl) => { const [hx, hz] = HOMEP;
+    if (ARCH) aSite(HOMEP[0], HOMEP[1], 16, (cluster, wall, foot, sand, fl, used) => { const [hx, hz] = HOMEP;
       // arch: ring in the y-z plane at x=hx, legs near z=hz-10 and z=hz+10, opening faces east (+x, toward spawn) and west
       const seen = (test) => (k) => test(k) && T.wn[k] * (-27 - T.wp[k]) + T.wn[k + 2] * (46 - T.wp[k + 2]) > 0; // faces the visitor coming from spawn
       cluster(14, 0, 2, 1.0, 1.4, seen(wall), 2.8, [hx + 2.6, fl + 3, hz + 9]);  // magnificent clump on the south leg's east face
@@ -2334,7 +2352,7 @@ function makeWorld(D, T, flyPts, POSES) {
       cluster(12, 2, 1, 0.8, 1.1, seen(foot), 1.5, [hx + 3.5, fl + 1, hz + 6.5]);     // bubble-tip patch at the south leg's foot
       cluster(10, 2, 1, 0.8, 1.1, seen(foot), 1.4, [hx + 3.5, fl + 1, hz - 6.5]);     // and the north leg's foot
       // the wall to the left (south) of the arch and the legs' far faces
-      cluster(10, 0, 2, 1.0, 1.4, seen(wall), 2.4, [hx + 5, fl + 3, hz + 13]);
+      cluster(10, 0, 4, 1.0, 1.4, seen(wall), 2.4, [hx + 5, fl + 3, hz + 13]); // (green form)
       cluster(8, 2, 1, 0.8, 1.1, seen(wall), 1.3, [hx + 3, fl + 2, hz + 12]);
       cluster(8, 0, 1, 1.0, 1.3, wall, 2, [hx - 2.6, fl + 3, hz + 9]);
       cluster(8, 0, 5, 1.0, 1.3, wall, 2, [hx - 2.6, fl + 3, hz - 9]);
@@ -2347,17 +2365,23 @@ function makeWorld(D, T, flyPts, POSES) {
       cluster(6, 3, 1, 1.5, 1.9, sand, 1.8, [hx - 0.5, fl, hz + 1]);                  // long-tentacles in the doorway
       const top = (k) => T.wn[k + 1] > 0.55 && T.wp[k + 1] > fl + 9;
       // a continuous crown along the whole top of the arch (rose-red and pink alternating), outlining it from afar
-      [[-7, 5], [-4, 2], [-1, 5], [2, 2], [5, 5], [7.5, 2]].forEach(([dz, c]) => cluster(6, 0, c, 1.0, 1.4, (k) => T.wn[k + 1] > 0.35 && T.wp[k + 1] > fl + 8, 2, [hx, fl + 14, hz + dz]));
+      [[-6, 5, 14], [-0.5, 2, 6], [5, 2, 12]].forEach(([dz, c, n]) => cluster(n, 0, c, 1.0, 1.4, (k) => T.wn[k + 1] > 0.35 && T.wp[k + 1] > fl + 8, 3, [hx, fl + 14, hz + dz]));
       // bands climbing both legs' visitor-facing faces up to the crown, so colour runs right round the doorframe
-      for (const [h, dz] of [[6, 9.5], [9, 8.5], [6, -9.5], [9, -8.5]]) cluster(6, 0, dz > 0 ? 2 : 5, 1.0, 1.3, seen(wall), 1.8, [hx + 1.5, fl + h, hz + dz]);
+      // (2026-11-28 review: the bands up both legs and the run over the north shoulder made an even "necklace"; gone, so the
+      // colour sits in a few big clumps with bare rock between)
+      cluster(9, 0, 2, 1.0, 1.4, seen(wall), 2.2, [hx + 1.5, fl + 7, hz + 9]);
+      cluster(10, 0, 5, 1.0, 1.4, seen(wall), 2.4, [hx + 1.5, fl + 9, hz - 8.5]); // (the north leg keeps one big clump up high)
       // the centrepiece in the doorway, a little behind the middle: carpets (cyan-blue, a colour of its own here) ringed by
       // long-tentacles and a tube patch, so the arch frames one rich group instead of an empty floor
-      for (const [dx, dz] of [[0.8, 0], [-0.6, -2], [-0.6, 2]]) cluster(1, 1, 0, 2.0, 2.3, sand, 0.6, [hx + dx, fl, hz + dz]); // (a tight trio, right where the torch lands)
+      // the hero (review 2026-11-28): one big magnificent anemone on a low dark rock in the middle of the doorway, right where
+      // the torch lands from the start view; the nearest clownfish family lives in it (eco.js: HERO). Green-tipped form, so
+      // the orange fish stand out against it. (It replaces a carpet trio that sat on the same spot.)
+      { const x = hx + 0.5, z = hz, y = fl, s = 2.4; solid(0, x, y - 0.3 * s, z, s * 0.45, q(0.5), 1, 0.37, 1, 0); ane(x, y + 0.08 * s, z, s, 0, 4); used.push([x, y + 0.2 * s, z, 2]); }
+      for (const [dx, dz] of [[-0.6, -2.6], [-0.6, 2.6]]) cluster(1, 1, 0, 2.0, 2.3, sand, 0.6, [hx + dx, fl, hz + dz]); // (two carpets flank it)
       cluster(10, 3, 1, 1.4, 1.8, sand, 2.4, [hx - 2.5, fl, hz]);
       cluster(12, 4, 1, 0.8, 1.0, sand, 2.2, [hx + 2.5, fl, hz + 3.5]);
       cluster(8, 4, 1, 0.8, 1.0, sand, 1.8, [hx + 2.5, fl, hz - 3.5]);
       // the crown runs on over the north shoulder into the right leg's band (the frame in one unbroken line)
-      for (const [h, dz] of [[11, -7], [12.5, -5.5], [10, -8.2]]) cluster(5, 0, 5, 1.0, 1.3, (k) => wall(k) || T.wn[k + 1] > 0.35, 1.6, [hx + 1, fl + h, hz + dz]);
       for (const [dx, dz, kd] of [[14, 8, 3], [15, -8, 2], [-9, 10, 3], [13, 12, 4], [-8, -11, 4]]) cluster(kd === 2 ? 3 : 2, kd, 1, kd === 3 ? 1.4 : 0.8, kd === 3 ? 1.8 : 1.05, kd === 2 ? foot : sand, 1.2, [hx + dx, fl + (kd === 2 ? 1 : 0), hz + dz]);
       // carpets: big and solitary, so a "carpet beach" on the sand in front of the arch, each with room around it
       for (const [dx, dz] of [[1, 2], [4, -1.5], [7, -3], [6.5, 3.5], [9.5, 0.5], [3, 5], [10, -4], [-5, 4]]) cluster(1, 1, 0, 1.3, 1.6, sand, 0.6, [hx + dx, fl, hz + dz]);
@@ -2563,7 +2587,7 @@ function makeWorld(D, T, flyPts, POSES) {
   { const add = [];
     props.forEach((P, g) => { for (const c of P) for (let i = 0; i < c.length; i += 12) {
       const x = c[i], y = c[i + 1], z = c[i + 2], sc = c[i + 3], sd = c[i + 9];
-      if (sc < 1.1 || fract(sd * 13.3) > 0.5) continue;
+      if (sc < 1.1 || fract(sd * 13.3) > [0.5, 0.25, 0][LV]) continue;
       const n = 1 + (fract(sd * 17.7) * 3 | 0);
       for (let k = 0; k < n; k++) {
         const a = TAU * fract(sd * 23.1 + k * 0.37), r = sc * (0.7 + 0.9 * fract(sd * 31.7 + k * 0.53)), x2 = x + cos(a) * r, z2 = z + sin(a) * r, y2 = gy(x2, z2);
@@ -2584,6 +2608,18 @@ function makeWorld(D, T, flyPts, POSES) {
     const keep = (a) => { const o = []; for (let i = 0; i < a.length; i += 12) if (!underKelp(a[i], a[i + 2])) for (let j = 0; j < 12; j++) o.push(a[i + j]); return o; };
     for (const P of props) for (let c = 0; c < P.length; c++) P[c] = keep(P[c]);
   }
+  // behind and around the clownfish home (the review of 2026-11-28, owner agreed): the corals here were left over from
+  // experiments and crowded the view through the arch. Keep about a quarter, as a frame (no staghorn: it read as a
+  // burnt black/white pair); the open sand between lets the eye run through the doorway into the blue.
+  if (BACKYARD) {
+    const keepP = (m) => (m === 7 ? 0 : m === 4 || m === 9 ? 0.35 : 0.25);
+    const GMB = [4, 5, 6, 7, 8, 9, 26, 27, 7, 7, 27, 27, 26, 26, 4]; // (= GM below: the mesh of each prop group)
+    props.forEach((P, g) => { const m = GMB[g]; for (let c = 0; c < P.length; c++) { const a = P[c], o = []; for (let i = 0; i < a.length; i += 12) {
+      const x = a[i], z = a[i + 2], d = hypot(x - HOMEP[0], z - HOMEP[1]);
+      if (d < 34 && !inZone(x, z, 0) && fract(a[i + 9] * 41.3 + 0.7) > keepP(m) * (a[i + 3] > 1.2 ? 1.6 : 1)) continue;
+      for (let j = 0; j < 12; j++) o.push(a[i + j]);
+    } P[c] = o; } });
+  }
   // dev.html?corals: eight of each coral species in rows on open sand around (5..22, 22..34), for reviewing their variety
   if (typeof location !== 'undefined' && /corals/.test(location.search)) {
     const inBox = (a) => { const o = []; for (let i = 0; i < a.length; i += 12) if (!(a[i] > 2 && a[i] < 25 && a[i + 2] > 19 && a[i + 2] < 37)) for (let j = 0; j < 12; j++) o.push(a[i + j]); return o; };
@@ -2596,7 +2632,17 @@ function makeWorld(D, T, flyPts, POSES) {
     });
   }
   const sol = { data: [], ranges: [] }; let si = 0;
-  for (let m = 0; m < 12; m++) { const a = solids[m] || []; sol.ranges.push([si, a.length / 12]); si += a.length / 12; for (let i = 0; i < a.length; i++) sol.data.push(a[i]); }
+  // each mesh's instances sorted by culling cell (start/lo/hi per mesh, like packC) so main.js can cull them by cell;
+  // mar: how far an instance may reach past its cell
+  sol.cells = [];
+  for (let m = 0; m < 12; m++) {
+    const a = solids[m] || [], L = Array.from({ length: nCells }, () => []); let ms = 0;
+    for (let i = 0; i < a.length; i += 12) { L[cellOf(a[i], a[i + 2])].push(i); ms = max(ms, a[i + 3]); }
+    const start = new Uint32Array(nCells + 1), lo = new Float32Array(nCells).fill(1e9), hi = new Float32Array(nCells).fill(-1e9);
+    sol.ranges.push([si, a.length / 12]);
+    for (let c = 0; c < nCells; c++) { start[c] = si; for (const i of L[c]) { for (let j = 0; j < 12; j++) sol.data.push(a[i + j]); lo[c] = min(lo[c], a[i + 1] - a[i + 3] * 2); hi[c] = max(hi[c], a[i + 1] + a[i + 3] * 2); si++; } }
+    start[nCells] = si; sol.cells.push({ start, lo, hi, mar: m >= 10 ? 40 : ms * 2 + 1 }); // (10, 11: the whale fluke and the ship hull are big)
+  }
   const packC = (L) => {
     let n = 0; const start = new Uint32Array(nCells + 1);
     for (let c = 0; c < nCells; c++) { start[c] = n; n += L[c].length / 12; }
@@ -2606,11 +2652,21 @@ function makeWorld(D, T, flyPts, POSES) {
     for (let c = 0; c < nCells; c++) { const a = L[c]; for (let i = 0; i < a.length; i += 12) { for (let j = 0; j < 12; j++) data[k++] = a[i + j]; lo[c] = min(lo[c], a[i + 1] - 3); hi[c] = max(hi[c], a[i + 1] + 3); } }
     return { data, n, start, lo, hi };
   };
+  // glints, 8 floats each, sorted by culling cell like the leaves
+  const packG = (L) => {
+    let n = 0; const start = new Uint32Array(nCells + 1);
+    for (let c = 0; c < nCells; c++) { start[c] = n; n += L[c].length / 8; }
+    start[nCells] = n;
+    const data = new Float32Array(n * 8), lo = new Float32Array(nCells).fill(1e9), hi = new Float32Array(nCells).fill(-1e9);
+    let k = 0;
+    for (let c = 0; c < nCells; c++) { const a = L[c]; for (let i = 0; i < a.length; i += 8) { for (let j = 0; j < 8; j++) data[k++] = a[i + j]; lo[c] = min(lo[c], a[i + 1] - 1); hi[c] = max(hi[c], a[i + 1] + 1); } }
+    return { data, n, start, lo, hi };
+  };
   // the corals and sponges, for aiming at them (eco.js): x, y, z, scale, mesh
   const corals = [];
   const GM = [4, 5, 6, 7, 8, 9, 26, 27, 7, 7, 27, 27, 26, 26, 4];
   props.forEach((P, g) => { const m = GM[g]; for (const c of P) for (let i = 0; i < c.length; i += 12) corals.push(c[i], c[i + 1], c[i + 2], c[i + 3], m); });
-  return { gy, glints: new Float32Array(glints), chunks: chunks.map(packC), props: props.map(packC), big: pack(big), bigF: pack(big, 2, 1.5), small: pack(small), solids: { data: new Float32Array(sol.data), ranges: sol.ranges }, bubbles: new Float32Array(bubbles), volD, gm, fish: new Float32Array(fish), mantas: new Float32Array(mantas), snow, floorH, heads, anemones, holes, stations, zones: ZONES, corals: new Float32Array(corals) };
+  return { gy, glints: packG(glints), chunks: chunks.map(packC), props: props.map(packC), big: pack(big), bigF: pack(big, 2, 1.5), small: pack(small), solids: { data: new Float32Array(sol.data), ranges: sol.ranges, cells: sol.cells }, bubbles: new Float32Array(bubbles), volD, gm, fish: new Float32Array(fish), mantas: new Float32Array(mantas), snow, floorH, heads, anemones, holes, stations, zones: ZONES, corals: new Float32Array(corals) };
 }
 const fract = (x) => x - floor(x);
 
@@ -2646,12 +2702,12 @@ const mXf = (dx, dy, dz, s, yaw = 0, tilt = 0) => ([x, y, z]) => {
 // the coral growth-form variants (owner 2026-11-27: the same species must not look copy-pasted). 0 tiered tables: a big
 // plate with a smaller one above and beside it; 1 a table with a broken-off bite; 2 a lobed brain coral (three domes
 // grown together); 3 a flat encrusting brain coral; 4 a fused pair of barrel sponges, the small one leaning out
-function meshVariant(k) {
+function meshVariant(k, lo = LV > 1) {
   if (k === 0) return meshMerge(meshTable(), meshTable(1), mXf(0.75, 0.28, 0.35, 0.62, 1.3));
   if (k === 1) return meshTable(2);
   if (k === 2) { const m = meshBrain(); meshMerge(m, meshBrain(1), mXf(0.62, -0.08, 0.18, 0.72, 2)); return meshMerge(m, meshBrain(2), mXf(-0.1, -0.1, 0.66, 0.6, 4)); }
   if (k === 3) return meshMerge(new Mesh(), meshBrain(3), ([x, y, z]) => [x * 1.5, y * 0.3, z * 1.3]);
-  return meshMerge(meshBarrel(1.1, 0.5, 213), meshBarrel(0.75, 0.38, 214), mXf(0.62, -0.02, 0.15, 1, 0.8, -0.28));
+  return meshMerge(meshBarrel(1.1, 0.5, 213, lo), meshBarrel(0.75, 0.38, 214, lo), mXf(0.62, -0.02, 0.15, 1, 0.8, -0.28));
 }
 // coral and sponge meshes, each a real species (refs: /mnt/project-files/coral-window/refs/corals/LOOKS.md).
 // mesh 7: staghorn Acropora (A. muricata): an open thicket of knobbly, slightly tapering branches that start oblique at
@@ -2664,15 +2720,17 @@ function meshCoral(fan, lo = LV > 1, form = 0) {
   const m = new Mesh();
   const nrm = (v) => { const l = hypot(...v) || 1; return v.map((c) => c / l); };
   if (!fan) {
-    const sides = lo ? 4 : 5, seg = lo ? 3 : 5;
+    // the far version (lo) is the same colony, branch for branch (same random stream), only with every other point of
+    // each branch and three-sided tubes: no visible pop when it swaps at the LOD distance
+    const sides = lo ? 3 : 4, seg = 4, far = lo === 2; // far (lo 2): one straight piece per branch, no twigs
     const branch = (p, d, r, len, depth) => {
       const pts = [p]; let q = p;
       for (let i = 0; i < seg; i++) { d = nrm([d[0] + rr(-0.18, 0.18), d[1] + rr(0.02, 0.22), d[2] + rr(-0.18, 0.18)]); q = [q[0] + d[0] * len / seg, q[1] + d[1] * len / seg, q[2] + d[2] * len / seg]; pts.push(q); }
-      const knob = pts.map(() => rr(0.85, 1.15));
-      m.tube(pts, (k) => r * (1 - 0.25 * k / seg) * (k === seg ? 1.15 : knob[k]), sides, 'round', (k) => clamp(0.3 + 0.7 * (1 - depth / 3) * (k / seg) + (k === seg ? 0.3 : 0), 0, 1));
-      if (depth > 0) { const n = lo ? 1 : 1 + (rnd() < 0.6) + (rnd() < 0.3); for (let i = 0; i < n; i++) { const at = pts[1 + ((rnd() * (seg - 1)) | 0)]; branch(at, nrm([d[0] + rr(-0.9, 0.9), d[1] + rr(0, 0.6), d[2] + rr(-0.9, 0.9)]), r * 0.85, len * rr(0.55, 0.8), depth - 1); } }
+      const knob = pts.map(() => rr(0.85, 1.15)), st = far ? 4 : lo ? 2 : 1, tp = pts.filter((_, k) => k % st === 0), ns = tp.length - 1;
+      if (!far || depth > 0) m.tube(tp, (k) => r * (1 - 0.25 * k / ns) * (k === ns ? 1.15 : knob[k * st]), sides, 'round', (k) => clamp(0.3 + 0.7 * (1 - depth / 3) * (k / ns) + (k === ns ? 0.3 : 0), 0, 1));
+      if (depth > 0) { const n = 1 + (rnd() < 0.6) + (rnd() < 0.3); for (let i = 0; i < n; i++) { const at = pts[1 + ((rnd() * (seg - 1)) | 0)]; branch(at, nrm([d[0] + rr(-0.9, 0.9), d[1] + rr(0, 0.6), d[2] + rr(-0.9, 0.9)]), r * 0.85, len * rr(0.55, 0.8), depth - 1); } }
     };
-    const n0 = [lo ? 12 : 30, lo ? 6 : 13, lo ? 14 : 34][form], L0 = [0.4, 0.75, 0.24][form], L1 = [0.65, 1.05, 0.4][form], up = [[0.5, 1.1], [0.7, 1.3], [0.2, 0.6]][form];
+    const n0 = [22, 11, 24][form], L0 = [0.4, 0.75, 0.24][form], L1 = [0.65, 1.05, 0.4][form], up = [[0.5, 1.1], [0.7, 1.3], [0.2, 0.6]][form];
     for (let i = 0; i < n0; i++) { const a = i / n0 * TAU + rr(-0.3, 0.3); branch([cos(a) * rr(0.05, 0.6), 0, sin(a) * rr(0.05, 0.6)], nrm([cos(a) * rr(0.6, 1.2), rr(up[0], up[1]), sin(a) * rr(0.6, 1.2)]), form === 1 ? 0.036 : 0.042, rr(L0, L1), 2); }
     return m;
   }
@@ -2709,7 +2767,7 @@ function meshCoral(fan, lo = LV > 1, form = 0) {
 // knife-edged, wavy vertical lamellae that fork and merge, a thick irregular rim and a deep dark cavity (aux low inside)
 function meshBarrel(h = 1.3, w = 0.55, seed = 210, lo = LV > 1) {
   rseed(seed);
-  const m = new Mesh(), seg = lo ? 40 : 102, rows = lo ? 7 : 16, rings = [];   // (~6 vertices per lamella: fewer alias them away)
+  const m = new Mesh(), seg = [102, 40, 16][+lo], rows = [16, 7, 4][+lo], rings = []; // lo: 0 near, 1 mid, 2 far LOD   // (~6 vertices per lamella: fewer alias them away)
   const prof = (t) => w * (0.62 + 0.45 * sin(PI * (0.08 + 0.78 * t)) - 0.06 * sstep(0.9, 1, t));   // bulging, widest a little below the middle, the mouth drawn in
   const ph = [rr(0, 9), rr(0, 9)];
   for (let r = 0; r <= rows; r++) {
@@ -2719,18 +2777,18 @@ function meshBarrel(h = 1.3, w = 0.55, seed = 210, lo = LV > 1) {
     rings.push(ring);
   }
   // the rim, then down the inside wall into the dark cavity
-  const inner = []; for (const [t, k, ao] of [[1.01, 0.8, 0.5], [0.85, 0.7, 0.15], [0.4, 0.6, 0.03]]) { const ring = []; for (let s = 0; s < seg; s++) { const a = s / seg * TAU, r0 = prof(1) * k; ring.push(m.v(cos(a) * r0, t * h, sin(a) * r0, ao)); } inner.push(ring); }
+  const inner = []; for (const [t, k, ao] of [[1.01, 0.8, 0.5], [0.85, 0.7, 0.15], [0.4, 0.6, 0.03]].slice(0, lo === 2 ? 2 : 3)) { const ring = []; for (let s = 0; s < seg; s++) { const a = s / seg * TAU, r0 = prof(1) * k; ring.push(m.v(cos(a) * r0, t * h, sin(a) * r0, ao)); } inner.push(ring); }
   const all = [...rings, ...inner];
   for (let k = 0; k < all.length - 1; k++) for (let s = 0; s < seg; s++) { const s2 = (s + 1) % seg; m.quad(all[k][s], all[k + 1][s], all[k + 1][s2], all[k][s2]); }
   return m;
 }
-function meshTubes() { return meshBarrel(1.15, 0.5, 211); }
+function meshTubes(lo = LV > 1) { return meshBarrel(1.15, 0.5, 211, lo); }
 // meshes 5, 6: leather coral (Sarcophyton), a "toadstool": a smooth pale stalk under a broad soft cap. v 0: S. glaucum, a
 // wide wavy cap whose margin folds into flaring ruffles; v 1: S. trocheliophorum, flatter with radial lobes ("elephant
 // ear"). aux .15 stalk, .5 underside, 1 the cap's top (the shader paints the polyp fuzz there)
 function meshLeather(v, lo = LV > 1) {
   rseed(240 + v);
-  const m = new Mesh(), seg = lo ? 18 : 40, nr = lo ? 4 : 9, R = v ? 0.6 : 0.52, nf = v ? 4 : 5, fd = v ? 0.1 : 0.15, ph = rnd() * 9;
+  const m = new Mesh(), seg = [40, 18, 10][+lo], nr = [9, 4, 2][+lo], R = v ? 0.6 : 0.52, nf = v ? 4 : 5, fd = v ? 0.1 : 0.15, ph = rnd() * 9;
   const stalk = [[0.28, 0], [0.24, 0.12], [0.22, 0.32], [0.27, 0.48]];
   const fold = (a, t) => fd * t * t * (sin(nf * a + ph + sin(a * 3) * 0.8) + 0.4 * sin(nf * 2.3 * a + ph * 2)) * (v ? 1 : 1.2);
   const cap = (t, a) => { const r = 0.25 + (R - 0.25) * t * (1 + (v ? 0.12 * sin(5 * a + ph) : 0)); return [cos(a) * r, 0.48 + 0.1 * sin(PI * t * 0.75) + fold(a, t) - (v ? 0.02 : 0.05) * t * t, sin(a) * r]; };
@@ -3281,7 +3339,7 @@ const ibSnow = { arrayStride: 16, stepMode: 'instance', attributes: [A(0, 0, 'fl
 
 const scenePipe = (m, vsE, fsE, buffers, o = {}) => device.createRenderPipeline({ layout: pl0,
   vertex: { module: m, entryPoint: vsE, buffers, constants: o.constants },
-  fragment: { module: m, entryPoint: fsE, targets: [{ format: HDR, blend: o.blend }] },
+  fragment: { module: m, entryPoint: fsE, targets: [{ format: HDR, blend: o.blend }], constants: o.fconst },
   primitive: { topology: o.strip ? 'triangle-strip' : 'triangle-list', cullMode: o.cull || 'none' },
   depthStencil: { format: DEPTH, depthWriteEnabled: !o.blend, depthCompare: 'greater' }, multisample: { count: AA } });
 const shadowPipe = (m, vsE, buffers, o = {}) => device.createRenderPipeline({ layout: pl0,
@@ -3293,6 +3351,8 @@ await say('正在编译着色器…', 0.05, 300);
 const mSolid = mod(W_SOLID), mLeaf = mod(W_LEAF), mAnim = mod(W_ANIM), mSurf = mod(W_SURF), mSpr = mod(W_SPR);
 const pTerrain = scenePipe(mSolid, 'vs', 'fs', [vbSolid, ibSolid], { cull: 'back' });
 const pSolid = scenePipe(mSolid, 'vs', 'fs', [vbSolid, ibSolid]);
+const pSolidFar = scenePipe(mSolid, 'vs', 'fs', [vbSolid, ibSolid], { fconst: { FARP: 1 } }); // far LOD of corals and rocks
+const pSolidFar2 = scenePipe(mSolid, 'vs', 'fs', [vbSolid, ibSolid], { fconst: { FAR2: 1 } }); // past 40 m
 const pLeaf = scenePipe(mLeaf, 'vs', 'fs', [ibLeaf], { strip: true, constants: { ROWS: 9 } });
 const pLeaf5 = scenePipe(mLeaf, 'vs', 'fs', [ibLeaf], { strip: true, constants: { ROWS: 5 } });
 const pLeafS = scenePipe(mLeaf, 'vs', 'fs', [ibLeaf], { strip: true, constants: { ROWS: 3, FAR: 70 } });
@@ -3485,6 +3545,13 @@ for (let j = 1; j < 20; j++) meshes.push(meshAnem(j >> 1, j & 1).build()); // an
 { const b = meshes.length;
   meshes.push(meshCoral(0, LV > 1, 1).build(), meshCoral(0, LV > 1, 2).build(), ...[0, 1, 2, 3, 4].map((k) => meshVariant(k).build()), meshCoral(0, 1, 1).build(), meshCoral(0, 1, 2).build());
   PM.push(b, b + 1, b + 2, b + 3, b + 4, b + 5, b + 6); PLOD[8] = b + 7; PLOD[9] = b + 8; }
+// a third, far LOD (beyond PM2 m) for the numerous corals: barrels, leathers, staghorns, fused barrels; and mid versions
+// where there were none (Subnautica-style: thousands of colonies, so far away each is a few hundred triangles)
+const PLOD2 = {};
+{ const b = meshes.length, mid = [[0, meshBarrel(0.85, 0.55, 212, 1)], [1, meshLeather(0, 1)], [2, meshLeather(1, 1)], [5, meshTubes(1)], [14, meshVariant(4, 1)]];
+  const far = [[0, meshBarrel(0.85, 0.55, 212, 2)], [1, meshLeather(0, 2)], [2, meshLeather(1, 2)], [3, meshCoral(0, 2)], [5, meshTubes(2)], [8, meshCoral(0, 2, 1)], [9, meshCoral(0, 2, 2)], [14, meshVariant(4, 2)]];
+  mid.forEach(([g, m], i) => { meshes.push(m.build()); PLOD[g] = b + i; });
+  far.forEach(([g, m], i) => { meshes.push(m.build()); PLOD2[g] = b + mid.length + i; }); }
 let nV = 0, nI = 0;
 for (const m of meshes) { m.v0 = nV; m.i0 = nI; nV += m.nv; nI += m.ib.length; }
 const allV = new Uint8Array(nV * 16), allI = new Uint32Array(nI);
@@ -3497,7 +3564,9 @@ const ibSolids = buf(solidData, BU.VERTEX);
 const ibChunk = Wd.chunks.map((c) => buf(c.data, BU.VERTEX)), ibProp = Wd.props.map((c) => buf(c.data, BU.VERTEX));
 const ibBig = buf(new Uint8Array(Wd.big.buf), BU.VERTEX), ibBigF = buf(new Uint8Array(Wd.bigF.buf), BU.VERTEX), ibSmall = buf(new Uint8Array(Wd.small.buf), BU.VERTEX);
 const ibFish = buf(Wd.fish, BU.VERTEX), ibManta = buf(Wd.mantas, BU.VERTEX), ibBubbles = buf(Wd.bubbles, BU.VERTEX), ibSnowB = buf(Wd.snow, BU.VERTEX);
-const ibGl = buf(Wd.glints, BU.VERTEX), nGl = Wd.glints.length / 8;
+const ibGl = buf(Wd.glints.data, BU.VERTEX), nGl = Wd.glints.n;
+// fish schools: runs of instances sharing a centre and radius -> [first, count, x, y, z, R] for per-school culling
+const SCHOOLS = []; for (let i = 0, f = Wd.fish; i < f.length; i += 8) { const L = SCHOOLS[SCHOOLS.length - 1]; if (L && L[2] === f[i] && L[3] === f[i + 1] && L[4] === f[i + 2] && L[5] === f[i + 3]) L[1]++; else SCHOOLS.push([i / 8, 1, f[i], f[i + 1], f[i + 2], f[i + 3]]); }
 const nFish = Wd.fish.length / 8, nManta = Wd.mantas.length / 8, nBub = Wd.bubbles.length / 8, nSnow = Wd.snow.length / 4;
 const MANTA = meshes[12], FISH = meshes[13];
 // the reef animals (eco.js) write their instances here every frame: fish, then sharks, then eels; 8 floats each
@@ -3513,6 +3582,7 @@ function anemSort() {
       // near mesh inside D - X, far mesh beyond D + X, and both in between, cross-fading (see fsAnem)
       const D = (5 + 2 * AN[b + 3]) * NEARK, X = 1 + 0.15 * D, far = j & 1;
       if ((j >> 1) !== kind || (far ? d < D - X : d > D + X) || d > min(75, CLIPD) || k < TANK || o >= 640) continue;
+      if ((AN[b] - F[CX]) * F[FX] + (AN[b + 1] - F[CY]) * F[FY] + (AN[b + 2] - F[CZ]) * F[FZ] < -3 - 2 * AN[b + 3]) continue; // behind the camera
       for (let q = 0; q < 8; q++) ANd[o * 8 + q] = AN[b + q];
       if (d > D - X && d < D + X) ANd[o * 8 + 5] += 2 * ((far ? 129 : 1) + Math.round(100 * sstep(D + X, D - X, d)));
       o++;
@@ -3552,15 +3622,15 @@ Q.writeTexture({ texture: tMap }, Wd.gm, { bytesPerRow: 2048 }, [512, 512]);
   Q.submit([e.finish()]);
 }
 // the GPU has its own copies now: let go of the generator's (about 300 MB)
-for (const o of [Wd.big, Wd.bigF, Wd.small, ...Wd.chunks, ...Wd.props]) o.buf = o.data = 0;
-Wd.glints = Wd.volD = Wd.gm = T.vb = T.ib = 0; if (!/keepT/.test(location.search)) T.wp = T.wn = 0; // (dev: ?keepT keeps the terrain points for probing)
+for (const o of [Wd.big, Wd.bigF, Wd.small, Wd.glints, ...Wd.chunks, ...Wd.props]) o.buf = o.data = 0;
+Wd.volD = Wd.gm = T.vb = T.ib = 0; if (!/keepT/.test(location.search)) T.wp = T.wn = 0; // (dev: ?keepT keeps the terrain points for probing)
 
 // ---------------------------------------------------------------- render targets (rebuilt on resize)
 // The scene is drawn at `pix` pixels and scaled up to the window. frame() tunes it and the draw distance scale `det`
 // for 60 fps; both start where the last visit left them.
-const PIXMAX = 2560 * 1440, PIXMIN = mob ? 25e4 : 5e5, DETMIN = 0.4;
+const PIXMAX = 2560 * 1440, PIXMIN = mob ? 25e4 : 5e5, DETMIN = 0.65; // (below ~0.65 the shrunken draw distances pop up close)
 let lamp = true; // the diver's lamp (L)
-let W = 0, H = 0, DW = 0, DH = 0, pix = +SV[1] || (LV > 1 ? 41e4 : mob ? 1280 * 720 : PIXMAX), det = +SV[2] || 1, dynN = 0, dynT = 0, dynG = 0, dynGN = 0, dynBad = 0, dynOk = 0, dynWait = 3;
+let W = 0, H = 0, DW = 0, DH = 0, pix = +SV[1] || (LV > 1 ? 41e4 : mob ? 1280 * 720 : PIXMAX), det = max(+SV[2] || 1, DETMIN), dynN = 0, dynT = 0, dynG = 0, dynGN = 0, dynBad = 0, dynOk = 0, dynWait = 3;
 let passScene, passRays, passBlur, bgBlur, passPost, bgRays, bgPost, bloomPass = [], bloomBG = [], targets = [];
 const NB = 6;
 function resize() {
@@ -3617,7 +3687,7 @@ if (hasTS) {
 }
 
 // ---------------------------------------------------------------- frame
-let hud = false;
+let waterN = 0, hud = false, OFF = 0; // OFF: dev profiler, bit mask of skipped parts
 let kf = 0, kb = 0, kl = 0, kr = 0, ku = 0, kd = 0, ks = 0, mdx = 0, mdy = 0, lkx = 0, lky = 0, l2x = 0, l2y = 0, hN = 0, hMax = 0, hMin = 1e9, hPer = 1e9, hLate = 0, hTot = 0, tId = -1, tN = 0, tx0 = 0, ty0 = 0, tx = 0, ty = 0;
 const TANH = 0.6, NEAR = 0.1, EXPO = 0.62, RAYS = 0.54;
 const submitList = [null];
@@ -3689,62 +3759,98 @@ function render() {
   const e = device.createCommandEncoder();
   let slot = null;
   if (hasTS) { for (let i = 0; i < qRead.length; i++) if (!qRead[i].busy) { slot = qRead[i]; break; } }
-  waterPass[0].timestampWrites = slot ? tsBegin : undefined;
+  // animated water texture + mips: every second frame (the caustics drift slowly; 30 updates a second read the same)
+  const wat = (waterN = (waterN + 1) & 1) === 0;
+  waterPass[0].timestampWrites = slot && wat ? tsBegin : undefined;
+  passScene.timestampWrites = slot && !wat ? tsBegin : undefined;
   passPost.timestampWrites = slot ? tsEnd : undefined;
-  // animated water texture + mips
-  let r = e.beginRenderPass(waterPass[0]); r.setPipeline(pWater); r.setBindGroup(0, bgWater); r.draw(3); r.end();
-  for (let i = 1; i < 5; i++) { r = e.beginRenderPass(waterPass[i]); r.setPipeline(pMip16); r.setBindGroup(0, waterBG[i - 1]); r.draw(3); r.end(); }
+  let r;
+  if (wat) {
+    r = e.beginRenderPass(waterPass[0]); r.setPipeline(pWater); r.setBindGroup(0, bgWater); r.draw(3); r.end();
+    for (let i = 1; i < 5; i++) { r = e.beginRenderPass(waterPass[i]); r.setPipeline(pMip16); r.setBindGroup(0, waterBG[i - 1]); r.draw(3); r.end(); }
+  }
   // scene
   r = e.beginRenderPass(passScene);
   r.setBindGroup(0, bg0);
   r.setPipeline(pTerrain); r.setVertexBuffer(0, vbTerrain); r.setVertexBuffer(1, ibSolids); r.setIndexBuffer(ibTerrain, 'uint32');
-  drawCells(r, T.start, T.lo, T.hi, 1.5, 1, 0, 0, TANK ? 160 : 240);
+  if (!(OFF & 1)) drawCells(r, T.start, T.lo, T.hi, 1.5, 1, 0, 0, TANK ? 160 : 240);
   r.setVertexBuffer(0, vbMesh); r.setIndexBuffer(ibMesh, 'uint32');
   if (!TANK) {
   r.setPipeline(pSolid);
-  for (let i = 0; i < 12; i++) { const g = Wd.solids.ranges[i]; if (g[1]) r.drawIndexed(meshes[i].ib.length, g[1], meshes[i].i0, meshes[i].v0, g[0]); }
-  for (let i = 0; i < NCHUNK; i++) {
+  if (!(OFF & 2)) for (let i = 0; i < 12; i++) { const c = Wd.solids.cells[i]; if (Wd.solids.ranges[i][1]) drawCells(r, c.start, c.lo, c.hi, c.mar, meshes[i], 0, 0, 240); } // cell-culled
+  // near (full shader) first, then the far parts with the cheap shader (FARP): Subnautica-style shader LOD
+  // LOD and shader-tier switch distances stay fixed (divided by det, which drawCells multiplies in): only the outer
+  // draw distance shrinks when the GPU is slow, so a model never swaps right in front of the viewer
+  const ID = 1 / det, RF = 12 * ID, PF = [10, 8, 6][LV] * ID, PM2 = [30, 24, 18][LV] * ID, T2D = 40 * ID, PFAR = [110, 85, 65][LV]; // Medium/Low: shorter coral distances
+  for (let i = 0; i < NCHUNK && !(OFF & 2); i++) {
     const c = Wd.chunks[i], big = i > 2 && i < 6; r.setVertexBuffer(1, ibChunk[i]);
-    drawCells(r, c.start, c.lo, c.hi, 3, meshes[14 + i], 0, 0, i > 5 ? 30 : big ? 40 : 96);
-    if (big) drawCells(r, c.start, c.lo, c.hi, 3, meshes[20 + i], 0, 40, 150);
+    drawCells(r, c.start, c.lo, c.hi, 3, meshes[14 + i], 0, 0, min(RF, i > 5 ? 30 : big ? 40 : 96));
   }
-  for (let i = 0; i < PM.length; i++) {
-    const lod = PLOD[i]; r.setVertexBuffer(1, ibProp[i]);
-    drawCells(r, Wd.props[i].start, Wd.props[i].lo, Wd.props[i].hi, 3, meshes[PM[i]], 0, 0, lod ? 6 : 110);
-    if (lod) drawCells(r, Wd.props[i].start, Wd.props[i].lo, Wd.props[i].hi, 3, meshes[lod], 0, 6, 110);
+  // dev experiment (profiler row "corals: texture work free"): near and mid corals with the one-layer T2 shader, i.e.
+  // about what baked textures would cost; tells whether baking is worth building
+  if (OFF & 4096) r.setPipeline(pSolidFar2);
+  for (let i = 0; i < PM.length && !(OFF & 4); i++) { r.setVertexBuffer(1, ibProp[i]); drawCells(r, Wd.props[i].start, Wd.props[i].lo, Wd.props[i].hi, 3, meshes[PM[i]], 0, 0, PF); }
+  r.setPipeline(pSolidFar);
+  for (let i = 0; i < NCHUNK && !(OFF & 2); i++) {
+    const c = Wd.chunks[i], big = i > 2 && i < 6; r.setVertexBuffer(1, ibChunk[i]);
+    drawCells(r, c.start, c.lo, c.hi, 3, meshes[14 + i], 0, RF, min(T2D, i > 5 ? 30 : big ? 40 * ID : 96));
   }
-  r.setPipeline(pManta); r.setVertexBuffer(1, ibManta); r.drawIndexed(MANTA.ib.length, nManta, MANTA.i0, MANTA.v0, 0);
-  r.setPipeline(pFish); r.setVertexBuffer(1, ibFish); r.drawIndexed(FISH.ib.length, nFish, FISH.i0, FISH.v0, 0);
+  if (OFF & 4096) r.setPipeline(pSolidFar2);
+  for (let i = 0; i < PM.length && !(OFF & 4); i++) {
+    const P = Wd.props[i], mid = meshes[PLOD[i] || PM[i]]; r.setVertexBuffer(1, ibProp[i]);
+    if (PLOD2[i]) { drawCells(r, P.start, P.lo, P.hi, 3, mid, 0, PF, PM2); drawCells(r, P.start, P.lo, P.hi, 3, meshes[PLOD2[i]], 0, PM2, T2D); }
+    else drawCells(r, P.start, P.lo, P.hi, 3, mid, 0, PF, T2D);
   }
-  if (nEcoF + nEcoS + nEcoE) {
+  // shader tier T2 (rules doc): past 40 m one detail layer
+  r.setPipeline(pSolidFar2);
+  for (let i = 0; i < NCHUNK && !(OFF & 2); i++) {
+    const c = Wd.chunks[i], big = i > 2 && i < 6; r.setVertexBuffer(1, ibChunk[i]);
+    drawCells(r, c.start, c.lo, c.hi, 3, meshes[14 + i], 0, T2D, i > 5 ? 30 : big ? 40 * ID : 96);
+    if (big) drawCells(r, c.start, c.lo, c.hi, 3, meshes[20 + i], 0, 40 * ID, 150);
+  }
+  for (let i = 0; i < PM.length && !(OFF & 4); i++) { const P = Wd.props[i]; r.setVertexBuffer(1, ibProp[i]); drawCells(r, P.start, P.lo, P.hi, 3, meshes[PLOD2[i] || PLOD[i] || PM[i]], 0, T2D, PFAR); }
+  if (!(OFF & 8)) { r.setPipeline(pManta); r.setVertexBuffer(1, ibManta); r.drawIndexed(MANTA.ib.length, nManta, MANTA.i0, MANTA.v0, 0);
+  r.setPipeline(pFish); r.setVertexBuffer(1, ibFish);
+  // per school: skip a school whose whole sphere is past the fog or behind the camera (it was ~4300 fish always drawn)
+  for (const [a, n, x, y, z, R] of SCHOOLS) {
+    const dx = x - F[CX], dy = y - F[CY], dz = z - F[CZ], rr = R + 8;
+    if (hypot(dx, dy, dz) - rr > 190 * det || dx * F[FX] + dy * F[FY] + dz * F[FZ] < -rr) continue;
+    r.drawIndexed(FISH.ib.length, n, FISH.i0, FISH.v0, a);
+  } }
+  }
+  if (nEcoF + nEcoS + nEcoE && !(OFF & 8)) {
     Q.writeBuffer(ibEco, 0, EB, 0, (nEcoF + nEcoS + nEcoE) * 8);
     r.setPipeline(pReef); r.setVertexBuffer(1, ibEco);
     if (nEcoF) r.drawIndexed(meshes[28].ib.length, nEcoF, meshes[28].i0, meshes[28].v0, 0);
     if (nEcoS && !TANK) r.drawIndexed(meshes[29].ib.length, nEcoS, meshes[29].i0, meshes[29].v0, nEcoF);
     if (nEcoE) r.drawIndexed(meshes[30].ib.length, nEcoE, meshes[30].i0, meshes[30].v0, nEcoF + nEcoS);
   }
-  if (nAnem) {
+  if (nAnem && !(OFF & 16)) {
     anemSort(); Q.writeBuffer(ibAnem, 0, ANd, 0, ANC[20] * 8); r.setPipeline(pAnem); r.setVertexBuffer(1, ibAnem);
     for (let j = 0; j < 20; j++) { if (j === 16) r.setPipeline(pCrit); const n = ANC[j + 1] - ANC[j], M = meshes[31 + j]; if (n) r.drawIndexed(M.ib.length, n, M.i0, M.v0, ANC[j]); }
   }
   // kelp and plants: 9-row blades up close, 5 rows mid-range, a decimated set far away
   if (!TANK) {
-  r.setPipeline(pLeaf); r.setVertexBuffer(0, ibBig); drawCells(r, Wd.big.start, Wd.big.lo, Wd.big.hi, 5, false, 18, 0, 24);
-  r.setPipeline(pLeaf5); drawCells(r, Wd.big.start, Wd.big.lo, Wd.big.hi, 5, false, 10, 24, 58);
-  r.setPipeline(pLeafF); r.setVertexBuffer(0, ibBigF); drawCells(r, Wd.bigF.start, Wd.bigF.lo, Wd.bigF.hi, 5, false, 6, 58, 150);
-  r.setPipeline(pLeafS); r.setVertexBuffer(0, ibSmall); drawCells(r, Wd.small.start, Wd.small.lo, Wd.small.hi, 1.5, false, 6, 0, 70);
+  if (!(OFF & 32)) {
+  r.setPipeline(pLeaf); r.setVertexBuffer(0, ibBig); drawCells(r, Wd.big.start, Wd.big.lo, Wd.big.hi, 5, false, 18, 0, 16 / det);
+  r.setPipeline(pLeaf5); drawCells(r, Wd.big.start, Wd.big.lo, Wd.big.hi, 5, false, 10, 16 / det, 58 / det);
+  r.setPipeline(pLeafF); r.setVertexBuffer(0, ibBigF); drawCells(r, Wd.bigF.start, Wd.bigF.lo, Wd.bigF.hi, 5, false, 6, 58 / det, 150);
+  }
+  if (!(OFF & 64)) { r.setPipeline(pLeafS); r.setVertexBuffer(0, ibSmall); drawCells(r, Wd.small.start, Wd.small.lo, Wd.small.hi, 1.5, false, 6, 0, 70); }
   }
   r.setPipeline(pSurf); r.draw(4);
   r.setPipeline(pBack); r.draw(4);
-  r.setPipeline(pBub); r.setVertexBuffer(0, ibBubbles); r.draw(4, nBub);
-  r.setPipeline(pGl); r.setVertexBuffer(0, ibGl); r.draw(4, nGl);
-  r.setPipeline(pSnow); r.setVertexBuffer(0, ibSnowB); r.draw(4, nSnow);
+  if (!(OFF & 512)) { r.setPipeline(pBub); r.setVertexBuffer(0, ibBubbles); r.draw(4, nBub); }
+  if (!(OFF & 1024)) { r.setPipeline(pGl); r.setVertexBuffer(0, ibGl); drawCells(r, Wd.glints.start, Wd.glints.lo, Wd.glints.hi, 1, false, 4, 0, 45); } // only the cells within 45 m (kelp sparkles still read at 30-40 m)
+  if (!(OFF & 2048)) { r.setPipeline(pSnow); r.setVertexBuffer(0, ibSnowB); r.draw(4, nSnow); }
   r.end();
   // light shafts
+  if (!(OFF & 128)) {
   r = e.beginRenderPass(passRays); r.setPipeline(pRays); r.setBindGroup(0, bgRays); r.draw(3); r.end();
   r = e.beginRenderPass(passBlur); r.setPipeline(pRB); r.setBindGroup(0, bgBlur); r.draw(3); r.end();
+  }
   // bloom
-  for (let i = 0; i < bloomPass.length; i++) {
+  for (let i = 0; i < bloomPass.length && !(OFF & 256); i++) {
     r = e.beginRenderPass(bloomPass[i]); r.setPipeline(i === 0 ? pDown0 : i < NB ? pDown : pUp); r.setBindGroup(0, bloomBG[i]); r.draw(3); r.end();
   }
   // composite
@@ -3817,7 +3923,7 @@ function frame(now) {
       lkx += jx * 1.5 * dt; lky += jy * dt;
     }
     // mouse look through two cascaded low-pass stages
-    const kq = 1 - exp(-dt * 30); lkx += mdx * 0.0022; lky += mdy * 0.0022; mdx = 0; mdy = 0;
+    const kq = 1 - exp(-dt * 60); lkx += mdx * 0.0022; lky += mdy * 0.0022; mdx = 0; mdy = 0;
     const ax = lkx * kq, ay = lky * kq; lkx -= ax; lky -= ay; l2x += ax; l2y += ay;
     const dyw = l2x * kq, dpt = l2y * kq; l2x -= dyw; l2y -= dpt;
     const yaw = F[YAW] + dyw; let pitch = F[PIT] - dpt; pitch = pitch < -1.55 ? -1.55 : pitch > 1.55 ? 1.55 : pitch;
@@ -3852,7 +3958,10 @@ const key = (e, v) => {
   }
 };
 // behind the menu only the stats and mute keys work
-addEventListener('keydown', (e) => { if (menu && e.code !== 'KeyH' && e.code !== 'KeyV') return; sound(); key(e, 1); });
+addEventListener('keydown', (e) => {
+  // Esc again behind the menu resumes; browsers may refuse the mouse grab from Esc, then any click on the scene takes it
+  if (menu && e.code === 'Escape' && !e.repeat && bDive.textContent === '继续') { ui(false); if (!mob) capture(); return; }
+  if (menu && e.code !== 'KeyH' && e.code !== 'KeyV') return; sound(); key(e, 1); });
 addEventListener('keyup', (e) => key(e, 0));
 const release = () => { kf = kb = kl = kr = ku = kd = ks = 0; tId = -1; tN = 0; };
 const capture = () => { sound(); const p = canvas.requestPointerLock({ unadjustedMovement: true }); if (p && p.catch) p.catch(() => canvas.requestPointerLock()).catch(() => 0); };
@@ -4062,8 +4171,10 @@ let nG = 0;
   for (const h of all) if (HEADS.length < 16 && !HEADS.some((q) => hypot(q[0] - h[0], q[2] - h[2]) < 9)) HEADS.push(h);
   if (!HEADS.length) HEADS.push([0, floorAt(0, 0) + 1, 0, 1]);
   // clownfish: a big female, a smaller male, sometimes a juvenile, in every anemone
+  const HERO = 1.5; // the family in the hero anemone (the nearest to the arch's middle) is larger still: the scene's focal point (review 2026-11-28; owner: try it)
+  const CROWNH = [0.55, 0.16, 0.2, 0.2]; // (= CROWN below, for the four host kinds)
   let fams = 0; // at most 22 clownfish families: a dense clump has many anemones but only some hold fish, and the fish budget (NA) must leave room for sharks and eels
-  ANE.map((a, k) => k).sort((p, q) => hypot(ANE[p][0] - HOMEP[0], ANE[p][2] - HOMEP[1]) - hypot(ANE[q][0] - HOMEP[0], ANE[q][2] - HOMEP[1])).forEach((k, r) => { const a = ANE[k]; if ((a[4] | 0) > 3 || (r > 3 && rnd() > 0.35) || fams >= 28) return; fams++; const n = 2 + (rnd() < 0.5); /* clownfish in about half the anemones */ for (let j = 0; j < n; j++) { const i = add(0, a[0] + rr(-0.3, 0.3), a[1] + 0.35, a[2] + rr(-0.3, 0.3), k); if (i >= 0) { LEN[i] = [0.3, 0.27, 0.24][j]; setClown(i, a, j); } } }); // ~3.5x life size (the hosts are big too), so you can see them
+  ANE.map((a, k) => k).sort((p, q) => hypot(ANE[p][0] - HOMEP[0], ANE[p][2] - HOMEP[1]) - hypot(ANE[q][0] - HOMEP[0], ANE[q][2] - HOMEP[1])).forEach((k, r) => { const a = ANE[k]; if ((a[4] | 0) > 3 || (r > 3 && rnd() > 0.35) || fams >= 28) return; fams++; const n = r === 0 ? 4 : 2 + (rnd() < 0.5); /* clownfish in about half the anemones */ for (let j = 0; j < n; j++) { const i = add(0, a[0] + rr(-0.3, 0.3) * max(1, a[3]), a[1] + max(0.35, CROWNH[a[4] | 0] * a[3] + 0.12), a[2] + rr(-0.3, 0.3) * max(1, a[3]), k); /* start just above the tentacles, not inside a big host's crown */ if (i >= 0) { LEN[i] = [0.3, 0.27, 0.24, 0.2][j] * (r === 0 ? HERO : 1); setClown(i, a, j); } } }); // ~3.5x life size (the hosts are big too), so you can see them
   // three-spot dascyllus: 4-6 juveniles over the bigger magnificent anemones (at most 7 anemones)
   { let m = 0; ANE.forEach((a, k) => { if ((a[4] | 0) !== 0 || a[3] < 1.3 || m >= 7) return; m++; const n = 4 + (rnd() * 3 | 0); for (let j = 0; j < n; j++) { const i = add(0, a[0] + rr(-0.4, 0.4), a[1] + 0.6, a[2] + rr(-0.4, 0.4), k); if (i >= 0) setDasc(i); } }); }
   // chromis: a cloud over each coral head
@@ -4507,7 +4618,7 @@ function cardStep(dt) {
     let txt = d;
     if (d.includes('{c}')) { const c = XI[cardI]; txt = d.replace('{c}', c >= 0 ? SPC[SP[c]].zh.replace(/（.*）/, '') : '鱼'); }
     txt = cardI >= CORB ? '' : '正在：' + txt + (fol >= 0 ? '' : '　·　G 跟随');
-    if (txt !== lastDo) { cD.textContent = txt; lastDo = txt; }
+    if (txt !== lastDo || cD.textContent !== txt) { cD.textContent = txt; lastDo = txt; } // (a coral card must clear the last animal's line)
   }
 }
 // tap (touch) or click (no pointer lock) on an animal shows its card; a tap on the card follows it
@@ -4708,13 +4819,14 @@ function zoneStep(dt) {
 // ---------------------------------------------------------------- the card's picture: a real photo of the species
 // The 3D models are coloured for looks; the card shows what the animal really looks like. Photos from Wikimedia Commons
 // (free licences), stored next to the page in photos/ and loaded only when a card opens; the author is credited under it.
-const PHOTOS = {"clown": "Nick Hobgood · CC BY-SA 3.0", "clown1": "Diego Delso · CC BY-SA 4.0", "clown2": "Diego Delso · CC BY-SA 4.0", "dasc": "Diego Delso · CC BY-SA 4.0", "chromis": "Philippe Bourjon · CC BY-SA 4.0", "cleaner": "Diego Delso · CC BY-SA 4.0", "parrot": "Rickard Zerpe · CC BY 2.0", "idol": "Diego Delso · CC BY-SA 4.0", "grouper": "portioid · CC BY-SA 4.0", "tang": "Holger Krisp · CC BY 3.0", "shark": "Charles J. Sharp · CC BY-SA 4.0", "moray": "Diego Delso · CC BY-SA 4.0", "manta": "Jaine et al. · CC BY 2.5", "an0": "Diego Delso · CC BY-SA 4.0", "an1": "Anne Hoggett · CC BY 3.0", "an2": "Nick Hobgood · CC BY-SA 3.0", "an3": "Diego Delso · CC BY-SA 4.0", "an4": "Luc Viatour · CC BY-SA 3.0", "an5": "Fabrizio P. · CC BY-SA 3.0", "an7": "Diego Delso · CC BY-SA 4.0", "an8": "Diego Delso · CC BY-SA 4.0", "an9": "Diego Delso · CC BY-SA 4.0"}; // photo credits (details and links: SPECIES.md)
+const PHOTOS = {"co_barrel": "Diego Delso · CC BY-SA 4.0", "co_leather": "Alexander Vasenin · CC BY-SA 3.0", "co_stag": "MDC Seamarc Maldives · CC BY-SA 4.0", "co_brain": "Diego Delso · CC BY-SA 4.0", "co_table": "Diego Delso · CC BY-SA 4.0", "clown": "Nick Hobgood · CC BY-SA 3.0", "clown1": "Diego Delso · CC BY-SA 4.0", "clown2": "Diego Delso · CC BY-SA 4.0", "dasc": "Diego Delso · CC BY-SA 4.0", "chromis": "Philippe Bourjon · CC BY-SA 4.0", "cleaner": "Diego Delso · CC BY-SA 4.0", "parrot": "Rickard Zerpe · CC BY 2.0", "idol": "Diego Delso · CC BY-SA 4.0", "grouper": "portioid · CC BY-SA 4.0", "tang": "Holger Krisp · CC BY 3.0", "shark": "Charles J. Sharp · CC BY-SA 4.0", "moray": "Diego Delso · CC BY-SA 4.0", "manta": "Jaine et al. · CC BY 2.5", "an0": "Diego Delso · CC BY-SA 4.0", "an1": "Anne Hoggett · CC BY 3.0", "an2": "Nick Hobgood · CC BY-SA 3.0", "an3": "Diego Delso · CC BY-SA 4.0", "an4": "Luc Viatour · CC BY-SA 3.0", "an5": "Fabrizio P. · CC BY-SA 3.0", "an7": "Diego Delso · CC BY-SA 4.0", "an8": "Diego Delso · CC BY-SA 4.0", "an9": "Diego Delso · CC BY-SA 4.0"}; // photo credits (details and links: SPECIES.md)
+const COPH = { 4: 'co_barrel', 9: 'co_barrel', 5: 'co_leather', 6: 'co_leather', 7: 'co_stag', 26: 'co_brain', 27: 'co_table' };
 const PKEY = ['clown', 'chromis', 'cleaner', 'parrot', 'idol', 'grouper', 'tang', 'shark', 'moray', 'manta'];
 const cvImg = document.createElement('img'), cvCr = document.createElement('small');
 cvImg.alt = ''; cPic.appendChild(cvImg); cPic.appendChild(cvCr);
 let cvKey = '';
 function cvShow(sp, id) {
-  const k = sp === 10 ? 'an' + [0, 1, 2, 3, 4, 5, 5, 7, 8, 9][AN[(id - ANEB) * 8 + 4] | 0] : sp === 0 && VR[id] ? (VR[id] === 4 ? 'dasc' : 'clown' + min(VR[id], 2)) : PKEY[sp], c = PHOTOS[k];
+  const k = sp === 11 ? COPH[CORL[(id - CORB) * 5 + 4]] : sp === 10 ? 'an' + [0, 1, 2, 3, 4, 5, 5, 7, 8, 9][AN[(id - ANEB) * 8 + 4] | 0] : sp === 0 && VR[id] ? (VR[id] === 4 ? 'dasc' : 'clown' + min(VR[id], 2)) : PKEY[sp], c = PHOTOS[k];
   cPic.style.display = c ? 'block' : 'none';
   if (!c || k === cvKey) return;
   cvKey = k; cvImg.src = 'photos/' + k + '.webp'; cvCr.textContent = '照片：' + c;
@@ -4847,6 +4959,31 @@ document.addEventListener('visibilitychange', () => { if (AC) document.hidden ? 
     } else if (/Digit[1-6]/.test(e.code)) stop();
   });
 }
+// P  profile: holds the resolution, measures the GPU time with each part of the scene switched off in turn (~1.5 s each)
+//    and shows what each part costs; stand still at the slow spot while it runs (about 20 s)
+{
+  const PARTS = [['all', 0], ['terrain', 1], ['rocks', 2], ['corals', 4], ['fish', 8], ['anemones+critters', 16], ['kelp+plants', 32], ['ground cover', 64], ['light rays', 128], ['bloom', 256], ['bubbles', 512], ['glints', 1024], ['marine snow', 2048], ['corals: texture work free', 4096]];
+  let k = -1, n = 0, sum = 0, cnt = 0, base = 0; const res = [];
+  const draw2 = render;
+  render = () => {
+    if (k >= 0) {
+      if (++n > 12 && F[GPU] > 0) { sum += F[GPU]; cnt++; }
+      if (n > 90) {
+        const avg = cnt ? sum / cnt : 0; if (k === 0) base = avg;
+        res.push(k === 0 ? `all on: ${avg.toFixed(1)} ms GPU at ${W}x${H}` : `${PARTS[k][0].padEnd(18)} ${(base - avg).toFixed(1)} ms`);
+        k++; n = 0; sum = 0; cnt = 0;
+        if (k >= PARTS.length) { k = -1; OFF = 0; dynT = 0; info.textContent = 'Profile (cost of each part)\n' + res.join('\n'); }
+        else { OFF = PARTS[k][1]; info.textContent = `profiling… ${k}/${PARTS.length - 1}`; }
+      }
+    }
+    draw2();
+  };
+  addEventListener('keydown', (e) => {
+    if (menu || e.repeat || e.code !== 'KeyP') return;
+    if (!hasTS) { info.textContent = 'GPU timing unavailable in this browser'; return; }
+    hud = false; dynT = -Infinity; k = 0; n = 0; sum = 0; cnt = 0; res.length = 0; OFF = 0; info.textContent = 'profiling…';
+  });
+}
 // test hook: lets automated screenshot scripts move the camera, set the time and frame an animal (dev.html only)
 // test tank (dev only): three hero anemones side by side on bare sand, two clownfish each; everything else is hidden,
 // so a close-up renders fast. Same meshes and shaders as the garden.
@@ -4874,7 +5011,7 @@ function lineup(x, y, z, vrs = [0, 1, 2, 3], gap = 0.9) {
   for (let i = 0, k = 0; i < nA && k < vrs.length; i++) if (SP[i] === 0 && !FROZ[i] && !(i in tank.used)) { FROZ[i] = 1; VR[i] = vrs[k]; LEN[i] = vrs[k] === 4 ? 0.2 : 0.3 * (vrs[k] === 3 ? 1.2 : vrs[k] === 1 ? 0.92 : 1); P[i * 3] = x + (k - (vrs.length - 1) / 2) * gap; P[i * 3 + 1] = y; P[i * 3 + 2] = z; Hd[i * 3] = 1; Hd[i * 3 + 1] = 0; Hd[i * 3 + 2] = 0; ids.push(i); k++; }
   return ids;
 }
-window.__dev = { lookAt, F, POSES, tank, VR, lineup, FROZ, TG, HM, set tankOff(v) { TANK = 0; }, set nearK(v) { NEARK = v; }, set gn(v) { GNITE = v; }, set clip(v) { CLIPD = v; }, get T() { return T; }, get menu() { return menu; }, go: () => ui(false), setHour: (h) => { HOUR = h; }, P, SP, ST, LEN, Hd, get nA() { return nA; }, follow, camTo, unfollow, get fol() { return fol; }, ANE, HEADS, STA, HOL, AN, get counts() { return [nEcoF, nEcoS, nEcoE, nAnem, nA]; }, floorAt, rockAt };
+window.__dev = { nGl, stats: () => PM.map((m, i) => [i, Wd.props[i].n, meshes[m].ib.length / 3, PLOD[i] ? meshes[PLOD[i]].ib.length / 3 : 0]), chunkStats: () => Wd.chunks.map((c, i) => [i, c.n, meshes[14 + i].ib.length / 3]), lookAt, F, POSES, tank, VR, lineup, FROZ, TG, HM, set tankOff(v) { TANK = 0; }, set nearK(v) { NEARK = v; }, set gn(v) { GNITE = v; }, set clip(v) { CLIPD = v; }, get T() { return T; }, get menu() { return menu; }, go: () => ui(false), setHour: (h) => { HOUR = h; }, P, SP, ST, LEN, Hd, get nA() { return nA; }, follow, camTo, unfollow, get fol() { return fol; }, ANE, HEADS, STA, HOL, AN, get counts() { return [nEcoF, nEcoS, nEcoE, nAnem, nA]; }, floorAt, rockAt };
 // dev.html?clip=30 draws only what lies within 30 m of the camera (fast review renders of one zone)
 { const m = /clip=(\d+)/.exec(location.search); if (m) CLIPD = +m[1]; }
 // dev.html?tank opens straight at the five clownfish-home anemones in a row (test tank), for reviewing the look

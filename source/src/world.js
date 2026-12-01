@@ -52,6 +52,7 @@ function primBuffer() {
 }
 
 // ---------------------------------------------------------------- terrain mesh from the density grid
+const BACKYARD = true; // thin the corals round the clownfish home (false: as before)
 const HOMEP = [-40, 44]; // the clownfish home: at the third ring arch (ARCHES[2]), minimap C/D x 5/6
 function buildTerrain(D) {
   const sn = surfaceNets(D, NX, NY, NZ), nv = sn.nv, gp = sn.pos;
@@ -93,7 +94,7 @@ function makeWorld(D, T, flyPts, POSES) {
   // Medium and Low keep every 2nd / 4th leaf (but every kelp stem), made wider; the random stream is the same
   let nth = 0;
   const leaf = (L, x, y, z, len, yaw, tilt, wid, hA, type, s1, s2, bend) => { if (type === 1 || !(nth++ % THIN)) L[cellOf(x, z)].push(x, y, z, len, yaw, tilt, type === 1 ? wid : wid * (1 + LV / 2), hA, type, s1, s2, bend); };
-  const glint = (...a) => { nth++ % THIN || glints.push(...a); };
+  const glint = (...a) => { nth++ % THIN || glints[cellOf(a[0], a[2])].push(...a); }; // sorted by culling cell (drawn only near)
   const solids = []; // per mesh id: arrays of 12 floats
   const props = Array.from({ length: 15 }, () => Array.from({ length: nCells }, () => []));
   // prop groups: 0-5 meshes 4-9, 6 brain 26, 7 table 27, then the growth-form variants (main.js PM): 8, 9 staghorn open /
@@ -110,9 +111,9 @@ function makeWorld(D, T, flyPts, POSES) {
   };
   const SEAFAN = false; // the sea fan did not pass review (owner 2026-11-27): its spots get a staghorn thicket until it is redone
   const MATOF = { 4: 4, 5: 9, 6: 9, 7: 5, 8: 8, 9: 4 };   // the coral species decide their own material (barrel sponge 4, leather 9, staghorn 5, sea fan 8)
-  const solid = (mesh, x, y, z, sc, q, mat, seed, ts = 1, bob = 0) => { if (mesh === 8 && !SEAFAN) { mesh = 7; sc *= 0.7; } if (mesh === 7) sc = min(sc * 1.3, 2.4); if (MATOF[mesh]) mat = MATOF[mesh]; const g = propGroup(mesh, seed); if (g >= 0) { const gs = sqrt(-2 * Math.log(0.001 + 0.998 * fract(seed * 3.71 + 0.5))) * cos(TAU * fract(seed * 5.13 + 0.2)); sc *= clamp(exp(0.35 * gs - 0.06), 0.45, 1.6); y -= sc * 0.08 * fract(seed * 9.1); } (g >= 0 ? props[g][cellOf(x, z)] : (solids[mesh] ||= [])).push(x, y, z, sc, q[0], q[1], q[2], q[3], mat, seed, ts, bob); };
+  const solid = (mesh, x, y, z, sc, q, mat, seed, ts = 1, bob = 0) => { if (mesh === 8 && !SEAFAN) { mesh = 5 + (fract(seed * 4.3) < 0.5 ? 0 : 1); sc *= 0.6; } if (mesh === 7) sc = min(sc, 2.2); if (MATOF[mesh]) mat = MATOF[mesh]; const g = propGroup(mesh, seed); if (g >= 0 && fract(seed * 23.9) < [0, 0.25, 0.45][LV]) return; /* Medium/Low: fewer corals */ if (g >= 0) { const gs = sqrt(-2 * Math.log(0.001 + 0.998 * fract(seed * 3.71 + 0.5))) * cos(TAU * fract(seed * 5.13 + 0.2)); sc *= clamp(exp(0.35 * gs - 0.06), 0.45, 1.6); y -= sc * 0.08 * fract(seed * 9.1); } (g >= 0 ? props[g][cellOf(x, z)] : (solids[mesh] ||= [])).push(x, y, z, sc, q[0], q[1], q[2], q[3], mat, seed, ts, bob); };
   const chunks = Array.from({ length: NCHUNK }, () => Array.from({ length: nCells }, () => []));
-  const glints = [];
+  const glints = Array.from({ length: CELLS * CELLS }, () => []);
   const rel = (i, f, r) => { const p = POSES[i]; let fx = p[3] - p[0], fz = p[5] - p[2]; const l = hypot(fx, fz); fx /= l; fz /= l; return [p[0] + fx * f - fz * r, p[2] + fz * f + fx * r]; };
   const bubbles = [], kelpAbs = new Float32Array((NX / 2) * (NY / 2) * (NZ / 2));
 
@@ -495,12 +496,12 @@ function makeWorld(D, T, flyPts, POSES) {
         for (const k of V) { if (!test(k)) continue; const d = hypot(T.wp[k] - at[0], (T.wp[k + 1] - (at[1] ?? T.wp[k + 1])) * 1.5, T.wp[k + 2] - at[2]); if (d < bd && free3(k, 1)) { bd = d; s0 = k; } }
         if (s0 < 0) return 0;
         const near = V.filter((k) => hypot(T.wp[k] - T.wp[s0], T.wp[k + 1] - T.wp[s0 + 1], T.wp[k + 2] - T.wp[s0 + 2]) < spread && test(k));
-        let m = 0; for (let i = 0; i < 4000 && m < n && near.length; i++) { const k = near[(rnd() * near.length) | 0], sc = rr(lo, hi); if (!free3(k, sc * 0.34)) continue; put(k, sc, kind, col); m++; }
+        let m = 0; for (let i = 0; i < 4000 && m < n && near.length; i++) { const k = near[(rnd() * near.length) | 0], u = rnd(), sc = rr(lo, hi) * (u < 0.3 ? rr(0.6, 0.8) : u > 0.85 ? rr(1.15, 1.4) : 1); /* sizes 0.6-1.4x: few big, many small, no even row */ if (!free3(k, sc * 0.34)) continue; put(k, sc, kind, col); m++; }
         return m;
       };
-      fn(cluster, wall, foot, sand, fl);
+      fn(cluster, wall, foot, sand, fl, used);
     };
-    if (ARCH) aSite(HOMEP[0], HOMEP[1], 16, (cluster, wall, foot, sand, fl) => { const [hx, hz] = HOMEP;
+    if (ARCH) aSite(HOMEP[0], HOMEP[1], 16, (cluster, wall, foot, sand, fl, used) => { const [hx, hz] = HOMEP;
       // arch: ring in the y-z plane at x=hx, legs near z=hz-10 and z=hz+10, opening faces east (+x, toward spawn) and west
       const seen = (test) => (k) => test(k) && T.wn[k] * (-27 - T.wp[k]) + T.wn[k + 2] * (46 - T.wp[k + 2]) > 0; // faces the visitor coming from spawn
       cluster(14, 0, 2, 1.0, 1.4, seen(wall), 2.8, [hx + 2.6, fl + 3, hz + 9]);  // magnificent clump on the south leg's east face
@@ -512,7 +513,7 @@ function makeWorld(D, T, flyPts, POSES) {
       cluster(12, 2, 1, 0.8, 1.1, seen(foot), 1.5, [hx + 3.5, fl + 1, hz + 6.5]);     // bubble-tip patch at the south leg's foot
       cluster(10, 2, 1, 0.8, 1.1, seen(foot), 1.4, [hx + 3.5, fl + 1, hz - 6.5]);     // and the north leg's foot
       // the wall to the left (south) of the arch and the legs' far faces
-      cluster(10, 0, 2, 1.0, 1.4, seen(wall), 2.4, [hx + 5, fl + 3, hz + 13]);
+      cluster(10, 0, 4, 1.0, 1.4, seen(wall), 2.4, [hx + 5, fl + 3, hz + 13]); // (green form)
       cluster(8, 2, 1, 0.8, 1.1, seen(wall), 1.3, [hx + 3, fl + 2, hz + 12]);
       cluster(8, 0, 1, 1.0, 1.3, wall, 2, [hx - 2.6, fl + 3, hz + 9]);
       cluster(8, 0, 5, 1.0, 1.3, wall, 2, [hx - 2.6, fl + 3, hz - 9]);
@@ -525,17 +526,23 @@ function makeWorld(D, T, flyPts, POSES) {
       cluster(6, 3, 1, 1.5, 1.9, sand, 1.8, [hx - 0.5, fl, hz + 1]);                  // long-tentacles in the doorway
       const top = (k) => T.wn[k + 1] > 0.55 && T.wp[k + 1] > fl + 9;
       // a continuous crown along the whole top of the arch (rose-red and pink alternating), outlining it from afar
-      [[-7, 5], [-4, 2], [-1, 5], [2, 2], [5, 5], [7.5, 2]].forEach(([dz, c]) => cluster(6, 0, c, 1.0, 1.4, (k) => T.wn[k + 1] > 0.35 && T.wp[k + 1] > fl + 8, 2, [hx, fl + 14, hz + dz]));
+      [[-6, 5, 14], [-0.5, 2, 6], [5, 2, 12]].forEach(([dz, c, n]) => cluster(n, 0, c, 1.0, 1.4, (k) => T.wn[k + 1] > 0.35 && T.wp[k + 1] > fl + 8, 3, [hx, fl + 14, hz + dz]));
       // bands climbing both legs' visitor-facing faces up to the crown, so colour runs right round the doorframe
-      for (const [h, dz] of [[6, 9.5], [9, 8.5], [6, -9.5], [9, -8.5]]) cluster(6, 0, dz > 0 ? 2 : 5, 1.0, 1.3, seen(wall), 1.8, [hx + 1.5, fl + h, hz + dz]);
+      // (2026-11-28 review: the bands up both legs and the run over the north shoulder made an even "necklace"; gone, so the
+      // colour sits in a few big clumps with bare rock between)
+      cluster(9, 0, 2, 1.0, 1.4, seen(wall), 2.2, [hx + 1.5, fl + 7, hz + 9]);
+      cluster(10, 0, 5, 1.0, 1.4, seen(wall), 2.4, [hx + 1.5, fl + 9, hz - 8.5]); // (the north leg keeps one big clump up high)
       // the centrepiece in the doorway, a little behind the middle: carpets (cyan-blue, a colour of its own here) ringed by
       // long-tentacles and a tube patch, so the arch frames one rich group instead of an empty floor
-      for (const [dx, dz] of [[0.8, 0], [-0.6, -2], [-0.6, 2]]) cluster(1, 1, 0, 2.0, 2.3, sand, 0.6, [hx + dx, fl, hz + dz]); // (a tight trio, right where the torch lands)
+      // the hero (review 2026-11-28): one big magnificent anemone on a low dark rock in the middle of the doorway, right where
+      // the torch lands from the start view; the nearest clownfish family lives in it (eco.js: HERO). Green-tipped form, so
+      // the orange fish stand out against it. (It replaces a carpet trio that sat on the same spot.)
+      { const x = hx + 0.5, z = hz, y = fl, s = 2.4; solid(0, x, y - 0.3 * s, z, s * 0.45, q(0.5), 1, 0.37, 1, 0); ane(x, y + 0.08 * s, z, s, 0, 4); used.push([x, y + 0.2 * s, z, 2]); }
+      for (const [dx, dz] of [[-0.6, -2.6], [-0.6, 2.6]]) cluster(1, 1, 0, 2.0, 2.3, sand, 0.6, [hx + dx, fl, hz + dz]); // (two carpets flank it)
       cluster(10, 3, 1, 1.4, 1.8, sand, 2.4, [hx - 2.5, fl, hz]);
       cluster(12, 4, 1, 0.8, 1.0, sand, 2.2, [hx + 2.5, fl, hz + 3.5]);
       cluster(8, 4, 1, 0.8, 1.0, sand, 1.8, [hx + 2.5, fl, hz - 3.5]);
       // the crown runs on over the north shoulder into the right leg's band (the frame in one unbroken line)
-      for (const [h, dz] of [[11, -7], [12.5, -5.5], [10, -8.2]]) cluster(5, 0, 5, 1.0, 1.3, (k) => wall(k) || T.wn[k + 1] > 0.35, 1.6, [hx + 1, fl + h, hz + dz]);
       for (const [dx, dz, kd] of [[14, 8, 3], [15, -8, 2], [-9, 10, 3], [13, 12, 4], [-8, -11, 4]]) cluster(kd === 2 ? 3 : 2, kd, 1, kd === 3 ? 1.4 : 0.8, kd === 3 ? 1.8 : 1.05, kd === 2 ? foot : sand, 1.2, [hx + dx, fl + (kd === 2 ? 1 : 0), hz + dz]);
       // carpets: big and solitary, so a "carpet beach" on the sand in front of the arch, each with room around it
       for (const [dx, dz] of [[1, 2], [4, -1.5], [7, -3], [6.5, 3.5], [9.5, 0.5], [3, 5], [10, -4], [-5, 4]]) cluster(1, 1, 0, 1.3, 1.6, sand, 0.6, [hx + dx, fl, hz + dz]);
@@ -741,7 +748,7 @@ function makeWorld(D, T, flyPts, POSES) {
   { const add = [];
     props.forEach((P, g) => { for (const c of P) for (let i = 0; i < c.length; i += 12) {
       const x = c[i], y = c[i + 1], z = c[i + 2], sc = c[i + 3], sd = c[i + 9];
-      if (sc < 1.1 || fract(sd * 13.3) > 0.5) continue;
+      if (sc < 1.1 || fract(sd * 13.3) > [0.5, 0.25, 0][LV]) continue;
       const n = 1 + (fract(sd * 17.7) * 3 | 0);
       for (let k = 0; k < n; k++) {
         const a = TAU * fract(sd * 23.1 + k * 0.37), r = sc * (0.7 + 0.9 * fract(sd * 31.7 + k * 0.53)), x2 = x + cos(a) * r, z2 = z + sin(a) * r, y2 = gy(x2, z2);
@@ -762,6 +769,18 @@ function makeWorld(D, T, flyPts, POSES) {
     const keep = (a) => { const o = []; for (let i = 0; i < a.length; i += 12) if (!underKelp(a[i], a[i + 2])) for (let j = 0; j < 12; j++) o.push(a[i + j]); return o; };
     for (const P of props) for (let c = 0; c < P.length; c++) P[c] = keep(P[c]);
   }
+  // behind and around the clownfish home (the review of 2026-11-28, owner agreed): the corals here were left over from
+  // experiments and crowded the view through the arch. Keep about a quarter, as a frame (no staghorn: it read as a
+  // burnt black/white pair); the open sand between lets the eye run through the doorway into the blue.
+  if (BACKYARD) {
+    const keepP = (m) => (m === 7 ? 0 : m === 4 || m === 9 ? 0.35 : 0.25);
+    const GMB = [4, 5, 6, 7, 8, 9, 26, 27, 7, 7, 27, 27, 26, 26, 4]; // (= GM below: the mesh of each prop group)
+    props.forEach((P, g) => { const m = GMB[g]; for (let c = 0; c < P.length; c++) { const a = P[c], o = []; for (let i = 0; i < a.length; i += 12) {
+      const x = a[i], z = a[i + 2], d = hypot(x - HOMEP[0], z - HOMEP[1]);
+      if (d < 34 && !inZone(x, z, 0) && fract(a[i + 9] * 41.3 + 0.7) > keepP(m) * (a[i + 3] > 1.2 ? 1.6 : 1)) continue;
+      for (let j = 0; j < 12; j++) o.push(a[i + j]);
+    } P[c] = o; } });
+  }
   // dev.html?corals: eight of each coral species in rows on open sand around (5..22, 22..34), for reviewing their variety
   if (typeof location !== 'undefined' && /corals/.test(location.search)) {
     const inBox = (a) => { const o = []; for (let i = 0; i < a.length; i += 12) if (!(a[i] > 2 && a[i] < 25 && a[i + 2] > 19 && a[i + 2] < 37)) for (let j = 0; j < 12; j++) o.push(a[i + j]); return o; };
@@ -774,7 +793,17 @@ function makeWorld(D, T, flyPts, POSES) {
     });
   }
   const sol = { data: [], ranges: [] }; let si = 0;
-  for (let m = 0; m < 12; m++) { const a = solids[m] || []; sol.ranges.push([si, a.length / 12]); si += a.length / 12; for (let i = 0; i < a.length; i++) sol.data.push(a[i]); }
+  // each mesh's instances sorted by culling cell (start/lo/hi per mesh, like packC) so main.js can cull them by cell;
+  // mar: how far an instance may reach past its cell
+  sol.cells = [];
+  for (let m = 0; m < 12; m++) {
+    const a = solids[m] || [], L = Array.from({ length: nCells }, () => []); let ms = 0;
+    for (let i = 0; i < a.length; i += 12) { L[cellOf(a[i], a[i + 2])].push(i); ms = max(ms, a[i + 3]); }
+    const start = new Uint32Array(nCells + 1), lo = new Float32Array(nCells).fill(1e9), hi = new Float32Array(nCells).fill(-1e9);
+    sol.ranges.push([si, a.length / 12]);
+    for (let c = 0; c < nCells; c++) { start[c] = si; for (const i of L[c]) { for (let j = 0; j < 12; j++) sol.data.push(a[i + j]); lo[c] = min(lo[c], a[i + 1] - a[i + 3] * 2); hi[c] = max(hi[c], a[i + 1] + a[i + 3] * 2); si++; } }
+    start[nCells] = si; sol.cells.push({ start, lo, hi, mar: m >= 10 ? 40 : ms * 2 + 1 }); // (10, 11: the whale fluke and the ship hull are big)
+  }
   const packC = (L) => {
     let n = 0; const start = new Uint32Array(nCells + 1);
     for (let c = 0; c < nCells; c++) { start[c] = n; n += L[c].length / 12; }
@@ -784,11 +813,21 @@ function makeWorld(D, T, flyPts, POSES) {
     for (let c = 0; c < nCells; c++) { const a = L[c]; for (let i = 0; i < a.length; i += 12) { for (let j = 0; j < 12; j++) data[k++] = a[i + j]; lo[c] = min(lo[c], a[i + 1] - 3); hi[c] = max(hi[c], a[i + 1] + 3); } }
     return { data, n, start, lo, hi };
   };
+  // glints, 8 floats each, sorted by culling cell like the leaves
+  const packG = (L) => {
+    let n = 0; const start = new Uint32Array(nCells + 1);
+    for (let c = 0; c < nCells; c++) { start[c] = n; n += L[c].length / 8; }
+    start[nCells] = n;
+    const data = new Float32Array(n * 8), lo = new Float32Array(nCells).fill(1e9), hi = new Float32Array(nCells).fill(-1e9);
+    let k = 0;
+    for (let c = 0; c < nCells; c++) { const a = L[c]; for (let i = 0; i < a.length; i += 8) { for (let j = 0; j < 8; j++) data[k++] = a[i + j]; lo[c] = min(lo[c], a[i + 1] - 1); hi[c] = max(hi[c], a[i + 1] + 1); } }
+    return { data, n, start, lo, hi };
+  };
   // the corals and sponges, for aiming at them (eco.js): x, y, z, scale, mesh
   const corals = [];
   const GM = [4, 5, 6, 7, 8, 9, 26, 27, 7, 7, 27, 27, 26, 26, 4];
   props.forEach((P, g) => { const m = GM[g]; for (const c of P) for (let i = 0; i < c.length; i += 12) corals.push(c[i], c[i + 1], c[i + 2], c[i + 3], m); });
-  return { gy, glints: new Float32Array(glints), chunks: chunks.map(packC), props: props.map(packC), big: pack(big), bigF: pack(big, 2, 1.5), small: pack(small), solids: { data: new Float32Array(sol.data), ranges: sol.ranges }, bubbles: new Float32Array(bubbles), volD, gm, fish: new Float32Array(fish), mantas: new Float32Array(mantas), snow, floorH, heads, anemones, holes, stations, zones: ZONES, corals: new Float32Array(corals) };
+  return { gy, glints: packG(glints), chunks: chunks.map(packC), props: props.map(packC), big: pack(big), bigF: pack(big, 2, 1.5), small: pack(small), solids: { data: new Float32Array(sol.data), ranges: sol.ranges, cells: sol.cells }, bubbles: new Float32Array(bubbles), volD, gm, fish: new Float32Array(fish), mantas: new Float32Array(mantas), snow, floorH, heads, anemones, holes, stations, zones: ZONES, corals: new Float32Array(corals) };
 }
 const fract = (x) => x - floor(x);
 
@@ -824,12 +863,12 @@ const mXf = (dx, dy, dz, s, yaw = 0, tilt = 0) => ([x, y, z]) => {
 // the coral growth-form variants (owner 2026-11-27: the same species must not look copy-pasted). 0 tiered tables: a big
 // plate with a smaller one above and beside it; 1 a table with a broken-off bite; 2 a lobed brain coral (three domes
 // grown together); 3 a flat encrusting brain coral; 4 a fused pair of barrel sponges, the small one leaning out
-function meshVariant(k) {
+function meshVariant(k, lo = LV > 1) {
   if (k === 0) return meshMerge(meshTable(), meshTable(1), mXf(0.75, 0.28, 0.35, 0.62, 1.3));
   if (k === 1) return meshTable(2);
   if (k === 2) { const m = meshBrain(); meshMerge(m, meshBrain(1), mXf(0.62, -0.08, 0.18, 0.72, 2)); return meshMerge(m, meshBrain(2), mXf(-0.1, -0.1, 0.66, 0.6, 4)); }
   if (k === 3) return meshMerge(new Mesh(), meshBrain(3), ([x, y, z]) => [x * 1.5, y * 0.3, z * 1.3]);
-  return meshMerge(meshBarrel(1.1, 0.5, 213), meshBarrel(0.75, 0.38, 214), mXf(0.62, -0.02, 0.15, 1, 0.8, -0.28));
+  return meshMerge(meshBarrel(1.1, 0.5, 213, lo), meshBarrel(0.75, 0.38, 214, lo), mXf(0.62, -0.02, 0.15, 1, 0.8, -0.28));
 }
 // coral and sponge meshes, each a real species (refs: /mnt/project-files/coral-window/refs/corals/LOOKS.md).
 // mesh 7: staghorn Acropora (A. muricata): an open thicket of knobbly, slightly tapering branches that start oblique at
@@ -842,15 +881,17 @@ function meshCoral(fan, lo = LV > 1, form = 0) {
   const m = new Mesh();
   const nrm = (v) => { const l = hypot(...v) || 1; return v.map((c) => c / l); };
   if (!fan) {
-    const sides = lo ? 4 : 5, seg = lo ? 3 : 5;
+    // the far version (lo) is the same colony, branch for branch (same random stream), only with every other point of
+    // each branch and three-sided tubes: no visible pop when it swaps at the LOD distance
+    const sides = lo ? 3 : 4, seg = 4, far = lo === 2; // far (lo 2): one straight piece per branch, no twigs
     const branch = (p, d, r, len, depth) => {
       const pts = [p]; let q = p;
       for (let i = 0; i < seg; i++) { d = nrm([d[0] + rr(-0.18, 0.18), d[1] + rr(0.02, 0.22), d[2] + rr(-0.18, 0.18)]); q = [q[0] + d[0] * len / seg, q[1] + d[1] * len / seg, q[2] + d[2] * len / seg]; pts.push(q); }
-      const knob = pts.map(() => rr(0.85, 1.15));
-      m.tube(pts, (k) => r * (1 - 0.25 * k / seg) * (k === seg ? 1.15 : knob[k]), sides, 'round', (k) => clamp(0.3 + 0.7 * (1 - depth / 3) * (k / seg) + (k === seg ? 0.3 : 0), 0, 1));
-      if (depth > 0) { const n = lo ? 1 : 1 + (rnd() < 0.6) + (rnd() < 0.3); for (let i = 0; i < n; i++) { const at = pts[1 + ((rnd() * (seg - 1)) | 0)]; branch(at, nrm([d[0] + rr(-0.9, 0.9), d[1] + rr(0, 0.6), d[2] + rr(-0.9, 0.9)]), r * 0.85, len * rr(0.55, 0.8), depth - 1); } }
+      const knob = pts.map(() => rr(0.85, 1.15)), st = far ? 4 : lo ? 2 : 1, tp = pts.filter((_, k) => k % st === 0), ns = tp.length - 1;
+      if (!far || depth > 0) m.tube(tp, (k) => r * (1 - 0.25 * k / ns) * (k === ns ? 1.15 : knob[k * st]), sides, 'round', (k) => clamp(0.3 + 0.7 * (1 - depth / 3) * (k / ns) + (k === ns ? 0.3 : 0), 0, 1));
+      if (depth > 0) { const n = 1 + (rnd() < 0.6) + (rnd() < 0.3); for (let i = 0; i < n; i++) { const at = pts[1 + ((rnd() * (seg - 1)) | 0)]; branch(at, nrm([d[0] + rr(-0.9, 0.9), d[1] + rr(0, 0.6), d[2] + rr(-0.9, 0.9)]), r * 0.85, len * rr(0.55, 0.8), depth - 1); } }
     };
-    const n0 = [lo ? 12 : 30, lo ? 6 : 13, lo ? 14 : 34][form], L0 = [0.4, 0.75, 0.24][form], L1 = [0.65, 1.05, 0.4][form], up = [[0.5, 1.1], [0.7, 1.3], [0.2, 0.6]][form];
+    const n0 = [22, 11, 24][form], L0 = [0.4, 0.75, 0.24][form], L1 = [0.65, 1.05, 0.4][form], up = [[0.5, 1.1], [0.7, 1.3], [0.2, 0.6]][form];
     for (let i = 0; i < n0; i++) { const a = i / n0 * TAU + rr(-0.3, 0.3); branch([cos(a) * rr(0.05, 0.6), 0, sin(a) * rr(0.05, 0.6)], nrm([cos(a) * rr(0.6, 1.2), rr(up[0], up[1]), sin(a) * rr(0.6, 1.2)]), form === 1 ? 0.036 : 0.042, rr(L0, L1), 2); }
     return m;
   }
@@ -887,7 +928,7 @@ function meshCoral(fan, lo = LV > 1, form = 0) {
 // knife-edged, wavy vertical lamellae that fork and merge, a thick irregular rim and a deep dark cavity (aux low inside)
 function meshBarrel(h = 1.3, w = 0.55, seed = 210, lo = LV > 1) {
   rseed(seed);
-  const m = new Mesh(), seg = lo ? 40 : 102, rows = lo ? 7 : 16, rings = [];   // (~6 vertices per lamella: fewer alias them away)
+  const m = new Mesh(), seg = [102, 40, 16][+lo], rows = [16, 7, 4][+lo], rings = []; // lo: 0 near, 1 mid, 2 far LOD   // (~6 vertices per lamella: fewer alias them away)
   const prof = (t) => w * (0.62 + 0.45 * sin(PI * (0.08 + 0.78 * t)) - 0.06 * sstep(0.9, 1, t));   // bulging, widest a little below the middle, the mouth drawn in
   const ph = [rr(0, 9), rr(0, 9)];
   for (let r = 0; r <= rows; r++) {
@@ -897,18 +938,18 @@ function meshBarrel(h = 1.3, w = 0.55, seed = 210, lo = LV > 1) {
     rings.push(ring);
   }
   // the rim, then down the inside wall into the dark cavity
-  const inner = []; for (const [t, k, ao] of [[1.01, 0.8, 0.5], [0.85, 0.7, 0.15], [0.4, 0.6, 0.03]]) { const ring = []; for (let s = 0; s < seg; s++) { const a = s / seg * TAU, r0 = prof(1) * k; ring.push(m.v(cos(a) * r0, t * h, sin(a) * r0, ao)); } inner.push(ring); }
+  const inner = []; for (const [t, k, ao] of [[1.01, 0.8, 0.5], [0.85, 0.7, 0.15], [0.4, 0.6, 0.03]].slice(0, lo === 2 ? 2 : 3)) { const ring = []; for (let s = 0; s < seg; s++) { const a = s / seg * TAU, r0 = prof(1) * k; ring.push(m.v(cos(a) * r0, t * h, sin(a) * r0, ao)); } inner.push(ring); }
   const all = [...rings, ...inner];
   for (let k = 0; k < all.length - 1; k++) for (let s = 0; s < seg; s++) { const s2 = (s + 1) % seg; m.quad(all[k][s], all[k + 1][s], all[k + 1][s2], all[k][s2]); }
   return m;
 }
-function meshTubes() { return meshBarrel(1.15, 0.5, 211); }
+function meshTubes(lo = LV > 1) { return meshBarrel(1.15, 0.5, 211, lo); }
 // meshes 5, 6: leather coral (Sarcophyton), a "toadstool": a smooth pale stalk under a broad soft cap. v 0: S. glaucum, a
 // wide wavy cap whose margin folds into flaring ruffles; v 1: S. trocheliophorum, flatter with radial lobes ("elephant
 // ear"). aux .15 stalk, .5 underside, 1 the cap's top (the shader paints the polyp fuzz there)
 function meshLeather(v, lo = LV > 1) {
   rseed(240 + v);
-  const m = new Mesh(), seg = lo ? 18 : 40, nr = lo ? 4 : 9, R = v ? 0.6 : 0.52, nf = v ? 4 : 5, fd = v ? 0.1 : 0.15, ph = rnd() * 9;
+  const m = new Mesh(), seg = [40, 18, 10][+lo], nr = [9, 4, 2][+lo], R = v ? 0.6 : 0.52, nf = v ? 4 : 5, fd = v ? 0.1 : 0.15, ph = rnd() * 9;
   const stalk = [[0.28, 0], [0.24, 0.12], [0.22, 0.32], [0.27, 0.48]];
   const fold = (a, t) => fd * t * t * (sin(nf * a + ph + sin(a * 3) * 0.8) + 0.4 * sin(nf * 2.3 * a + ph * 2)) * (v ? 1 : 1.2);
   const cap = (t, a) => { const r = 0.25 + (R - 0.25) * t * (1 + (v ? 0.12 * sin(5 * a + ph) : 0)); return [cos(a) * r, 0.48 + 0.1 * sin(PI * t * 0.75) + fold(a, t) - (v ? 0.02 : 0.05) * t * t, sin(a) * r]; };
