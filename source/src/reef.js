@@ -208,17 +208,15 @@ function meshAnem(kind, lo) {
       }
     }
   } else if (kind === 10) {
-    // blue sea star (Linckia laevigata; refs: Wikimedia Commons photos, see SPECIES.md): a small disc and five long arms that
-    // are round in section, the same width almost to the end, and blunt at the tip ("fingers"); arms a little uneven and
-    // bent, lying flat on the rock. Scale 1 = 30 cm across. Tag -.7 (fsCrit paints it); it does not move
-    const sd = lo ? 0.5 : 1, NS = max(5, Math.round(12 * sd)), NP = lo ? 5 : 9, y0 = 0.02;
-    const i0 = m.p.length / 3;
-    m.tube([[-0.046, y0, 0], [-0.028, y0, 0], [0, y0, 0], [0.028, y0, 0], [0.046, y0, 0]], (k) => 0.046 * [0.05, 0.8, 1, 0.8, 0.05][k], NS, false, () => -0.7);
-    for (let k = i0; k < m.p.length / 3; k++) m.p[k * 3 + 1] = y0 + (m.p[k * 3 + 1] - y0) * 0.75;
-    for (let a = 0; a < 5; a++) { const an = a * TAU / 5 + rr(-0.16, 0.16), L = rr(0.136, 0.15), bend = rr(-0.28, 0.28), r0 = rr(0.03, 0.033), pts = [], j0 = m.p.length / 3;
-      for (let k = 0; k < NP; k++) { const t = k / (NP - 1), aa = an + bend * t * t; pts.push([cos(an) * 0.02 + cos(aa) * L * t, y0 - 0.004 * t * t, sin(an) * 0.02 + sin(aa) * L * t]); }
-      m.tube(pts, (k) => { const t = k / (NP - 1); return r0 * (1 - 0.14 * t) * Math.sqrt(max(0.03, 1 - t ** 6)); }, NS, false, () => -0.7);
-      for (let k = j0; k < m.p.length / 3; k++) m.p[k * 3 + 1] = max(0.001, y0 + (m.p[k * 3 + 1] - y0) * 0.8); }
+    // blue sea star (Linckia laevigata; see SPECIES.md): a very small disc and five long, slender, even "fingers": round in
+    // section, almost the same width to the end, blunt at the tip, each lying in a gentle curve of its own on the rock.
+    // Scale 1 = 32 cm across. Tags: arm a = -.7 - .04 a (vsAnem curls each arm on its own), disc -.94; fsCrit paints it
+    const sd = lo ? 0.5 : 1, NS = max(5, Math.round(12 * sd)), NP = lo ? 5 : 11, r0 = 0.021;
+    m.tube([[0, -0.004, 0], [0, 0.008, 0], [0, 0.03, 0], [0, 0.044, 0], [0, 0.048, 0]], (k) => 0.036 * [1.05, 1.05, 0.9, 0.5, 0.05][k], NS, false, () => -0.94);
+    for (let a = 0; a < 5; a++) { const an = a * TAU / 5 + rr(-0.1, 0.1), L = rr(0.15, 0.165), b1 = rr(-0.3, 0.3), b2 = rr(-0.25, 0.25), pts = [], j0 = m.p.length / 3;
+      for (let k = 0; k < NP; k++) { const t = k / (NP - 1), aa = an + b1 * t * t + b2 * Math.sin(t * 3.1) * t; pts.push([cos(aa) * L * t, r0 * (1.05 - 0.2 * t) + 0.004 * (1 - t), sin(aa) * L * t]); }
+      m.tube(pts, (k) => { const t = k / (NP - 1); return r0 * (1 - 0.2 * t) * Math.sqrt(max(0.02, 1 - t ** 8)) * (k ? 1 : 0.6); }, NS, false, () => -0.7 - 0.04 * a);
+      for (let k = j0; k < m.p.length / 3; k++) m.p[k * 3 + 1] = max(0.0005, m.p[k * 3 + 1]); } // flat where it presses on the rock
   } else if (kind === 7) {
     // beaded sea anemone (Heteractis aurora; refs: beaded-anemone/LOOKS.md, au03/au06 side by side with renders): the column
     // buried in sand, only a flat purple disc shows, packed with tentacles that rise, taper to a fine tip and curl over into

@@ -931,8 +931,15 @@ fn spots(p: vec2f, sc: f32, r: f32) -> f32 { let q = p * sc; let c = floor(q); l
   let hsh = select(fract(sin(dot(i.a.xz, vec2f(12.9898, 78.233))) * 43758.55), fract(i.b.x * 7.31 + .17), crit);
   var yaw = select(hsh * 6.2832, -fract(i.b.x) * 6.2832, crit);
   if (crit && kind < 8.5) { yaw += .42 * sin(t * 7. + hsh * 20.) * (1. - ss(.0, .2, cl)); } // the shrimp's side-to-side "dance" (stops while it walks)
+  if (kind > 9.5) { // the sea star: it turns and creeps very slowly over the rock, and each arm curls and lifts its tip on its own, feeling about
+    yaw += .5 * sin(t * .07 + hsh * 9.);
+    let arm = round((-i.n.w - .7) * 25.); let r = length(l.xz); let f = ss(.04, .16, r) * step(arm, 4.5); let ph = arm * 2.4 + hsh * 20.;
+    let ang = f * (.32 * sin(t * .23 + ph * 1.7) + .12 * sin(t * .61 + ph)); let c2 = cos(ang); let s2 = sin(ang);
+    l = vec3f(l.x * c2 - l.z * s2, l.y + f * f * .028 * max(0., sin(t * .4 + ph)), l.x * s2 + l.z * c2);
+    l.x += .07 * sin(t * .09 + hsh * 6.3);
+  }
   let cs = cos(yaw); let sn = sin(yaw);
-  if (crit) { // poses: legs step while walking, the crab's claws thrust when shoving, the shrimp's claw-legs peck at the tentacles
+  if (crit && kind < 9.5) { // poses: legs step while walking, the crab's claws thrust when shoving, the shrimp's claw-legs peck at the tentacles
     let tg = i.n.w; let walk = select(cl * 2., 0., cl >= .5); let shv = select(0., (cl - .5) * 2., cl >= .5);
     let side = sign(l.z + 1e-4); let lp = l.x * 160. + select(0., 3.1416, side < 0.);
     if (abs(tg + .55) < .03 || (abs(tg + .3) < .03 && l.x < .033)) { l.y += walk * .012 * max(0., sin(t * 16. + lp)) * ss(.0, .025, abs(l.z)); l.x += walk * .006 * cos(t * 16. + lp) * ss(.0, .025, abs(l.z)); }
@@ -962,7 +969,7 @@ fn spots(p: vec2f, sc: f32, r: f32) -> f32 { let q = p * sc; let c = floor(q); l
     l.x += sw * (.028 * sin(t * (1.1 + fract(sd * .37) * .9) + ph) + cur);
     l.z += sw * (.028 * cos(t * (1. + fract(sd * .61) * .8) + ph * 1.3) + .4 * cur);
   }
-  if (kind > 7.5) { // the lodgers: the shrimp sways a little on its legs and feels about with its antennae; the crab combs the water with its fans
+  if (kind > 7.5 && kind < 9.5) { // the lodgers: the shrimp sways a little on its legs and feels about with its antennae; the crab combs the water with its fans
     let tg = i.n.w;
     l.y += .0015 * sin(t * 1.1 + hsh * 20.) * ss(.0, .02, l.y);
     if (abs(tg + .35) < .03) { let s = ss(.05, .09, l.x); l.z += s * .006 * sin(t * 1.7 + hsh * 9. + l.x * 30.); l.y += s * .004 * sin(t * 1.3 + l.z * 40.); }
@@ -1164,9 +1171,17 @@ fn critHash(c: vec2f) -> f32 { return fract(sin(dot(c, vec2f(127.1, 311.7))) * 4
   } else {
     // blue sea star (Linckia laevigata): an even, strong blue, a little paler and greyer in soft blotches, the skin finely
     // grained with darker pores; nothing else, the plain colour is how it is known
-    let q = p * 55.; let bl = sin(q.x + sin(q.z * 1.3) * 1.6) * sin(q.z * 1.1 + sin(q.x * .9) * 1.4);
-    alb = mix(vec3f(.015, .1, .64), vec3f(.03, .16, .74), ss(-.2, .8, bl)) * (.5 + .5 * ss(.0, .022, p.y)); // (darker low on the sides: it sits on the rock)
-    let c2 = floor(p.xz * 900.); let f2 = fract(p.xz * 900.) - .5; alb *= 1. - .28 * ss(.3, .12, length(f2 - (vec2f(critHash(c2), critHash(c2 + 7.)) - .5) * .5));
+    // matte skin, royal blue, covered with fine round granules (paler on top, dark between); a little darker and greyer in
+    // soft patches; dark low on the sides where it presses on the rock
+    let q = p * 40.; let bl = sin(q.x + sin(q.z * 1.3) * 1.6) * sin(q.z * 1.1 + sin(q.x * .9) * 1.4);
+    alb = mix(vec3f(.012, .085, .55), vec3f(.03, .17, .78), ss(-.5, .8, bl));
+    var gn = vec3f(0.); var gr = 0.;
+    for (var g3 = 0; g3 < 2; g3++) { let sc = 520. + 260. * f32(g3); let pp = p * sc + f32(g3) * 3.7; let c3 = floor(pp); let f3 = fract(pp) - .5;
+      let h3 = vec3f(critHash(c3.xz + c3.y * 13.), critHash(c3.zy + c3.x * 7.), critHash(c3.xy + c3.z * 5.)) - .5; let d3 = f3 - h3 * .5; let k3 = ss(.5, .1, length(d3));
+      gn -= d3 * k3 * (1.6 - .6 * f32(g3)); gr = max(gr, k3); }
+    let gk = ss(9., 2.5, length(g.cam.xyz - i.wp)); // (the grain fades with distance: no sparkle)
+    n = normalize(n + gn * .9 * gk); alb *= mix(1., .62 + .55 * gr, gk);
+    alb *= .42 + .58 * ss(.0, .02, p.y);
     glass = .04;
   }
   let E = sunE(i.wp.y, z) * i.lt; let nv = sat(dot(n, V)); let fr = pow(1. - nv, 3.);
