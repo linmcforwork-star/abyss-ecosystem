@@ -213,11 +213,11 @@ function meshAnem(kind, lo) {
     // bent, lying flat on the rock. Scale 1 = 30 cm across. Tag -.7 (fsCrit paints it); it does not move
     const sd = lo ? 0.5 : 1, NS = max(5, Math.round(12 * sd)), NP = lo ? 5 : 9, y0 = 0.02;
     const i0 = m.p.length / 3;
-    m.tube([[-0.034, y0, 0], [-0.02, y0, 0], [0, y0, 0], [0.02, y0, 0], [0.034, y0, 0]], (k) => 0.034 * [0.05, 0.8, 1, 0.8, 0.05][k], NS, false, () => -0.7);
-    for (let k = i0; k < m.p.length / 3; k++) m.p[k * 3 + 1] = y0 + (m.p[k * 3 + 1] - y0) * 0.6;
-    for (let a = 0; a < 5; a++) { const an = a * TAU / 5 + rr(-0.16, 0.16), L = rr(0.125, 0.155), bend = rr(-0.5, 0.5), r0 = rr(0.02, 0.023), pts = [], j0 = m.p.length / 3;
-      for (let k = 0; k < NP; k++) { const t = k / (NP - 1), aa = an + bend * t * t; pts.push([cos(an) * 0.012 + cos(aa) * L * t, y0 - 0.004 * t * t, sin(an) * 0.012 + sin(aa) * L * t]); }
-      m.tube(pts, (k) => { const t = k / (NP - 1); return r0 * (t > 0.86 ? Math.sqrt(max(0.02, 1 - ((t - 0.86) / 0.14) ** 2)) * 0.82 : 1 - 0.18 * t); }, NS, false, () => -0.7);
+    m.tube([[-0.046, y0, 0], [-0.028, y0, 0], [0, y0, 0], [0.028, y0, 0], [0.046, y0, 0]], (k) => 0.046 * [0.05, 0.8, 1, 0.8, 0.05][k], NS, false, () => -0.7);
+    for (let k = i0; k < m.p.length / 3; k++) m.p[k * 3 + 1] = y0 + (m.p[k * 3 + 1] - y0) * 0.75;
+    for (let a = 0; a < 5; a++) { const an = a * TAU / 5 + rr(-0.16, 0.16), L = rr(0.136, 0.15), bend = rr(-0.28, 0.28), r0 = rr(0.03, 0.033), pts = [], j0 = m.p.length / 3;
+      for (let k = 0; k < NP; k++) { const t = k / (NP - 1), aa = an + bend * t * t; pts.push([cos(an) * 0.02 + cos(aa) * L * t, y0 - 0.004 * t * t, sin(an) * 0.02 + sin(aa) * L * t]); }
+      m.tube(pts, (k) => { const t = k / (NP - 1); return r0 * (1 - 0.14 * t) * Math.sqrt(max(0.03, 1 - t ** 6)); }, NS, false, () => -0.7);
       for (let k = j0; k < m.p.length / 3; k++) m.p[k * 3 + 1] = max(0.001, y0 + (m.p[k * 3 + 1] - y0) * 0.8); }
   } else if (kind === 7) {
     // beaded sea anemone (Heteractis aurora; refs: beaded-anemone/LOOKS.md, au03/au06 side by side with renders): the column
