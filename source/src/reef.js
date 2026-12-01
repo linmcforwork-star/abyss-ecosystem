@@ -207,6 +207,18 @@ function meshAnem(kind, lo) {
         for (let f = 0; f < 7; f++) { const a = -0.9 + f * 0.3; leg([[0.033, 0.017, 0.004 * s2], [0.042, 0.02, 0.005 * s2], [0.05 + 0.006 * Math.cos(a), 0.025 + 0.016 * Math.cos(a), (0.006 + 0.01 * Math.sin(a + 0.9)) * s2]], 0.0014, 0.0007, -0.6, 3); } // the fans, combing up from under the mouth
       }
     }
+  } else if (kind === 10) {
+    // blue sea star (Linckia laevigata; refs: Wikimedia Commons photos, see SPECIES.md): a small disc and five long arms that
+    // are round in section, the same width almost to the end, and blunt at the tip ("fingers"); arms a little uneven and
+    // bent, lying flat on the rock. Scale 1 = 30 cm across. Tag -.7 (fsCrit paints it); it does not move
+    const sd = lo ? 0.5 : 1, NS = max(5, Math.round(12 * sd)), NP = lo ? 5 : 9, y0 = 0.02;
+    const i0 = m.p.length / 3;
+    m.tube([[-0.034, y0, 0], [-0.02, y0, 0], [0, y0, 0], [0.02, y0, 0], [0.034, y0, 0]], (k) => 0.034 * [0.05, 0.8, 1, 0.8, 0.05][k], NS, false, () => -0.7);
+    for (let k = i0; k < m.p.length / 3; k++) m.p[k * 3 + 1] = y0 + (m.p[k * 3 + 1] - y0) * 0.6;
+    for (let a = 0; a < 5; a++) { const an = a * TAU / 5 + rr(-0.16, 0.16), L = rr(0.125, 0.155), bend = rr(-0.5, 0.5), r0 = rr(0.02, 0.023), pts = [], j0 = m.p.length / 3;
+      for (let k = 0; k < NP; k++) { const t = k / (NP - 1), aa = an + bend * t * t; pts.push([cos(an) * 0.012 + cos(aa) * L * t, y0 - 0.004 * t * t, sin(an) * 0.012 + sin(aa) * L * t]); }
+      m.tube(pts, (k) => { const t = k / (NP - 1); return r0 * (t > 0.86 ? Math.sqrt(max(0.02, 1 - ((t - 0.86) / 0.14) ** 2)) * 0.82 : 1 - 0.18 * t); }, NS, false, () => -0.7);
+      for (let k = j0; k < m.p.length / 3; k++) m.p[k * 3 + 1] = max(0.001, y0 + (m.p[k * 3 + 1] - y0) * 0.8); }
   } else if (kind === 7) {
     // beaded sea anemone (Heteractis aurora; refs: beaded-anemone/LOOKS.md, au03/au06 side by side with renders): the column
     // buried in sand, only a flat purple disc shows, packed with tentacles that rise, taper to a fine tip and curl over into

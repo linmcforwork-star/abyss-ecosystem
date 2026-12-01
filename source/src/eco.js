@@ -49,6 +49,8 @@ ANSP[8] = { zh: '短腕岩虾（海葵虾）', la: 'Ancylocaris brevicarpalis', 
   facts: ['身体几乎透明，背上和尾扇上有镶橙边的白斑，腿上是一圈圈紫蓝色的环纹。', '住在地毯海葵、奶嘴海葵这些大海葵的触手之间，不会被蜇。', '真身只有 2–3 厘米，这里放大了几倍，好让你看得见。'] };
 ANSP[9] = { zh: '斑点瓷蟹', la: 'Neopetrolisthes maculatus', short: '瓷蟹',
   facts: ['白色扁平的身子和一对大螯上，布满红褐色的小斑点，像一只瓷器。', '它不用螯捉吃的，而是挥动嘴边两把羽毛似的小扇子，从水里滤食浮游生物。', '常常一对住在一只地毯海葵上，靠海葵的刺保护自己。甲壳只有 2 厘米左右，这里放大了。'] };
+ANSP[10] = { zh: '蓝指海星', la: 'Linckia laevigata', short: '蓝指海星', doing: '趴在礁石上，慢慢刮食石头表面的藻膜',
+  facts: ['通体宝蓝色，五条腕又圆又长，像五根手指，所以叫"蓝指海星"。', '白天就大大方方趴在礁石上晒太阳，慢慢刮食石头表面的藻膜。', '断掉的一条腕可以重新长成一只完整的海星。真实大小约 30 厘米。'] };
 // the corals and sponges (by mesh, see world.js): no animal state, shown on the card when aimed at
 const CORSP = {};
 CORSP[4] = CORSP[9] = { zh: '桶状海绵', la: 'Xestospongia testudinaria', size: '真实高度：常见 0.5–1.5 米，最大可近 2 米',
@@ -189,7 +191,7 @@ let nG = 0;
 // anemone instances (static apart from closing at night)
 // (instance: position, size, colour seed, night closing, and the tilt for the ones on rock walls: normal x, z)
 for (let k = 0; k < ANE.length && k < 400; k++) { const a = ANE[k]; AN.set([a[0], a[1], a[2], a[3], a[4], 0, a[5] || 0, a[6] || 0], k * 8); }
-nAnem = min(ANE.length, 400);
+nAnem = min(ANE.length, 440);
 
 // ---------------------------------------------------------------- the anemones' lodgers: porcelain crabs and anemone shrimps
 // They stay on their host but act big enough to be noticed from a few metres: they wander about the host, the two crabs
@@ -198,7 +200,7 @@ nAnem = min(ANE.length, 400);
 // anemone instance (AN): xyz moves, kind's fraction carries the heading, slot 5 the pose (walking 0..0.49, shoving 0.5..1).
 const CRIT = [];
 for (let k = 0; k < nAnem; k++) {
-  const kd = AN[k * 8 + 4] | 0; if (kd < 8) continue;
+  const kd = AN[k * 8 + 4] | 0; if (kd < 8 || kd > 9) continue; // (kind 10, the sea star, stays where it is)
   const x = AN[k * 8], y = AN[k * 8 + 1], z = AN[k * 8 + 2], nx = AN[k * 8 + 6], nz = AN[k * 8 + 7], ny = sqrt(max(0, 1 - nx * nx - nz * nz));
   let h = -1, hd = 1e9; for (let j = 0; j < nAnem; j++) { if ((AN[j * 8 + 4] | 0) > 7) continue; const d = hypot(AN[j * 8] - x, AN[j * 8 + 2] - z); if (d < hd) { hd = d; h = j; } }
   const hk = h >= 0 ? AN[h * 8 + 4] | 0 : 1, hs = h >= 0 ? AN[h * 8 + 3] : 1;
@@ -601,7 +603,7 @@ function cardStep(dt) {
     pickOn = false;
   }
   if (cardI >= 0 && (frameN % 10 === 0 || lastDo === '')) {
-    const sp = spOf(cardI), d = (DOING[sp] || {})[stOf(cardI)] || '';
+    const sp = spOf(cardI), own = cardI >= ANEB && cardI < CORB ? ANSP[AN[(cardI - ANEB) * 8 + 4] | 0].doing : '', d = own || (DOING[sp] || {})[stOf(cardI)] || '';
     let txt = d;
     if (d.includes('{c}')) { const c = XI[cardI]; txt = d.replace('{c}', c >= 0 ? SPC[SP[c]].zh.replace(/（.*）/, '') : '鱼'); }
     txt = cardI >= CORB ? '' : '正在：' + txt + (fol >= 0 ? '' : '　·　G 跟随');
@@ -813,7 +815,7 @@ const cvImg = document.createElement('img'), cvCr = document.createElement('smal
 cvImg.alt = ''; cPic.appendChild(cvImg); cPic.appendChild(cvCr);
 let cvKey = '';
 function cvShow(sp, id) {
-  const k = sp === 11 ? COPH[CORL[(id - CORB) * 5 + 4]] : sp === 10 ? 'an' + [0, 1, 2, 3, 4, 5, 5, 7, 8, 9][AN[(id - ANEB) * 8 + 4] | 0] : sp === 0 && VR[id] ? (VR[id] === 4 ? 'dasc' : 'clown' + min(VR[id], 2)) : PKEY[sp], c = PHOTOS[k];
+  const k = sp === 11 ? COPH[CORL[(id - CORB) * 5 + 4]] : sp === 10 ? 'an' + [0, 1, 2, 3, 4, 5, 5, 7, 8, 9, 10][AN[(id - ANEB) * 8 + 4] | 0] : sp === 0 && VR[id] ? (VR[id] === 4 ? 'dasc' : 'clown' + min(VR[id], 2)) : PKEY[sp], c = PHOTOS[k];
   cPic.style.display = c ? 'block' : 'none';
   if (!c || k === cvKey) return;
   cvKey = k; cvImg.src = 'photos/' + k + '.webp'; cvCr.textContent = '照片：' + c;

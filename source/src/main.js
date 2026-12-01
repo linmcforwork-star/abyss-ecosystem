@@ -287,7 +287,7 @@ const meshes = [meshChunk(1, 3), meshChunk(7, 3), meshChunk(13, 3), meshChunk(22
 meshes.push(meshFluke(), meshShip().build(), meshManta().build(), meshFish().build(),
   meshChunk(3).build(), meshChunk(11).build(), meshChunk(29).build(), meshChunk(5, 3).build(), meshChunk(17, 3).build(), meshChunk(41, 3).build(), meshChunk(9, 1).build(), meshCoral(0, 1).build(), meshCoral(1, 1).build(), meshChunk(5, 2, 1).build(), meshChunk(17, 2, 1).build(), meshChunk(41, 2, 1).build(),
   meshBrain().build(), meshTable().build(), meshReefFish().build(), meshShark().build(), meshEel().build(), meshAnem(0, 0).build());
-for (let j = 1; j < 20; j++) meshes.push(meshAnem(j >> 1, j & 1).build()); // anemone kind k, far f: mesh 31 + k * 2 + f (kinds 8, 9: the anemone shrimp and the porcelain crab)
+for (let j = 1; j < 22; j++) meshes.push(meshAnem(j >> 1, j & 1).build()); // anemone kind k, far f: mesh 31 + k * 2 + f (kinds 8, 9: the anemone shrimp and the porcelain crab)
 // coral growth forms (world.js propGroup): groups 8, 9 staghorn open / compact (with far versions), 10-14 meshVariant
 { const b = meshes.length;
   meshes.push(meshCoral(0, LV > 1, 1).build(), meshCoral(0, LV > 1, 2).build(), ...[0, 1, 2, 3, 4].map((k) => meshVariant(k).build()), meshCoral(0, 1, 1).build(), meshCoral(0, 1, 2).build());
@@ -318,24 +318,24 @@ const nFish = Wd.fish.length / 8, nManta = Wd.mantas.length / 8, nBub = Wd.bubbl
 const MANTA = meshes[12], FISH = meshes[13];
 // the reef animals (eco.js) write their instances here every frame: fish, then sharks, then eels; 8 floats each
 const NA = 470, EB = new Float32Array(8 * NA), ibEco = device.createBuffer({ size: EB.byteLength, usage: BU.VERTEX | BU.COPY_DST });
-const AN = new Float32Array(8 * 400), ANd = new Float32Array(8 * 640), ANC = new Int32Array(21), ibAnem = device.createBuffer({ size: ANd.byteLength, usage: BU.VERTEX | BU.COPY_DST });
+const AN = new Float32Array(8 * 440), ANd = new Float32Array(8 * 680), ANC = new Int32Array(23), ibAnem = device.createBuffer({ size: ANd.byteLength, usage: BU.VERTEX | BU.COPY_DST });
 // anemones sorted for drawing: by kind, the near ones (full tentacles) then the far ones (a quarter, fatter); none past the fog
 function anemSort() {
   let o = 0;
-  for (let j = 0; j < 20; j++) {
+  for (let j = 0; j < 22; j++) {
     ANC[j] = o;
     for (let k = 0; k < nAnem; k++) {
       const b = k * 8, kind = AN[b + 4] | 0, d = hypot(AN[b] - F[CX], AN[b + 1] - F[CY], AN[b + 2] - F[CZ]);
       // near mesh inside D - X, far mesh beyond D + X, and both in between, cross-fading (see fsAnem)
       const D = (5 + 2 * AN[b + 3]) * NEARK, X = 1 + 0.15 * D, far = j & 1;
-      if ((j >> 1) !== kind || (far ? d < D - X : d > D + X) || d > min(75, CLIPD) || k < TANK || o >= 640) continue;
+      if ((j >> 1) !== kind || (far ? d < D - X : d > D + X) || d > min(75, CLIPD) || k < TANK || o >= 680) continue;
       if ((AN[b] - F[CX]) * F[FX] + (AN[b + 1] - F[CY]) * F[FY] + (AN[b + 2] - F[CZ]) * F[FZ] < -3 - 2 * AN[b + 3]) continue; // behind the camera
       for (let q = 0; q < 8; q++) ANd[o * 8 + q] = AN[b + q];
       if (d > D - X && d < D + X) ANd[o * 8 + 5] += 2 * ((far ? 129 : 1) + Math.round(100 * sstep(D + X, D - X, d)));
       o++;
     }
   }
-  ANC[20] = o;
+  ANC[22] = o;
 }
 let NEARK = [1, 0.6, 0.35][LV] ?? 1; // how far out anemones get their detailed mesh: shrinks with the quality setting
 let CLIPD = 1e9; // dev (dev.js clip): nothing farther than this from the camera is drawn
@@ -573,8 +573,8 @@ function render() {
     if (nEcoE) r.drawIndexed(meshes[30].ib.length, nEcoE, meshes[30].i0, meshes[30].v0, nEcoF + nEcoS);
   }
   if (nAnem && !(OFF & 16)) {
-    anemSort(); Q.writeBuffer(ibAnem, 0, ANd, 0, ANC[20] * 8); r.setPipeline(pAnem); r.setVertexBuffer(1, ibAnem);
-    for (let j = 0; j < 20; j++) { if (j === 16) r.setPipeline(pCrit); const n = ANC[j + 1] - ANC[j], M = meshes[31 + j]; if (n) r.drawIndexed(M.ib.length, n, M.i0, M.v0, ANC[j]); }
+    anemSort(); Q.writeBuffer(ibAnem, 0, ANd, 0, ANC[22] * 8); r.setPipeline(pAnem); r.setVertexBuffer(1, ibAnem);
+    for (let j = 0; j < 22; j++) { if (j === 16) r.setPipeline(pCrit); const n = ANC[j + 1] - ANC[j], M = meshes[31 + j]; if (n) r.drawIndexed(M.ib.length, n, M.i0, M.v0, ANC[j]); }
   }
   // kelp and plants: 9-row blades up close, 5 rows mid-range, a decimated set far away
   if (!TANK) {

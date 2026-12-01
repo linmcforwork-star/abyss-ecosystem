@@ -374,6 +374,16 @@ fn tri(p: vec3f, n: vec3f, s: f32) -> TP {
     alb = mix(alb, vec3f(.50, .50, .46) * (.5 + .7 * C.h), ss(.60, .70, B.c * .6 + C.c * .5) * .5);
     let alg = ss(-.1, .6, n0.y) * ss(.3, .52, B.c * .55 + big * .5);
     alb = mix(alb, vec3f(.13, .13, .06), alg * .75);
+    { // round the clownfish home the stone is not bare: a short green turf of algae on what faces up (thickest on ledges, in
+      // patches), and small rose-red crusts of coralline algae on the steeper faces between the anemones
+      let hk = ss(30., 17., length(i.wp.xz - vec2f(-40., 44.)));
+      if (hk > 0.) {
+        let tf = ss(.05, .75, n0.y) * ss(.36, .5, B.c * .5 + C.c * .35 + big2 * .3) * hk;
+        alb = mix(alb, mix(vec3f(.03, .13, .025), vec3f(.085, .28, .04), C.h) * (.7 + .6 * F.h), tf * .85);
+        let cr = ss(.56, .6, C.c * .55 + B.h * .3 + big * .35) * ss(.3, .7, F.c) * (1. - ss(.3, .8, n0.y)) * (1. - tf) * hk;
+        alb = mix(alb, mix(vec3f(.42, .1, .2), vec3f(.52, .2, .32), F.c) * (.6 + .6 * C.h), cr * .7);
+      }
+    }
     alb *= (.2 + 1.1 * hgt) * mix(1., .62 + .76 * F.h, fk);
     sgro = -ss(.14, .0, sf) * (1. - abs(on.y)) * 1.2;
     if (mat == 0) {
@@ -1139,7 +1149,7 @@ fn critHash(c: vec2f) -> f32 { return fract(sin(dot(c, vec2f(127.1, 311.7))) * 4
     if (abs(tg + .3) < .03) { let b = fract(length(p.xz) * 75. + p.y * 45.); alb = mix(vec3f(.28, .3, .38), vec3f(.42, .12, .85), ss(.75, .83, b) * ss(.99, .9, b)); glass = .45; } // (darker clear legs so the white saddles carry the read; saturated violet joints) // clear legs, small violet bands at the joints
     if (abs(tg + .35) < .02) { alb = vec3f(.5, .5, .58); glass = .4; }
     if (abs(tg + .4) < .02) { alb = vec3f(.07, .045, .02); }
-  } else {
+  } else if (kind < 9.5) {
     // porcelain crab (refs cr01/cr02): porcelain white, densely freckled with small red-brown dots; legs and fans paler
     alb = vec3f(.78, .68, .52); glass = .2;                      // (glass here: a little porcelain gloss) cream, kept below white so the torch can't burn it out
     var dt = 0.;
@@ -1153,6 +1163,13 @@ fn critHash(c: vec2f) -> f32 { return fract(sin(dot(c, vec2f(127.1, 311.7))) * 4
     if (abs(tg + .55) < .02) { alb = mix(vec3f(.72, .66, .63), red, dt * .8); glass = .1; }
     if (abs(tg + .6) < .02) { alb = vec3f(.82, .76, .7); glass = .5; }
     if (abs(tg + .4) < .02) { alb = vec3f(.1, .05, .03); }
+  } else {
+    // blue sea star (Linckia laevigata): an even, strong blue, a little paler and greyer in soft blotches, the skin finely
+    // grained with darker pores; nothing else, the plain colour is how it is known
+    let q = p * 55.; let bl = sin(q.x + sin(q.z * 1.3) * 1.6) * sin(q.z * 1.1 + sin(q.x * .9) * 1.4);
+    alb = mix(vec3f(.02, .16, .78), vec3f(.1, .34, .9), ss(-.2, .8, bl));
+    let c2 = floor(p.xz * 900.); let f2 = fract(p.xz * 900.) - .5; alb *= 1. - .28 * ss(.3, .12, length(f2 - (vec2f(critHash(c2), critHash(c2 + 7.)) - .5) * .5));
+    glass = .12;
   }
   let E = sunE(i.wp.y, z) * i.lt; let nv = sat(dot(n, V)); let fr = pow(1. - nv, 3.);
   var c = alb * (E * (.35 + .65 * sat(dot(n, L))) + amb(i.wp, n, vv.g, z) * .8);
