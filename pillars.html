@@ -297,7 +297,7 @@ for (let k = 0; k < 3; k++) { MESH['bed' + k] = meshBed(91 + k * 5, 4); MESH['be
 MESH.star = meshStar(9); MESH.star1 = meshStar(15);
 for (let k = 0; k < 4; k++) { const L = [9, 13, 17, 11][k]; MESH['kelp' + k] = meshKelp(71 + k * 3, L, 0); MESH['kelp' + k + '_f'] = meshKelp(71 + k * 3, L, 1); }
 // the growth: thickest where there is still light (above about 120 m), in patches, never evenly
-const LUMPC = [[0.42, 0.17, 0.06], [0.34, 0.08, 0.055], [0.07, 0.12, 0.04], [0.09, 0.15, 0.05], [0.23, 0.23, 0.19], [0.34, 0.25, 0.09], [0.06, 0.1, 0.04], [0.2, 0.15, 0.2], [0.2, 0.2, 0.16]];
+const LUMPC = [[0.42, 0.17, 0.06], [0.34, 0.08, 0.055], [0.07, 0.12, 0.04], [0.09, 0.15, 0.05], [0.4, 0.2, 0.07], [0.34, 0.25, 0.09], [0.06, 0.1, 0.04], [0.3, 0.28, 0.2], [0.45, 0.19, 0.06]];
 const ANEMC = [[0.42, 0.4, 0.35], [0.42, 0.4, 0.35], [0.5, 0.3, 0.2], [0.36, 0.37, 0.3]];
 const STARC = [[0.6, 0.26, 0.09], [0.38, 0.13, 0.24], [0.55, 0.11, 0.08], [0.5, 0.4, 0.18]];
 const CUR = 0.35;                                     // the way the current runs (an angle in the x-z plane)
@@ -481,18 +481,18 @@ fn growth(p: vec3f, f: f32, f2: f32, life: f32) -> vec4f {
   let B = fl4(q * 2.7 + 9.0); let C = fl4(q * 0.5 + 7.0); let D = fl4(q * 9.1 + 2.0);
   var c = mix(vec3f(0.034, 0.055, 0.03), vec3f(0.1, 0.145, 0.06), ss(0.3, 0.68, f2 * 0.65 + f * 0.35));      // shaggy turf
   c = mix(c, vec3f(0.16, 0.155, 0.045), 0.6 * ss(0.5, 0.58, A.g));
-  let band = 0.25 + 0.75 * ss(0.44, 0.52, A.r * 0.62 + g2 * 0.5 + 0.05 * life);                                            // where the sponges grow at all
+  let band = 0.05 + 0.95 * ss(0.5, 0.58, A.r * 0.3 + g2 * 0.85 + 0.05 * life);                                            // where the sponges grow at all
   let bv = B.r * 0.52 + B.b * 0.2 + D.r * 0.2 + f2 * 0.12 + 0.07 * (band - 0.5);
   let blot = ss(0.468, 0.492, bv);                                                                             // small ragged colonies, each with a dark edge
-  let oc = mix(vec3f(0.74, 0.25, 0.055), vec3f(0.55, 0.075, 0.05), ss(0.42, 0.55, C.r + 0.25 * (B.g - 0.47))) * (0.55 + 1.1 * f2) * (0.6 + 0.9 * D.g);
+  let oc = mix(vec3f(0.74, 0.25, 0.055), vec3f(0.55, 0.075, 0.05), 0.7 * ss(0.5, 0.62, C.r + 0.25 * (B.g - 0.47))) * (0.55 + 1.1 * f2) * (0.6 + 0.9 * D.g);
   var viv = band * blot * (0.3 + 0.7 * life);
   c *= 1.0 - 0.6 * ss(0.44, 0.468, bv) * (1.0 - blot) * band;
   c = mix(c, oc, viv);
-  let ye = ss(0.63, 0.66, C.g * 0.8 + f2 * 0.2) * ss(0.52, 0.58, g2) * life * 0.8;                           // yellow sponge, rarer
+  let ye = ss(0.63, 0.66, C.g * 0.8 + f2 * 0.2) * ss(0.52, 0.58, g2) * life * 0.35;                           // yellow sponge, rarer
   c = mix(c, vec3f(0.62, 0.45, 0.08) * (0.5 + f2), ye); viv = max(viv, ye);
   let pale = ss(0.54, 0.6, A.a) * ss(0.52, 0.57, B.g) * life * 0.85;                                         // beds of shells and small pale anemones
   c = mix(c, vec3f(0.4, 0.38, 0.33) * (0.5 + f2), pale);
-  let vio = ss(0.6, 0.66, A.b) * life * 0.35;
+  let vio = ss(0.6, 0.66, A.b) * life * 0.12;
   c = mix(c, vec3f(0.34, 0.2, 0.36) * (0.5 + f2), vio); viv = max(viv, vio * 0.6);
   return vec4f(c, viv * 0.45 + 0.25 * pale);
 }
@@ -534,7 +534,8 @@ fn growth(p: vec3f, f: f32, f2: f32, life: f32) -> vec4f {
     if (fine > 0.0) { n = bump(n, p, f2 + gr.a * 1.7, 0.42 * fine); }                                 // the sponge crust stands proud of the turf
     ao *= 0.45 + 1.0 * ss(0.3, 0.6, f2);
     alb *= 0.72 + 0.28 * ss(0.36, 0.56, fb3(vec3f(p.x * 1.1, p.y * 0.06, p.z * 1.1)));              // streaks running down
-    alb = mix(alb, vec3f(0.33, 0.31, 0.25) * (0.5 + f), 0.5 * ss(0.25, 0.9, i.av.y));                     // shells crowd the collars
+    alb = mix(alb, vec3f(0.36, 0.34, 0.28) * (0.5 + f), 0.6 * ss(0.12, 0.55, i.av.y));                    // a band of mussels at each collar
+    { let st = ss(0.72, 0.93, i.av.y) * ss(0.35, 0.5, fb3(vec3f(p.x * 0.2, p.y * 0.05, p.z * 0.2) + 5.0)); alb = mix(alb, vec3f(0.2, 0.085, 0.04) * (0.6 + 0.9 * f2), 0.85 * st); viv *= 1.0 - st; }      // and the steel of the collar itself, rusty, shows through in places
     alb = mix(alb, vec3f(0.17, 0.09, 0.05) * (0.5 + f), ss(-112.0, -175.0, p.y) * 0.65);              // far down: bare rust
     if (fine > 0.0) { let sp = fb3(p * 7.0 + 2.0); alb = mix(alb, vec3f(0.36, 0.35, 0.3), ss(0.66, 0.7, sp) * 0.45 * near * life); alb *= 1.0 - 0.6 * ss(0.38, 0.3, sp) * fine; }      // specks of shell, small dark pits
   } else if (m < 2.5) {                           // a mound of sponge, a clump of mussels
