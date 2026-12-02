@@ -130,12 +130,12 @@ function meshSquid() {
 // Lanternfish (length 1, head at +z): slim body, big eye, forked tail. Parts: 0 body, 1 fins, 4 eye
 function meshLantern() {
   const M = new Mesh();
-  const prof = sv => { const h = 0.03 + 0.085 * sst(0.08, 0.55, sv); return sv < 0.8 ? h : h * sqrt(max(0, 1 - ((sv - 0.8) / 0.2) ** 2)) ** 0.8; };
-  M.surf(14, 26, true, (u, sv) => { const a = u * 2 * PI, h = prof(sv); return [[cos(a) * h * 0.5, sin(a) * h + 0.012 * sst(0.3, 0.9, sv), -0.5 + sv], sv, 0]; });
+  const prof = sv => { const h = (0.03 + 0.085 * sst(0.08, 0.5, sv)) * (1 - 0.5 * sst(0.62, 1, sv)); return sv < 0.93 ? h : h * sqrt(max(0, 1 - ((sv - 0.93) / 0.07) ** 2)); };
+  M.surf(14, 26, true, (u, sv) => { const a = u * 2 * PI, h = prof(sv); return [[cos(a) * h * 0.5, sin(a) * h + 0.006 * sst(0.3, 0.9, sv), -0.5 + sv], sv, 0]; });
   M.surf(9, 3, false, (u, v) => { const k = (u - 0.5) * 2, L = 0.2 * v * (0.55 + 0.45 * abs(k) ** 1.4); return [[0, k * 0.13 * v + 0.0, -0.49 - L * (1 - 0.3 * abs(k))], v, 1]; });      // forked tail
   fin(M, [0, 0.105, 0.02], [0, 0.55, -0.83], [0, 0.83, 0.55], 0.1, 0.8, 5);      // dorsal
   fin(M, [0, -0.09, -0.12], [0, -0.55, -0.83], [0, -0.83, 0.55], 0.08, 0.7, 4);      // anal
-  for (const sx of [-1, 1]) { fin(M, [sx * 0.045, -0.04, 0.22], [sx * 0.3, -0.2, -0.93], [0, 1, 0], 0.07, 0.6, 3); ellipsoid(M, [sx * 0.042, 0.025, 0.4], [0.012, 0.04, 0.04], 10, 8, 4); }
+  for (const sx of [-1, 1]) { fin(M, [sx * 0.045, -0.04, 0.22], [sx * 0.3, -0.2, -0.93], [0, 1, 0], 0.07, 0.6, 3); ellipsoid(M, [sx * 0.03, 0.018, 0.4], [0.01, 0.03, 0.03], 10, 8, 4); }
   return M.normals();
 }
 // Anglerfish (length 1, head at +z): fat dark body, a huge gaping mouth (lower jaw jutting forward) ringed with long fangs,
