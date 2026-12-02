@@ -130,10 +130,12 @@ function meshSquid() {
 // Lanternfish (length 1, head at +z): slim body, big eye, forked tail. Parts: 0 body, 1 fins, 4 eye
 function meshLantern() {
   const M = new Mesh();
-  M.surf(12, 20, true, (u, s) => { const a = u * 2 * PI, r0 = 0.1 * sin(PI * min(1, 0.72 ** 0.75)), r = s < 0.72 ? 0.1 * sin(PI * s ** 0.75) * (s < 0.1 ? 0.6 + 4 * s : 1) : r0 * sqrt(max(0, 1 - ((s - 0.72) / 0.28) ** 2)); return [[cos(a) * r * 0.55, sin(a) * r, -0.5 + s], s, 0]; });
-  M.tri([0, 0, -0.46], [0, 0.11, -0.66], [0, 0, -0.55], 1); M.tri([0, 0, -0.46], [0, -0.11, -0.66], [0, 0, -0.55], 1);
-  M.tri([0, 0.095, -0.05], [0, 0.17, -0.18], [0, 0.09, -0.25], 1);
-  for (const sx of [-1, 1]) ellipsoid(M, [sx * 0.042, 0.02, 0.36], [0.016, 0.055, 0.055], 8, 6, 4);
+  const prof = sv => { const h = 0.03 + 0.085 * sst(0.08, 0.55, sv); return sv < 0.8 ? h : h * sqrt(max(0, 1 - ((sv - 0.8) / 0.2) ** 2)) ** 0.8; };
+  M.surf(14, 26, true, (u, sv) => { const a = u * 2 * PI, h = prof(sv); return [[cos(a) * h * 0.5, sin(a) * h + 0.012 * sst(0.3, 0.9, sv), -0.5 + sv], sv, 0]; });
+  M.surf(9, 3, false, (u, v) => { const k = (u - 0.5) * 2, L = 0.2 * v * (0.55 + 0.45 * abs(k) ** 1.4); return [[0, k * 0.13 * v + 0.0, -0.49 - L * (1 - 0.3 * abs(k))], v, 1]; });      // forked tail
+  fin(M, [0, 0.105, 0.02], [0, 0.55, -0.83], [0, 0.83, 0.55], 0.1, 0.8, 5);      // dorsal
+  fin(M, [0, -0.09, -0.12], [0, -0.55, -0.83], [0, -0.83, 0.55], 0.08, 0.7, 4);      // anal
+  for (const sx of [-1, 1]) { fin(M, [sx * 0.045, -0.04, 0.22], [sx * 0.3, -0.2, -0.93], [0, 1, 0], 0.07, 0.6, 3); ellipsoid(M, [sx * 0.042, 0.025, 0.4], [0.012, 0.04, 0.04], 10, 8, 4); }
   return M.normals();
 }
 // Anglerfish (length 1, head at +z): fat dark body, a huge gaping mouth (lower jaw jutting forward) ringed with long fangs,
@@ -152,12 +154,12 @@ function meshAngler() {
   fin(M, [0, 0, -0.4], [0, 0, -1], [0, 1, 0], 0.26, 1.5, 7);
   fin(M, [0, 0.2, -0.18], [0, 0.5, -0.85], [0, 0.85, 0.5], 0.14, 0.9, 4);
   for (const sx of [-1, 1]) { fin(M, [sx * 0.33, -0.08, 0.02], [sx * 0.6, -0.3, -0.75], [0, 1, 0], 0.16, 1.2, 5); ellipsoid(M, [sx * 0.2, 0.17, 0.22], [0.018, 0.02, 0.02], 6, 5, 4); }
-  tube(M, s => [0, 0.36 + 0.18 * sin(s * 2.2), 0.08 + 0.42 * s], s => 0.011 * (1 - 0.4 * s), 5, 14, 5);
-  ellipsoid(M, [0, 0.36 + 0.18 * sin(2.2), 0.5], [0.035, 0.04, 0.035], 10, 8, 6);
+  tube(M, s => [0, 0.3 + 0.36 * sin(s * 2.4), 0.06 + 0.6 * s], s => 0.009 * (1 - 0.5 * s), 5, 18, 5);
+  ellipsoid(M, [0, 0.3 + 0.36 * sin(2.4), 0.66], [0.03, 0.036, 0.03], 10, 8, 6);
   seed = 77;
-  for (let k = 0; k < 22; k++) {      // fangs round the rim, pointing up / down across the gape and a little forward
-    const a = (k + 0.5) / 22 * 2 * PI; if (abs(cos(a)) > 0.93) continue;
-    if (rnd() < 0.2) continue; const b = anglerBody(a + rr(-0.08, 0.08), 0.995), lower = sin(a) < 0, L = rr(0.05, lower ? 0.2 : 0.14) * (0.5 + 0.5 * abs(sin(a))), w = 0.011;
+  for (let k = 0; k < 30; k++) {      // fangs round the rim, pointing up / down across the gape and a little forward
+    const a = (k + 0.5) / 30 * 2 * PI; if (abs(cos(a)) > 0.93) continue;
+    if (rnd() < 0.2) continue; const b = anglerBody(a + rr(-0.08, 0.08), 0.995), lower = sin(a) < 0, L = rr(0.04, lower ? 0.22 : 0.15) * (0.5 + 0.5 * abs(sin(a))), w = 0.006;
     const tip = [b[0] * 0.8, b[1] + (lower ? 1 : -1) * L, b[2] + 0.05 + rr(0, 0.04)], mid = [(b[0] + tip[0]) / 2, (b[1] + tip[1]) / 2, b[2] + 0.04];
     M.tri([b[0] - w, b[1], b[2]], [b[0] + w, b[1], b[2]], tip, 7); M.tri([b[0], b[1], b[2] - w], [b[0], b[1], b[2] + w], tip, 7); void mid;
   }
@@ -187,7 +189,7 @@ const lantC = t => { const a = (t - 61) * 0.1; return [6 + 9 * sin(a), -40.6 + 0
 const ANG = [{ p: [7, hgt(7, 3) + 1.5, 3], s: 1.0, ph: 0, yaw: -2.1, wob: 0.12 }, { p: [-36, hgt(-36, 52) + 2.5, 52], s: 0.5, ph: 3, yaw: 1 }];
 const angPos = (A, t) => [A.p[0] + 0.5 * sin(t * 0.15 + A.ph), A.p[1] + 0.25 * sin(t * 0.4 + A.ph), A.p[2] + 0.4 * cos(t * 0.12 + A.ph)];
 const angYaw = (A, t) => A.yaw + (A.wob ?? 0.35) * sin(t * 0.07 + A.ph);
-const lurePos = (A, t) => { const p = angPos(A, t), yaw = angYaw(A, t), d = 0.5 * A.s, h = (0.36 + 0.18 * sin(2.2)) * A.s; return [p[0] + sin(yaw) * d, p[1] + h, p[2] + cos(yaw) * d]; };
+const lurePos = (A, t) => { const p = angPos(A, t), yaw = angYaw(A, t), d = 0.66 * A.s, h = (0.3 + 0.36 * sin(2.4)) * A.s; return [p[0] + sin(yaw) * d, p[1] + h, p[2] + cos(yaw) * d]; };
 
 // ---------- GPU ----------
 const COMMON = /*wgsl*/`
@@ -257,10 +259,11 @@ fn dots(c: vec2f, dens: f32, t: f32, sd: f32) -> f32 {      // photophores: a sc
     e *= i.misc.x * vec3f(0.75, 0.85, 1.1) * (0.35 + 0.65 * smoothstep(1.0, 4.0, dist));
   } else if (k < 3.5) {       // lanternfish: dark silver body, rows of photophores along the belly
     let ang = atan2(i.lp.x / 0.55, -i.lp.y);      // 0 on the belly, +-pi on the back
-    c = vec3f(0.16, 0.18, 0.2) * (L + 0.003) * (1.0 + 3.0 * pow(1.0 - abs(dot(n, v)), 2.0));
-    if (part < 0.5) { let row = exp(-pow((abs(ang) - 0.3) * 16.0, 2.0)) + exp(-pow((abs(ang) - 0.75) * 16.0, 2.0)) * 0.8;
-      e += GLOW * 5.0 * row * pow(0.5 + 0.5 * cos(i.uv.x * 90.0), 24.0) * smoothstep(0.08, 0.2, i.uv.x) * smoothstep(0.95, 0.75, i.uv.x); }
-    if (part > 3.5) { c = vec3f(0.01); e = GLOW * 0.25 * pow(1.0 - abs(dot(n, v)), 3.0); }
+    c = mix(vec3f(0.11, 0.13, 0.15), vec3f(0.025, 0.03, 0.04), smoothstep(-0.02, 0.07, i.lp.y)) * (L + 0.003) * (1.0 + 2.0 * pow(1.0 - abs(dot(n, v)), 2.0));
+    if (part > 0.5 && part < 1.5) { c *= 0.35; }
+    if (part < 0.5) { let row = exp(-pow((abs(ang) - 0.45) * 22.0, 2.0)) + exp(-pow((abs(ang) - 0.95) * 22.0, 2.0)) * 0.7;
+      e += mix(GLOW, WHITE, 0.3) * 4.0 * row * pow(0.5 + 0.5 * cos(i.uv.x * 110.0), 30.0) * smoothstep(0.08, 0.2, i.uv.x) * smoothstep(0.95, 0.75, i.uv.x); }
+    if (part > 3.5) { let fr = 1.0 - abs(dot(n, v)); c = vec3f(0.004); e = vec3f(0.5, 0.62, 0.7) * smoothstep(0.5, 0.7, fr) * (lum(L) * 4.0 + 0.3); }
     e += GLOW * 0.1 * pow(1.0 - abs(dot(n, v)), 2.0);
     e *= i.misc.x;
   } else {       // anglerfish: near-black velvet, seen only in its own lure's light
@@ -293,7 +296,7 @@ fn dots(c: vec2f, dens: f32, t: f32, sd: f32) -> f32 {      // photophores: a sc
     c = GLOW * (0.08 + (0.5 + 1.4 * wave) * bead) * (1.0 - 0.75 * s);
   }
   let tint = mix(vec3f(1.0), vec3f(0.55, 1.25, 1.0), fract(i.misc.z * 7.31));
-  return vec4f(c * tint * i.misc.x * exp(-dist * 0.016), 0.0); }
+  let fog = exp(-dist * 0.024); return vec4f(mix(vec3f(lum(c * tint)) * vec3f(0.3, 0.75, 1.2), c * tint, fog) * i.misc.x * (0.25 + 0.75 * fog) * exp(-dist * 0.008), 0.0); }
 
 @vertex fn vsBg(@builtin(vertex_index) vi: u32) -> @builtin(position) vec4f { let p = vec2f(f32(vi & 1u) * 4.0 - 1.0, f32(vi >> 1u) * 4.0 - 1.0); return vec4f(p, 1.0, 1.0); }
 @fragment fn fsBg(@builtin(position) fc: vec4f) -> @location(0) vec4f {
@@ -315,9 +318,13 @@ fn billboard(p: vec3f, size: f32, b: f32, col: vec3f, vi: u32) -> PO {
   let cl = smoothstep(0.5, 0.85, tn(p * 0.06 + vec3f(0.0, t * 0.012, 0.0)));
   let tw = pow(0.5 + 0.5 * sin(t * (0.4 + 2.2 * r.w) + r.w * 90.0), 12.0);
   var near = 0.0; for (var i = 0; i < 8; i++) { let l = u.L[i]; let d = l.xyz - p; near += abs(l.w) / (1.0 + dot(d, d) * 0.6); }
-  let b = (0.004 + 0.12 * cl + 1.0 * tw * (0.04 + cl) + 0.5 * near) * smoothstep(1.5, 4.0, dist) * smoothstep(B * 0.5, B * 0.32, dist) * exp(-dist * 0.06);
-  let col = mix(GLOW, WHITE, step(0.86, fract(r.w * 13.7)) * 0.7);
-  return billboard(p, 0.03, b, col, vi); }
+  let spark = step(0.8, fract(r.w * 7.31));       // one in five is a living spark, the rest is marine snow
+  let fade = smoothstep(1.5, 4.0, dist) * smoothstep(B * 0.5, B * 0.32, dist);
+  let bs = spark * (0.003 + 0.08 * cl + 0.9 * tw * (0.03 + cl) + 0.4 * near) * exp(-dist * 0.09);
+  let bn = (1.0 - spark) * (0.0015 + 0.35 * near) * exp(-dist * 0.12);
+  let col = mix(vec3f(0.42, 0.52, 0.62), mix(GLOW, WHITE, step(0.86, fract(r.w * 13.7)) * 0.7), spark);
+  let sz = mix(0.025, 0.09, pow(fract(r.w * 3.7), 3.0)) * mix(1.0, 0.5, spark);
+  return billboard(p, sz, (bs + bn * 0.4) * fade, col, vi); }
 fn nearL(p: vec3f) -> f32 { var n = 0.0; for (var i = 0; i < 8; i++) { let l = u.L[i]; let d = l.xyz - p; n += abs(l.w) / (1.0 + dot(d, d) * 0.5); } return n; }
 @vertex fn vsRiver(@builtin(vertex_index) vi: u32, @location(0) r: vec4f) -> PO {
   let t = u.cam.w; let s = fract(r.x + t * 0.0035); let f = s * 63.0; let k = min(u32(f), 62u);
@@ -415,7 +422,7 @@ function frameData(t) {
   const jStart = {};
   for (const m of ['jellyA', 'jellyB']) { jStart[m] = [o, jOrder[m].length]; for (const J of jOrder[m]) { const p = jelPos(J, t), a = J.ph * 3; inst(p, J.s, [sin(a), 0, cos(a)], J.ph, J.g, 1, J.ph); lights.push([p[0], p[1] - J.s * 0.3, p[2], (J.hero ? 1 + 1.5 * (1 - sst(14, 22, t)) : 1) * J.g * J.s * 1.6 * (0.85 + 0.3 * (0.5 + 0.5 * sin(t * 1.25 + J.ph)) ** 4)]); } }
   const sq0 = o, c0 = squidC(t);
-  for (const S of SQ) { const c = squidC(t - S.lag), c2 = squidC(t - S.lag + 0.1), wob = [0.3 * sin(t * 0.7 + S.ph), 0.2 * sin(t * 0.9 + S.ph * 2), 0.3 * cos(t * 0.6 + S.ph)], p = [c[0] + S.o[0] + wob[0], c[1] + S.o[1] + wob[1], c[2] + S.o[2] + wob[2]], d = vnorm(sub(c2, c)); d[0] += 0.25 * sin(t * 0.5 + S.ph * 3); d[1] = clamp(d[1] + 0.2 * sin(t * 0.4 + S.ph * 5), -0.5, 0.5); d[2] += 0.25 * cos(t * 0.45 + S.ph * 2); inst(p, S.s, vnorm(d), S.ph, 1, 2, S.ph * 7); }
+  for (const S of SQ) { const c = squidC(t - S.lag), c2 = squidC(t - S.lag + 0.1), wob = [0.3 * sin(t * 0.7 + S.ph), 0.2 * sin(t * 0.9 + S.ph * 2), 0.3 * cos(t * 0.6 + S.ph)], p = [c[0] + S.o[0] + wob[0], c[1] + S.o[1] + wob[1], c[2] + S.o[2] + wob[2]], d = vnorm(sub(c2, c)); d[0] += 0.08 * sin(t * 0.5 + S.ph * 3); d[1] = clamp(d[1] + 0.08 * sin(t * 0.4 + S.ph * 5), -0.3, 0.3); d[2] += 0.08 * cos(t * 0.45 + S.ph * 2); inst(p, S.s, vnorm(d), S.ph, 1, 2, S.ph * 7); }
   lights.push([c0[0], c0[1], c0[2], 3.0]);
   const lf0 = o, l0 = lantC(t);
   for (const F of LF) { const c = lantC(t - F.lag * 0.4), c2 = lantC(t - F.lag * 0.4 + 0.1), an = t * 0.3 + F.ph, p = [c[0] + F.o[0] + 0.3 * sin(an), c[1] + F.o[1] + 0.15 * sin(an * 1.3), c[2] + F.o[2] + 0.3 * cos(an)], d = vnorm(sub(c2, c)); inst(p, F.s, d, F.ph, 1, 3, F.ph); }
