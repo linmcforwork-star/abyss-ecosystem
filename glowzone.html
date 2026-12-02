@@ -143,8 +143,8 @@ function meshLantern() {
 // Parts: 0 body, 1 fins, 4 eye, 5 stalk, 6 lure, 7 teeth, 8 mouth inside
 function anglerBody(a, s) {
   const ca = cos(a), sa = sin(a), g = s ** 1.5, r = 0.42 * sin(PI * min(g, 0.5)) * (1 - 0.25 * sst(0.8, 1, s)) * (1 + 0.12 * sst(0.5, 0.9, s) * max(0, -sa));
-  const f = sst(0.78, 1, s), z = (-0.5 + s) * 0.85 - 0.14 * f * max(0, sa) + 0.07 * f * max(0, -sa);
-  return [ca * r * 0.88 * (1 + 0.32 * f), sa * r * (sa < 0 ? 1.05 : 0.92) * (1 - 0.3 * f) + 0.05 * f * (sa < 0 ? -1 : 0.4), z];
+  const f = sst(0.78, 1, s), z = (-0.5 + s) * 0.85 - 0.14 * f * max(0, sa) + 0.15 * f * max(0, -sa);
+  return [ca * r * 0.66 * (1 + 0.4 * f), sa * r * (sa < 0 ? 1.12 : 0.92) * (1 - 0.25 * f) + 0.05 * f * (sa < 0 ? -1 : 0.4), z];
 }
 const fin = (M, base, dir, side, len, spread, n) => M.surf(n, 3, false, (u, v) => { const a = (u - 0.5) * spread, L = len * v * (0.8 + 0.2 * cos(u * PI * 6)); return [[base[0] + (dir[0] * cos(a) + side[0] * sin(a)) * L + 0.02 * sin(u * 9) * v, base[1] + (dir[1] * cos(a) + side[1] * sin(a)) * L, base[2] + (dir[2] * cos(a) + side[2] * sin(a)) * L], v, 1]; });
 function meshAngler() {
@@ -153,7 +153,7 @@ function meshAngler() {
   M.surf(22, 4, true, (u, v) => { const p = anglerBody(u * 2 * PI, 1), k = 1 - v; return [[p[0] * k, p[1] * k - 0.02 * v, p[2] - 0.3 * v], v, 8]; });      // the dark inside of the mouth
   fin(M, [0, 0, -0.4], [0, 0, -1], [0, 1, 0], 0.26, 1.5, 7);
   fin(M, [0, 0.2, -0.18], [0, 0.5, -0.85], [0, 0.85, 0.5], 0.14, 0.9, 4);
-  for (const sx of [-1, 1]) { fin(M, [sx * 0.33, -0.08, 0.02], [sx * 0.6, -0.3, -0.75], [0, 1, 0], 0.16, 1.2, 5); ellipsoid(M, [sx * 0.2, 0.17, 0.22], [0.018, 0.02, 0.02], 6, 5, 4); }
+  for (const sx of [-1, 1]) { fin(M, [sx * 0.25, -0.08, 0.02], [sx * 0.6, -0.3, -0.75], [0, 1, 0], 0.16, 1.2, 5); ellipsoid(M, [sx * 0.155, 0.17, 0.22], [0.022, 0.025, 0.025], 8, 6, 4); }
   tube(M, s => [0, 0.3 + 0.36 * sin(s * 2.4), 0.06 + 0.6 * s], s => 0.009 * (1 - 0.5 * s), 5, 18, 5);
   ellipsoid(M, [0, 0.3 + 0.36 * sin(2.4), 0.66], [0.03, 0.036, 0.03], 10, 8, 6);
   seed = 77;
@@ -267,10 +267,10 @@ fn dots(c: vec2f, dens: f32, t: f32, sd: f32) -> f32 {      // photophores: a sc
     e += GLOW * 0.1 * pow(1.0 - abs(dot(n, v)), 2.0);
     e *= i.misc.x;
   } else {       // anglerfish: near-black velvet, seen only in its own lure's light
-    c = vec3f(0.018, 0.018, 0.024) * (L + 0.002) + vec3f(0.06, 0.08, 0.1) * pow(1.0 - abs(dot(n, v)), 3.0) * lum(L);
+    c = vec3f(0.04, 0.032, 0.03) * (L + 0.002) + vec3f(0.06, 0.08, 0.1) * pow(1.0 - abs(dot(n, v)), 3.0) * lum(L);
     if (part > 7.5) { c = vec3f(0.0025, 0.0012, 0.0012) * (L + 0.002); }
     if (part > 7.5) { } else if (part > 6.5) { c = vec3f(0.85, 0.82, 0.75) * (L * 1.3 + 0.002); }
-    else if (part > 5.5) { e += vec3f(1.0, 0.8, 0.55) * 7.0 * (0.8 + 0.2 * sin(t * 2.0)); }
+    else if (part > 5.5) { e += vec3f(1.0, 0.68, 0.3) * 7.0 * (0.8 + 0.2 * sin(t * 2.0)); }
     else if (part > 4.5) { c = vec3f(0.1, 0.09, 0.08) * (L + 0.003); }
     else if (part > 3.5) { c = vec3f(0.02); e += vec3f(0.3, 0.5, 0.6) * pow(1.0 - abs(dot(n, v)), 2.0) * lum(L) * 2.0; }
   }
@@ -427,7 +427,7 @@ function frameData(t) {
   const lf0 = o, l0 = lantC(t);
   for (const F of LF) { const c = lantC(t - F.lag * 0.4), c2 = lantC(t - F.lag * 0.4 + 0.1), an = t * 0.3 + F.ph, p = [c[0] + F.o[0] + 0.3 * sin(an), c[1] + F.o[1] + 0.15 * sin(an * 1.3), c[2] + F.o[2] + 0.3 * cos(an)], d = vnorm(sub(c2, c)); inst(p, F.s, d, F.ph, 1, 3, F.ph); }
   const an0 = o;
-  for (const Ag of ANG) { const p = angPos(Ag, t), yaw = angYaw(Ag, t); inst(p, Ag.s, [sin(yaw), 0, cos(yaw)], Ag.ph, 1, 4, Ag.ph); const lp = lurePos(Ag, t); lights.push([lp[0], lp[1], lp[2], -1.8]); }
+  for (const Ag of ANG) { const p = angPos(Ag, t), yaw = angYaw(Ag, t); inst(p, Ag.s, [sin(yaw), 0, cos(yaw)], Ag.ph, 1, 4, Ag.ph); const lp = lurePos(Ag, t); lights.push([lp[0], lp[1], lp[2], -1.3]); }
   const rg = free ? 1 : 0.18 + 0.82 * sst(36, 50, t); for (let k = 2; k < RIVN; k += 6) lights.push([RIV[k][0], RIV[k][1] + 1, RIV[k][2], 0.7 * rg]);
   const cp = cam.p; lights.sort((a, b) => (hypot(a[0] - cp[0], a[1] - cp[1], a[2] - cp[2]) / sqrt(abs(a[3]))) - (hypot(b[0] - cp[0], b[1] - cp[1], b[2] - cp[2]) / sqrt(abs(b[3]))));
   for (let k = 0; k < 32; k++) UD.set(lights[k] || [0, 0, 0, 0], 40 + k * 4);
