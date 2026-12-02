@@ -558,10 +558,10 @@ function makeWorld(D, T, flyPts, POSES) {
       near(1).slice(0, 5).forEach((a) => onTop(a, 0.14, 0.15, 9, 2));
       near(1).slice(0, 6).forEach((a, j) => onTop(a, 0.34, 0.13, 8, 1 + (j % 2))); // (further out than the crabs, so they never overlap)
       near(2).filter((a, j) => j % 4 === 0).forEach((a) => onTop(a, 0.05, 0.26, 8, 1));
-      // blue sea stars (kind 10) on the arch's stones, on the faces the visitor sees: singly, at uneven heights, on bare rock
+      // red sea stars (kind 10) on the arch's stones, on the faces the visitor sees: singly, at uneven heights, on bare rock
       // between the anemone clumps (cluster() keeps them off everything already placed); each gets its own turn (the colour slot)
       const rockface = seen((k) => wall(k) || foot(k));
-      for (const [dz, dy, s] of [[9.5, 3, 2.1], [8.3, 5.6, 1.5], [7, 1.3, 1.8], [-6.5, 2.6, 1.7], [12, 2, 1.5]]) cluster(1, 10, rr(0, 5), s, s, rockface, 1.3, [hx + 1.5, fl + dy, hz + dz]);
+      for (const [dz, dy, s] of [[9.5, 3, 1.5], [8.3, 5.6, 1.1], [7, 1.3, 1.3], [-9.2, 4.4, 1.25], [12, 2, 1.1]]) cluster(1, 10, rr(0, 5), s, s, rockface, 1.3, [hx + 1.5, fl + dy, hz + dz]);
     });
     // two more anemone spots the owner picked (daylight, no clearing): the big ring arch between 4 and D/E on the map, and
     // the small tunnel near 7E; magnificent clumps on the rock, bubble-tips at the feet and in the tunnel mouths

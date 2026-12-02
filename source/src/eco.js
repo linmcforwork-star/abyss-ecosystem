@@ -49,8 +49,8 @@ ANSP[8] = { zh: '短腕岩虾（海葵虾）', la: 'Ancylocaris brevicarpalis', 
   facts: ['身体几乎透明，背上和尾扇上有镶橙边的白斑，腿上是一圈圈紫蓝色的环纹。', '住在地毯海葵、奶嘴海葵这些大海葵的触手之间，不会被蜇。', '真身只有 2–3 厘米，这里放大了几倍，好让你看得见。'] };
 ANSP[9] = { zh: '斑点瓷蟹', la: 'Neopetrolisthes maculatus', short: '瓷蟹',
   facts: ['白色扁平的身子和一对大螯上，布满红褐色的小斑点，像一只瓷器。', '它不用螯捉吃的，而是挥动嘴边两把羽毛似的小扇子，从水里滤食浮游生物。', '常常一对住在一只地毯海葵上，靠海葵的刺保护自己。甲壳只有 2 厘米左右，这里放大了。'] };
-ANSP[10] = { zh: '蓝指海星', la: 'Linckia laevigata', short: '蓝指海星', doing: '趴在礁石上，慢慢刮食石头表面的藻膜',
-  facts: ['通体宝蓝色，五条腕又圆又长，像五根手指，所以叫"蓝指海星"。', '白天就大大方方趴在礁石上晒太阳，慢慢刮食石头表面的藻膜。', '断掉的一条腕可以重新长成一只完整的海星。真实大小约 30 厘米。'] };
+ANSP[10] = { zh: '红海星', la: 'Fromia milleporella', short: '红海星', doing: '趴在礁石上慢慢爬，刮食石头表面的藻膜和海绵',
+  facts: ['橙红色的身体上撒着许多小黑点，那是它呼吸用的小孔。', '腕的下面长着成排的小管足，靠它们一点一点往前挪，一分钟只能走几厘米。', '断掉的腕可以重新长出来。真实大小约 10–13 厘米，这里放大了一些，方便你找到它。'] };
 // the corals and sponges (by mesh, see world.js): no animal state, shown on the card when aimed at
 const CORSP = {};
 CORSP[4] = CORSP[9] = { zh: '桶状海绵', la: 'Xestospongia testudinaria', size: '真实高度：常见 0.5–1.5 米，最大可近 2 米',

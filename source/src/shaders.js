@@ -931,12 +931,10 @@ fn spots(p: vec2f, sc: f32, r: f32) -> f32 { let q = p * sc; let c = floor(q); l
   let hsh = select(fract(sin(dot(i.a.xz, vec2f(12.9898, 78.233))) * 43758.55), fract(i.b.x * 7.31 + .17), crit);
   var yaw = select(hsh * 6.2832, -fract(i.b.x) * 6.2832, crit);
   if (crit && kind < 8.5) { yaw += .42 * sin(t * 7. + hsh * 20.) * (1. - ss(.0, .2, cl)); } // the shrimp's side-to-side "dance" (stops while it walks)
-  if (kind > 9.5) { // the sea star: it turns and creeps very slowly over the rock, and each arm curls and lifts its tip on its own, feeling about
-    yaw += .5 * sin(t * .07 + hsh * 9.);
+  if (kind > 9.5) { // the sea star: it stays where it fits the rock (moving a stiff shape over rough rock would bury its arms); each arm curls and lifts its tip on its own, feeling about
     let arm = round((-i.n.w - .7) * 25.); let r = length(l.xz); let f = ss(.04, .16, r) * step(arm, 4.5); let ph = arm * 2.4 + hsh * 20.;
     let ang = f * (.32 * sin(t * .23 + ph * 1.7) + .12 * sin(t * .61 + ph)); let c2 = cos(ang); let s2 = sin(ang);
     l = vec3f(l.x * c2 - l.z * s2, l.y + f * f * .028 * max(0., sin(t * .4 + ph)), l.x * s2 + l.z * c2);
-    l.x += .07 * sin(t * .09 + hsh * 6.3);
   }
   let cs = cos(yaw); let sn = sin(yaw);
   if (crit && kind < 9.5) { // poses: legs step while walking, the crab's claws thrust when shoving, the shrimp's claw-legs peck at the tentacles
@@ -1169,22 +1167,21 @@ fn critHash(c: vec2f) -> f32 { return fract(sin(dot(c, vec2f(127.1, 311.7))) * 4
     if (abs(tg + .6) < .02) { alb = vec3f(.82, .76, .7); glass = .5; }
     if (abs(tg + .4) < .02) { alb = vec3f(.1, .05, .03); }
   } else {
-    // blue sea star (Linckia laevigata): an even, strong blue, a little paler and greyer in soft blotches, the skin finely
-    // grained with darker pores; nothing else, the plain colour is how it is known
-    // matte skin, royal blue, covered with fine round granules (paler on top, dark between); a little darker and greyer in
-    // soft patches; dark low on the sides where it presses on the rock
-    let q = p * 40.; let bl = sin(q.x + sin(q.z * 1.3) * 1.6) * sin(q.z * 1.1 + sin(q.x * .9) * 1.4);
-    alb = mix(vec3f(.012, .085, .55), vec3f(.03, .17, .78), ss(-.5, .8, bl));
-    var gn = vec3f(0.); var gr = 0.;
-    for (var g3 = 0; g3 < 2; g3++) { let sc = 520. + 260. * f32(g3); let pp = p * sc + f32(g3) * 3.7; let c3 = floor(pp); let f3 = fract(pp) - .5;
-      let h3 = vec3f(critHash(c3.xz + c3.y * 13.), critHash(c3.zy + c3.x * 7.), critHash(c3.xy + c3.z * 5.)) - .5; let d3 = f3 - h3 * .5; let k3 = ss(.5, .1, length(d3));
-      gn -= d3 * k3 * (1.6 - .6 * f32(g3)); gr = max(gr, k3); }
-    let gk = ss(9., 2.5, length(g.cam.xyz - i.wp)); // (the grain fades with distance: no sparkle)
-    n = normalize(n + gn * .9 * gk); alb *= mix(1., .62 + .55 * gr, gk);
-    alb *= .42 + .58 * ss(.0, .02, p.y);
+    // red sea star (Fromia milleporella): matte orange-red skin of small plates, a little paler toward the arm edges and
+    // tips, sprinkled with small black pores (denser along the arms' middle); dark low on the sides where it presses on the rock
+    let q = p * 30.; let bl = sin(q.x + sin(q.z * 1.3) * 1.6) * sin(q.z * 1.1 + sin(q.x * .9) * 1.4);
+    alb = mix(vec3f(.62, .075, .02), vec3f(.85, .19, .035), ss(-.6, .8, bl));
+    let gk = ss(9., 2.5, length(g.cam.xyz - i.wp)); // (the fine detail fades with distance: no sparkle)
+    { let pp = p.xz * 330.; let c3 = floor(pp); let f3 = fract(pp) - .5; let h3 = vec2f(critHash(c3), critHash(c3 + 19.)) - .5; let d3 = f3 - h3 * .45; // the plates: low round bumps
+      let k3 = ss(.55, .1, length(d3)); n = normalize(n + vec3f(-d3.x, 0., -d3.y) * k3 * .7 * gk); alb *= mix(1., .78 + .3 * k3, gk); }
+    { let pp = p.xz * 115.; let c3 = floor(pp); let f3 = fract(pp) - .5; let h3 = vec2f(critHash(c3 + 3.), critHash(c3 + 41.)); // the black pores
+      let dot3 = ss(.2, .11, length(f3 - (h3 - .5) * .5)) * step(.42, critHash(c3 + 77.)); alb = mix(alb, vec3f(.035, .012, .01), dot3 * mix(.75, 1., gk)); }
+    alb *= .4 + .6 * ss(.0, .024, p.y);
     glass = .04;
   }
-  let E = sunE(i.wp.y, z) * i.lt; let nv = sat(dot(n, V)); let fr = pow(1. - nv, 3.);
+  var E = sunE(i.wp.y, z) * i.lt; let nv = sat(dot(n, V)); let fr = pow(1. - nv, 3.);
+  if (kind > 9.5) { E = mix(E, vec3f(dot(E, vec3f(.3, .59, .11))) * vec3f(1.25, 1., .85), .75); } // the sea star keeps its red at depth (as the clownfish keep their orange)
+
   var c = alb * (E * (.35 + .65 * sat(dot(n, L))) + amb(i.wp, n, vv.g, z) * .8);
   c += (E * .3 + amb(i.wp, n, vv.g, z) * .6) * fr * glass * vec3f(.8, .9, 1.);         // a glass body shows mostly its edges
   c += E * pow(sat(dot(n, normalize(V + L))), 50.) * (.25 + .6 * glass) * (1. - nite());
@@ -1197,7 +1194,7 @@ fn critHash(c: vec2f) -> f32 { return fract(sin(dot(c, vec2f(127.1, 311.7))) * 4
     let rim = fr * vec3f(.7, .8, 1.) * (glass * .5 + .12);  // glass edges (and a faint cool edge on the crab's shell)
     let blue = vec3f(.2, .26, 1.) * sat((ndl + .6) / 1.6) * (1. - key) * .12 * (1. - .7 * glass);
     let warm = select(vec3f(1.), vec3f(1.25, 1., .78), kind > 8.5);   // the crab keeps its warm cream and red dots under the blue light
-    let star = f32(kind > 9.5); // the sea star: no wet white highlight (it would wash the blue out), and dark outside the torch like the rock it sits on
+    let star = f32(kind > 9.5); // the sea star: no wet white highlight (its skin is matte), and dark outside the torch like the rock it sits on
     c += (body * warm * (1. + .5 * star) + (sp + rim) * (1. - star) + blue * (1. - star)) * (.35 - .29 * star + tI) * nite();
   }
   { c = max(c, vec3f(0.)); let mx = max(c.r, max(c.g, c.b)); c *= mix(1. / (1. + 2. * max(mx - .3, 0.)), 1. / (1. + .8 * max(mx - .5, 0.)), nite()); }

@@ -58,9 +58,8 @@ Real photos on the cards are from Wikimedia Commons, used under their licences, 
 | co_brain | [Coral cerebro (Platygyra daedalea), parque nacional Ras Muhammad, Egipto, 2022-03-26, DD 80.jpg](https://commons.wikimedia.org/wiki/File:Coral_cerebro_%28Platygyra_daedalea%29,_parque_nacional_Ras_Muhammad,_Egipto,_2022-03-26,_DD_80.jpg) | Diego Delso | CC BY-SA 4.0 |
 | co_table | [Coral (Acropora hyacinthus), parque nacional Ras Muhammad, Egipto, 2022-03-26, DD 88.jpg](https://commons.wikimedia.org/wiki/File:Coral_%28Acropora_hyacinthus%29,_parque_nacional_Ras_Muhammad,_Egipto,_2022-03-26,_DD_88.jpg) | Diego Delso | CC BY-SA 4.0 |
 
-## Blue sea star (蓝指海星) *Linckia laevigata* (kind 10, added 2026-12-01)
-- Looks: small central disc, five long arms round in section, almost the same width to the end, blunt rounded tips ("fingers"); arms often uneven in length and bent. Even strong blue (royal to azure), sometimes paler blotches; fine granular skin. Underside paler.
-- Size: about 30 cm across (to 40 cm). In the game scale 0.9-2.1 of that, slightly enlarged so it reads from a few metres.
-- Habitat: shallow Indo-Pacific reefs, lies in the open on rock and coral rubble by day; grazes algal film. Does not visibly move at viewing speed.
-- Signature for recognition: plain blue five-fingered star on bare rock.
-- Photo source: Wikimedia Commons, Diego Delso, CC BY-SA 4.0 (Anilao, Philippines, 2023).
+## Red sea star (红海星) *Fromia milleporella* (kind 10, 2026-12-02; replaced the blue Linckia the owner rejected)
+- Why this one: it is the starfish ordinary people picture (orange-red, five tapering arms), common on Indo-Pacific reef rock.
+- Looks: flat body, disc flowing into arms broad at the base and tapering to a small round tip; matte plated skin; scattered small black pores. Real size 10-13 cm (shown 33-45 cm so it can be found).
+- Does: creeps very slowly on tube feet, grazing films and sponges; arms curl a little.
+- Reference photos (iNaturalist open data, CC BY / CC0): /mnt/project-files/coral-window/refs/echinoderms/c2_1..3.jpg, credits in CREDITS.md there.

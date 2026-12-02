@@ -1379,12 +1379,10 @@ fn spots(p: vec2f, sc: f32, r: f32) -> f32 { let q = p * sc; let c = floor(q); l
   let hsh = select(fract(sin(dot(i.a.xz, vec2f(12.9898, 78.233))) * 43758.55), fract(i.b.x * 7.31 + .17), crit);
   var yaw = select(hsh * 6.2832, -fract(i.b.x) * 6.2832, crit);
   if (crit && kind < 8.5) { yaw += .42 * sin(t * 7. + hsh * 20.) * (1. - ss(.0, .2, cl)); } // the shrimp's side-to-side "dance" (stops while it walks)
-  if (kind > 9.5) { // the sea star: it turns and creeps very slowly over the rock, and each arm curls and lifts its tip on its own, feeling about
-    yaw += .5 * sin(t * .07 + hsh * 9.);
+  if (kind > 9.5) { // the sea star: it stays where it fits the rock (moving a stiff shape over rough rock would bury its arms); each arm curls and lifts its tip on its own, feeling about
     let arm = round((-i.n.w - .7) * 25.); let r = length(l.xz); let f = ss(.04, .16, r) * step(arm, 4.5); let ph = arm * 2.4 + hsh * 20.;
     let ang = f * (.32 * sin(t * .23 + ph * 1.7) + .12 * sin(t * .61 + ph)); let c2 = cos(ang); let s2 = sin(ang);
     l = vec3f(l.x * c2 - l.z * s2, l.y + f * f * .028 * max(0., sin(t * .4 + ph)), l.x * s2 + l.z * c2);
-    l.x += .07 * sin(t * .09 + hsh * 6.3);
   }
   let cs = cos(yaw); let sn = sin(yaw);
   if (crit && kind < 9.5) { // poses: legs step while walking, the crab's claws thrust when shoving, the shrimp's claw-legs peck at the tentacles
@@ -1617,22 +1615,21 @@ fn critHash(c: vec2f) -> f32 { return fract(sin(dot(c, vec2f(127.1, 311.7))) * 4
     if (abs(tg + .6) < .02) { alb = vec3f(.82, .76, .7); glass = .5; }
     if (abs(tg + .4) < .02) { alb = vec3f(.1, .05, .03); }
   } else {
-    // blue sea star (Linckia laevigata): an even, strong blue, a little paler and greyer in soft blotches, the skin finely
-    // grained with darker pores; nothing else, the plain colour is how it is known
-    // matte skin, royal blue, covered with fine round granules (paler on top, dark between); a little darker and greyer in
-    // soft patches; dark low on the sides where it presses on the rock
-    let q = p * 40.; let bl = sin(q.x + sin(q.z * 1.3) * 1.6) * sin(q.z * 1.1 + sin(q.x * .9) * 1.4);
-    alb = mix(vec3f(.012, .085, .55), vec3f(.03, .17, .78), ss(-.5, .8, bl));
-    var gn = vec3f(0.); var gr = 0.;
-    for (var g3 = 0; g3 < 2; g3++) { let sc = 520. + 260. * f32(g3); let pp = p * sc + f32(g3) * 3.7; let c3 = floor(pp); let f3 = fract(pp) - .5;
-      let h3 = vec3f(critHash(c3.xz + c3.y * 13.), critHash(c3.zy + c3.x * 7.), critHash(c3.xy + c3.z * 5.)) - .5; let d3 = f3 - h3 * .5; let k3 = ss(.5, .1, length(d3));
-      gn -= d3 * k3 * (1.6 - .6 * f32(g3)); gr = max(gr, k3); }
-    let gk = ss(9., 2.5, length(g.cam.xyz - i.wp)); // (the grain fades with distance: no sparkle)
-    n = normalize(n + gn * .9 * gk); alb *= mix(1., .62 + .55 * gr, gk);
-    alb *= .42 + .58 * ss(.0, .02, p.y);
+    // red sea star (Fromia milleporella): matte orange-red skin of small plates, a little paler toward the arm edges and
+    // tips, sprinkled with small black pores (denser along the arms' middle); dark low on the sides where it presses on the rock
+    let q = p * 30.; let bl = sin(q.x + sin(q.z * 1.3) * 1.6) * sin(q.z * 1.1 + sin(q.x * .9) * 1.4);
+    alb = mix(vec3f(.62, .075, .02), vec3f(.85, .19, .035), ss(-.6, .8, bl));
+    let gk = ss(9., 2.5, length(g.cam.xyz - i.wp)); // (the fine detail fades with distance: no sparkle)
+    { let pp = p.xz * 330.; let c3 = floor(pp); let f3 = fract(pp) - .5; let h3 = vec2f(critHash(c3), critHash(c3 + 19.)) - .5; let d3 = f3 - h3 * .45; // the plates: low round bumps
+      let k3 = ss(.55, .1, length(d3)); n = normalize(n + vec3f(-d3.x, 0., -d3.y) * k3 * .7 * gk); alb *= mix(1., .78 + .3 * k3, gk); }
+    { let pp = p.xz * 115.; let c3 = floor(pp); let f3 = fract(pp) - .5; let h3 = vec2f(critHash(c3 + 3.), critHash(c3 + 41.)); // the black pores
+      let dot3 = ss(.2, .11, length(f3 - (h3 - .5) * .5)) * step(.42, critHash(c3 + 77.)); alb = mix(alb, vec3f(.035, .012, .01), dot3 * mix(.75, 1., gk)); }
+    alb *= .4 + .6 * ss(.0, .024, p.y);
     glass = .04;
   }
-  let E = sunE(i.wp.y, z) * i.lt; let nv = sat(dot(n, V)); let fr = pow(1. - nv, 3.);
+  var E = sunE(i.wp.y, z) * i.lt; let nv = sat(dot(n, V)); let fr = pow(1. - nv, 3.);
+  if (kind > 9.5) { E = mix(E, vec3f(dot(E, vec3f(.3, .59, .11))) * vec3f(1.25, 1., .85), .75); } // the sea star keeps its red at depth (as the clownfish keep their orange)
+
   var c = alb * (E * (.35 + .65 * sat(dot(n, L))) + amb(i.wp, n, vv.g, z) * .8);
   c += (E * .3 + amb(i.wp, n, vv.g, z) * .6) * fr * glass * vec3f(.8, .9, 1.);         // a glass body shows mostly its edges
   c += E * pow(sat(dot(n, normalize(V + L))), 50.) * (.25 + .6 * glass) * (1. - nite());
@@ -1645,7 +1642,7 @@ fn critHash(c: vec2f) -> f32 { return fract(sin(dot(c, vec2f(127.1, 311.7))) * 4
     let rim = fr * vec3f(.7, .8, 1.) * (glass * .5 + .12);  // glass edges (and a faint cool edge on the crab's shell)
     let blue = vec3f(.2, .26, 1.) * sat((ndl + .6) / 1.6) * (1. - key) * .12 * (1. - .7 * glass);
     let warm = select(vec3f(1.), vec3f(1.25, 1., .78), kind > 8.5);   // the crab keeps its warm cream and red dots under the blue light
-    let star = f32(kind > 9.5); // the sea star: no wet white highlight (it would wash the blue out), and dark outside the torch like the rock it sits on
+    let star = f32(kind > 9.5); // the sea star: no wet white highlight (its skin is matte), and dark outside the torch like the rock it sits on
     c += (body * warm * (1. + .5 * star) + (sp + rim) * (1. - star) + blue * (1. - star)) * (.35 - .29 * star + tI) * nite();
   }
   { c = max(c, vec3f(0.)); let mx = max(c.r, max(c.g, c.b)); c *= mix(1. / (1. + 2. * max(mx - .3, 0.)), 1. / (1. + .8 * max(mx - .5, 0.)), nite()); }
@@ -2428,10 +2425,10 @@ function makeWorld(D, T, flyPts, POSES) {
       near(1).slice(0, 5).forEach((a) => onTop(a, 0.14, 0.15, 9, 2));
       near(1).slice(0, 6).forEach((a, j) => onTop(a, 0.34, 0.13, 8, 1 + (j % 2))); // (further out than the crabs, so they never overlap)
       near(2).filter((a, j) => j % 4 === 0).forEach((a) => onTop(a, 0.05, 0.26, 8, 1));
-      // blue sea stars (kind 10) on the arch's stones, on the faces the visitor sees: singly, at uneven heights, on bare rock
+      // red sea stars (kind 10) on the arch's stones, on the faces the visitor sees: singly, at uneven heights, on bare rock
       // between the anemone clumps (cluster() keeps them off everything already placed); each gets its own turn (the colour slot)
       const rockface = seen((k) => wall(k) || foot(k));
-      for (const [dz, dy, s] of [[9.5, 3, 2.1], [8.3, 5.6, 1.5], [7, 1.3, 1.8], [-6.5, 2.6, 1.7], [12, 2, 1.5]]) cluster(1, 10, rr(0, 5), s, s, rockface, 1.3, [hx + 1.5, fl + dy, hz + dz]);
+      for (const [dz, dy, s] of [[9.5, 3, 1.5], [8.3, 5.6, 1.1], [7, 1.3, 1.3], [-9.2, 4.4, 1.25], [12, 2, 1.1]]) cluster(1, 10, rr(0, 5), s, s, rockface, 1.3, [hx + 1.5, fl + dy, hz + dz]);
     });
     // two more anemone spots the owner picked (daylight, no clearing): the big ring arch between 4 and D/E on the map, and
     // the small tunnel near 7E; magnificent clumps on the rock, bubble-tips at the feet and in the tunnel mouths
@@ -3167,15 +3164,18 @@ function meshAnem(kind, lo) {
       }
     }
   } else if (kind === 10) {
-    // blue sea star (Linckia laevigata; see SPECIES.md): a very small disc and five long, slender, even "fingers": round in
-    // section, almost the same width to the end, blunt at the tip, each lying in a gentle curve of its own on the rock.
-    // Scale 1 = 32 cm across. Tags: arm a = -.7 - .04 a (vsAnem curls each arm on its own), disc -.94; fsCrit paints it
-    const sd = lo ? 0.5 : 1, NS = max(5, Math.round(12 * sd)), NP = lo ? 5 : 11, r0 = 0.021;
-    m.tube([[0, -0.004, 0], [0, 0.008, 0], [0, 0.03, 0], [0, 0.044, 0], [0, 0.048, 0]], (k) => 0.036 * [1.05, 1.05, 0.9, 0.5, 0.05][k], NS, false, () => -0.94);
-    for (let a = 0; a < 5; a++) { const an = a * TAU / 5 + rr(-0.1, 0.1), L = rr(0.15, 0.165), b1 = rr(-0.3, 0.3), b2 = rr(-0.25, 0.25), pts = [], j0 = m.p.length / 3;
-      for (let k = 0; k < NP; k++) { const t = k / (NP - 1), aa = an + b1 * t * t + b2 * Math.sin(t * 3.1) * t; pts.push([cos(aa) * L * t, r0 * (1.05 - 0.2 * t) + 0.004 * (1 - t), sin(aa) * L * t]); }
-      m.tube(pts, (k) => { const t = k / (NP - 1); return r0 * (1 - 0.2 * t) * Math.sqrt(max(0.02, 1 - t ** 8)) * (k ? 1 : 0.6); }, NS, false, () => -0.7 - 0.04 * a);
-      for (let k = j0; k < m.p.length / 3; k++) m.p[k * 3 + 1] = max(0.0005, m.p[k * 3 + 1]); } // flat where it presses on the rock
+    // red sea star (Fromia milleporella; photos: /refs in SPECIES.md): the "ordinary" starfish people picture. A flat body,
+    // the disc running smoothly into five arms that are broad at the base and taper evenly to a small rounded tip; the arms
+    // are wider than they are high and lie in slight curves. Scale 1 = 34 cm across. Tags: arm a = -.7 - .04 a (vsAnem
+    // curls each arm on its own), disc -.94; fsCrit paints it
+    const sd = lo ? 0.5 : 1, NS = max(6, Math.round(12 * sd)), NP = lo ? 5 : 10, FL = 0.8;
+    const flat = (j0) => { for (let k = j0; k < m.p.length / 3; k++) m.p[k * 3 + 1] = m.p[k * 3 + 1] * FL + 0.016; }; // flattened; its underside sinks a little into the rough rock, so no arm is buried and none floats
+    let j0 = m.p.length / 3;
+    m.tube([[0, -0.012, 0], [0, 0.0, 0], [0, 0.02, 0], [0, 0.032, 0], [0, 0.036, 0]], (k) => 0.04 * [1.05, 1.05, 0.9, 0.5, 0.05][k], max(10, NS), false, () => -0.94); flat(j0);
+    for (let a = 0; a < 5; a++) { const an = a * TAU / 5 + rr(-0.08, 0.08), L = rr(0.165, 0.18), b1 = rr(-0.25, 0.25), pts = []; j0 = m.p.length / 3;
+      const rad = (t) => (0.021 * (1 - t) ** 1.1 + 0.0105) * Math.sqrt(max(0.3, 1 - t ** 8));
+      for (let k = 0; k < NP; k++) { const t = k / (NP - 1), aa = an + b1 * t * t; pts.push([cos(aa) * L * t, rad(t) * 0.1, sin(aa) * L * t]); }
+      m.tube(pts, (k) => rad(k / (NP - 1)) * (k ? 1 : 0.7), NS, false, () => -0.7 - 0.04 * a); flat(j0); }
   } else if (kind === 7) {
     // beaded sea anemone (Heteractis aurora; refs: beaded-anemone/LOOKS.md, au03/au06 side by side with renders): the column
     // buried in sand, only a flat purple disc shows, packed with tentacles that rise, taper to a fine tip and curl over into
@@ -4107,8 +4107,8 @@ ANSP[8] = { zh: '短腕岩虾（海葵虾）', la: 'Ancylocaris brevicarpalis', 
   facts: ['身体几乎透明，背上和尾扇上有镶橙边的白斑，腿上是一圈圈紫蓝色的环纹。', '住在地毯海葵、奶嘴海葵这些大海葵的触手之间，不会被蜇。', '真身只有 2–3 厘米，这里放大了几倍，好让你看得见。'] };
 ANSP[9] = { zh: '斑点瓷蟹', la: 'Neopetrolisthes maculatus', short: '瓷蟹',
   facts: ['白色扁平的身子和一对大螯上，布满红褐色的小斑点，像一只瓷器。', '它不用螯捉吃的，而是挥动嘴边两把羽毛似的小扇子，从水里滤食浮游生物。', '常常一对住在一只地毯海葵上，靠海葵的刺保护自己。甲壳只有 2 厘米左右，这里放大了。'] };
-ANSP[10] = { zh: '蓝指海星', la: 'Linckia laevigata', short: '蓝指海星', doing: '趴在礁石上，慢慢刮食石头表面的藻膜',
-  facts: ['通体宝蓝色，五条腕又圆又长，像五根手指，所以叫"蓝指海星"。', '白天就大大方方趴在礁石上晒太阳，慢慢刮食石头表面的藻膜。', '断掉的一条腕可以重新长成一只完整的海星。真实大小约 30 厘米。'] };
+ANSP[10] = { zh: '红海星', la: 'Fromia milleporella', short: '红海星', doing: '趴在礁石上慢慢爬，刮食石头表面的藻膜和海绵',
+  facts: ['橙红色的身体上撒着许多小黑点，那是它呼吸用的小孔。', '腕的下面长着成排的小管足，靠它们一点一点往前挪，一分钟只能走几厘米。', '断掉的腕可以重新长出来。真实大小约 10–13 厘米，这里放大了一些，方便你找到它。'] };
 // the corals and sponges (by mesh, see world.js): no animal state, shown on the card when aimed at
 const CORSP = {};
 CORSP[4] = CORSP[9] = { zh: '桶状海绵', la: 'Xestospongia testudinaria', size: '真实高度：常见 0.5–1.5 米，最大可近 2 米',
