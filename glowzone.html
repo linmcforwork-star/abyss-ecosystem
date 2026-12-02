@@ -255,9 +255,9 @@ fn dots(c: vec2f, dens: f32, t: f32, sd: f32) -> f32 {      // photophores: a sc
     e += GLOW * 0.12 * pow(1.0 - abs(dot(n, v)), 2.0);
     e *= i.misc.x * vec3f(0.75, 0.85, 1.1) * (0.35 + 0.65 * smoothstep(1.0, 4.0, dist));
   } else if (k < 3.5) {       // lanternfish: dark silver body, rows of photophores along the belly
-    let ang = atan2(i.lp.y, i.lp.x / 0.55);
+    let ang = atan2(i.lp.x / 0.55, -i.lp.y);      // 0 on the belly, +-pi on the back
     c = vec3f(0.16, 0.18, 0.2) * (L + 0.003) * (1.0 + 3.0 * pow(1.0 - abs(dot(n, v)), 2.0));
-    if (part < 0.5) { let row = exp(-pow((abs(ang) - 1.95) * 6.0, 2.0)) + exp(-pow((abs(ang) - 2.5) * 6.0, 2.0)) * 0.9 + exp(-pow((abs(ang) - 1.3) * 7.0, 2.0)) * 0.7 * step(ang, 0.0);
+    if (part < 0.5) { let row = exp(-pow((abs(ang) - 0.3) * 8.0, 2.0)) + exp(-pow((abs(ang) - 0.85) * 8.0, 2.0)) * 0.9 + exp(-pow((abs(ang) - 1.4) * 9.0, 2.0)) * 0.6;
       e += GLOW * 7.0 * row * pow(0.5 + 0.5 * cos(i.uv.x * 70.0), 5.0) * smoothstep(0.08, 0.2, i.uv.x) * smoothstep(0.95, 0.75, i.uv.x); }
     if (part > 3.5) { c = vec3f(0.01); e = GLOW * 0.25 * pow(1.0 - abs(dot(n, v)), 3.0); }
     e += GLOW * 0.1 * pow(1.0 - abs(dot(n, v)), 2.0);
