@@ -215,9 +215,9 @@ function meshAnem(kind, lo) {
     const sd = lo ? 0.5 : 1, NS = max(6, Math.round(12 * sd)), NP = lo ? 5 : 10, FL = 0.8;
     const flat = (j0) => { for (let k = j0; k < m.p.length / 3; k++) m.p[k * 3 + 1] = m.p[k * 3 + 1] * FL + 0.016; }; // flattened; its underside sinks a little into the rough rock, so no arm is buried and none floats
     let j0 = m.p.length / 3;
-    m.tube([[0, -0.012, 0], [0, 0.0, 0], [0, 0.02, 0], [0, 0.032, 0], [0, 0.036, 0]], (k) => 0.04 * [1.05, 1.05, 0.9, 0.5, 0.05][k], max(10, NS), false, () => -0.94); flat(j0);
-    for (let a = 0; a < 5; a++) { const an = a * TAU / 5 + rr(-0.08, 0.08), L = rr(0.165, 0.18), b1 = rr(-0.25, 0.25), pts = []; j0 = m.p.length / 3;
-      const rad = (t) => (0.021 * (1 - t) ** 1.1 + 0.0105) * Math.sqrt(max(0.3, 1 - t ** 8));
+    m.tube([[0, -0.012, 0], [0, 0.0, 0], [0, 0.02, 0], [0, 0.032, 0], [0, 0.036, 0]], (k) => 0.05 * [1.05, 1.05, 0.9, 0.5, 0.05][k], max(10, NS), false, () => -0.94); flat(j0);
+    for (let a = 0; a < 5; a++) { const an = a * TAU / 5 + rr(-0.08, 0.08), L = rr(0.158, 0.175), b1 = rr(-0.3, 0.3), pts = []; j0 = m.p.length / 3;
+      const rad = (t) => (0.02 * (1 - t) ** 0.85 + 0.0155) * Math.sqrt(max(0.55, 1 - t ** 6));
       for (let k = 0; k < NP; k++) { const t = k / (NP - 1), aa = an + b1 * t * t; pts.push([cos(aa) * L * t, rad(t) * 0.1, sin(aa) * L * t]); }
       m.tube(pts, (k) => rad(k / (NP - 1)) * (k ? 1 : 0.7), NS, false, () => -0.7 - 0.04 * a); flat(j0); }
   } else if (kind === 7) {

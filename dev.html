@@ -1618,17 +1618,19 @@ fn critHash(c: vec2f) -> f32 { return fract(sin(dot(c, vec2f(127.1, 311.7))) * 4
     // red sea star (Fromia milleporella): matte orange-red skin of small plates, a little paler toward the arm edges and
     // tips, sprinkled with small black pores (denser along the arms' middle); dark low on the sides where it presses on the rock
     let q = p * 30.; let bl = sin(q.x + sin(q.z * 1.3) * 1.6) * sin(q.z * 1.1 + sin(q.x * .9) * 1.4);
-    alb = mix(vec3f(.62, .075, .02), vec3f(.85, .19, .035), ss(-.6, .8, bl));
+    alb = mix(vec3f(.55, .04, .012), vec3f(.78, .1, .02), ss(-.6, .8, bl));
     let gk = ss(9., 2.5, length(g.cam.xyz - i.wp)); // (the fine detail fades with distance: no sparkle)
-    { let pp = p.xz * 330.; let c3 = floor(pp); let f3 = fract(pp) - .5; let h3 = vec2f(critHash(c3), critHash(c3 + 19.)) - .5; let d3 = f3 - h3 * .45; // the plates: low round bumps
-      let k3 = ss(.55, .1, length(d3)); n = normalize(n + vec3f(-d3.x, 0., -d3.y) * k3 * .7 * gk); alb *= mix(1., .78 + .3 * k3, gk); }
-    { let pp = p.xz * 115.; let c3 = floor(pp); let f3 = fract(pp) - .5; let h3 = vec2f(critHash(c3 + 3.), critHash(c3 + 41.)); // the black pores
-      let dot3 = ss(.2, .11, length(f3 - (h3 - .5) * .5)) * step(.42, critHash(c3 + 77.)); alb = mix(alb, vec3f(.035, .012, .01), dot3 * mix(.75, 1., gk)); }
-    alb *= .4 + .6 * ss(.0, .024, p.y);
+    for (var g3 = 0; g3 < 2; g3++) { // the skin: coarse round plates with finer grain between them (photos: a rough, beaded skin, never smooth)
+      let pp = p.xz * (150. + 190. * f32(g3)) + f32(g3) * 5.3; let c3 = floor(pp); let f3 = fract(pp) - .5; let h3 = vec2f(critHash(c3), critHash(c3 + 19.)) - .5; let d3 = f3 - h3 * .4;
+      let k3 = ss(.5, .12, length(d3)); n = normalize(n + vec3f(-d3.x, 0., -d3.y) * k3 * (1.5 - .6 * f32(g3)) * gk); alb *= mix(1., .66 + .46 * k3, gk * (1. - .4 * f32(g3))); }
+    { // the black pores: many, in loose clusters, of mixed sizes, each a small pit
+      let pp = p.xz * 190.; let c3 = floor(pp); let f3 = fract(pp) - .5; let h3 = vec2f(critHash(c3 + 3.), critHash(c3 + 41.)); let cl3 = sin(p.x * 95. + sin(p.z * 70.) * 2.) * sin(p.z * 88. + sin(p.x * 60.) * 2.);
+      let dot3 = ss(.14 + .16 * h3.x, .06 + .1 * h3.x, length(f3 - (h3 - .5) * .5)) * step(.6 - .3 * ss(-.3, .5, cl3), critHash(c3 + 77.)); alb = mix(alb, vec3f(.03, .01, .008), dot3 * mix(.7, 1., gk)); }
+    alb *= .3 + .7 * ss(.0, .03, p.y);
     glass = .04;
   }
   var E = sunE(i.wp.y, z) * i.lt; let nv = sat(dot(n, V)); let fr = pow(1. - nv, 3.);
-  if (kind > 9.5) { E = mix(E, vec3f(dot(E, vec3f(.3, .59, .11))) * vec3f(1.25, 1., .85), .75); } // the sea star keeps its red at depth (as the clownfish keep their orange)
+  if (kind > 9.5) { E = mix(E, vec3f(dot(E, vec3f(.3, .59, .11))) * vec3f(1.3, .95, .8), .85); } // the sea star keeps its red at depth (as the clownfish keep their orange)
 
   var c = alb * (E * (.35 + .65 * sat(dot(n, L))) + amb(i.wp, n, vv.g, z) * .8);
   c += (E * .3 + amb(i.wp, n, vv.g, z) * .6) * fr * glass * vec3f(.8, .9, 1.);         // a glass body shows mostly its edges
@@ -1643,7 +1645,7 @@ fn critHash(c: vec2f) -> f32 { return fract(sin(dot(c, vec2f(127.1, 311.7))) * 4
     let blue = vec3f(.2, .26, 1.) * sat((ndl + .6) / 1.6) * (1. - key) * .12 * (1. - .7 * glass);
     let warm = select(vec3f(1.), vec3f(1.25, 1., .78), kind > 8.5);   // the crab keeps its warm cream and red dots under the blue light
     let star = f32(kind > 9.5); // the sea star: no wet white highlight (its skin is matte), and dark outside the torch like the rock it sits on
-    c += (body * warm * (1. + .5 * star) + (sp + rim) * (1. - star) + blue * (1. - star)) * (.35 - .29 * star + tI) * nite();
+    c += (body * warm * (1. + .15 * star) + (sp + rim) * (1. - star) + blue * (1. - star)) * (.35 - .29 * star + tI) * nite();
   }
   { c = max(c, vec3f(0.)); let mx = max(c.r, max(c.g, c.b)); c *= mix(1. / (1. + 2. * max(mx - .3, 0.)), 1. / (1. + .8 * max(mx - .5, 0.)), nite()); }
   { let fc = floor(i.sp.y * .5); // the near/far cross-fade (as in fsAnem)
@@ -2428,7 +2430,7 @@ function makeWorld(D, T, flyPts, POSES) {
       // red sea stars (kind 10) on the arch's stones, on the faces the visitor sees: singly, at uneven heights, on bare rock
       // between the anemone clumps (cluster() keeps them off everything already placed); each gets its own turn (the colour slot)
       const rockface = seen((k) => wall(k) || foot(k));
-      for (const [dz, dy, s] of [[9.5, 3, 1.5], [8.3, 5.6, 1.1], [7, 1.3, 1.3], [-9.2, 4.4, 1.25], [12, 2, 1.1]]) cluster(1, 10, rr(0, 5), s, s, rockface, 1.3, [hx + 1.5, fl + dy, hz + dz]);
+      for (const [dz, dy, s] of [[9.5, 3, 1.5], [8.3, 5.6, 1.1], [7, 1.3, 1.3], [12, 2, 1.1]]) cluster(1, 10, rr(0, 5), s, s, rockface, 1.3, [hx + 1.5, fl + dy, hz + dz]);
     });
     // two more anemone spots the owner picked (daylight, no clearing): the big ring arch between 4 and D/E on the map, and
     // the small tunnel near 7E; magnificent clumps on the rock, bubble-tips at the feet and in the tunnel mouths
@@ -3171,9 +3173,9 @@ function meshAnem(kind, lo) {
     const sd = lo ? 0.5 : 1, NS = max(6, Math.round(12 * sd)), NP = lo ? 5 : 10, FL = 0.8;
     const flat = (j0) => { for (let k = j0; k < m.p.length / 3; k++) m.p[k * 3 + 1] = m.p[k * 3 + 1] * FL + 0.016; }; // flattened; its underside sinks a little into the rough rock, so no arm is buried and none floats
     let j0 = m.p.length / 3;
-    m.tube([[0, -0.012, 0], [0, 0.0, 0], [0, 0.02, 0], [0, 0.032, 0], [0, 0.036, 0]], (k) => 0.04 * [1.05, 1.05, 0.9, 0.5, 0.05][k], max(10, NS), false, () => -0.94); flat(j0);
-    for (let a = 0; a < 5; a++) { const an = a * TAU / 5 + rr(-0.08, 0.08), L = rr(0.165, 0.18), b1 = rr(-0.25, 0.25), pts = []; j0 = m.p.length / 3;
-      const rad = (t) => (0.021 * (1 - t) ** 1.1 + 0.0105) * Math.sqrt(max(0.3, 1 - t ** 8));
+    m.tube([[0, -0.012, 0], [0, 0.0, 0], [0, 0.02, 0], [0, 0.032, 0], [0, 0.036, 0]], (k) => 0.05 * [1.05, 1.05, 0.9, 0.5, 0.05][k], max(10, NS), false, () => -0.94); flat(j0);
+    for (let a = 0; a < 5; a++) { const an = a * TAU / 5 + rr(-0.08, 0.08), L = rr(0.158, 0.175), b1 = rr(-0.3, 0.3), pts = []; j0 = m.p.length / 3;
+      const rad = (t) => (0.02 * (1 - t) ** 0.85 + 0.0155) * Math.sqrt(max(0.55, 1 - t ** 6));
       for (let k = 0; k < NP; k++) { const t = k / (NP - 1), aa = an + b1 * t * t; pts.push([cos(aa) * L * t, rad(t) * 0.1, sin(aa) * L * t]); }
       m.tube(pts, (k) => rad(k / (NP - 1)) * (k ? 1 : 0.7), NS, false, () => -0.7 - 0.04 * a); flat(j0); }
   } else if (kind === 7) {
