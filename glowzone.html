@@ -178,11 +178,24 @@ JEL.push({ p: [6.0, -16.5, -33], s: 1.35, g: 2.0, ph: 0, m: 'jellyA', hero: 1 })
 JEL.push({ p: [-16, -22, -10], s: 1.7, g: 1.8, ph: 2, m: 'jellyA' });
 for (let i = 0; i < (LOW ? 30 : 52); i++) { const x = rr(-70, 70), z = rr(-30, 118), fl = hgt(x, z); const big = rnd() < 0.12; JEL.push({ p: [x, fl + rr(5, 42), z], s: big ? rr(1.2, 2.0) : rr(0.3, 0.9), g: rr(0.7, 1.3), ph: rr(0, 6.28), m: rnd() < 0.6 ? 'jellyA' : 'jellyB' }); }
 seed = 41; for (let i = 0; i < (LOW ? 8 : 14); i++) { const d = rr(10, 38), p = [5.5 + 0.48 * d + rr(-7, 7), -41.6 + 0.56 * d + rr(-4, 4), 0.7 + 0.67 * d + rr(-7, 7)]; if (p[1] > hgt(p[0], p[2]) + 4) JEL.push({ col: 1, p, s: rr(0.4, 1.3), g: rr(0.8, 1.3), ph: rr(0, 6.28), m: rnd() < 0.5 ? 'jellyA' : 'jellyB' }); }
-function jelPos(J, t) {
-  if (J.hero) return [J.p[0] + 0.6 * sin(t * 0.08), J.p[1] + min(t, 16) * 0.6 + max(0, t - 16) * 0.30 + 0.08 * sin(t * 1.25), J.p[2]];
-  return [J.p[0] + 2.2 * sin(t * 0.045 + J.ph), J.p[1] + 1.4 * sin(t * 0.11 + J.ph * 1.7) + (J.col ? 0.35 * max(0, t - 60) * sst(60, 64, t) : 0), J.p[2] + 2.2 * cos(t * 0.038 + J.ph * 0.7)];
+// Jellyfish swim in strokes: the bell snaps shut and the animal shoots forward along its crown, glides and slows while the bell
+// slowly opens again, then the next stroke. STROKE[] is the distance covered through one stroke (0..1): a sawtooth speed.
+const STROKE = (() => { const v = f => (f < 0.2 ? sst(0, 0.2, f) : exp(-(f - 0.2) / 0.17) - 0.03), a = [0]; for (let i = 1; i <= 64; i++) a.push(a[i - 1] + v((i - 0.5) / 64)); return a.map(x => x / a[64]); })();
+const stroke = f => { const x = clamp(f, 0, 1) * 64, i = min(63, floor(x)); return STROKE[i] + (STROKE[i + 1] - STROKE[i]) * (x - i); };
+const squeeze = f => (f < 0 ? 0 : sst(0, 0.26, f) * (1 - sst(0.34, 0.92, f)));      // how far the bell is shut through one stroke
+for (const J of JEL) { J.P = min(3.0, 1.5 + 0.75 * J.s) * rr(0.9, 1.1); J.tilt = J.hero ? 0.04 : rr(0.08, 0.32); J.az = rr(0, 6.28); J.N = 6 + floor(rr(0, 6)); J.off = rr(0, 60); }
+function jelState(J, t) {      // -> { p, d (instance axis; the crown points along 'up'), f: stroke phase or -1 when it rests and sinks }
+  const sa = sin(J.az), ca = cos(J.az), sb = sin(J.tilt), cb = cos(J.tilt), d = [sa * cb, sb, ca * cb], up = [-sa * sb, cb, -ca * sb];
+  let dist, f;
+  if (J.hero) { const n = floor(t / J.P); f = t / J.P - n; const tau = J.P * (n + stroke(f)); dist = min(tau, 16) * 0.6 + max(0, tau - 16) * 0.3; }
+  else if (J.col) { const tt = t - 58 - J.ph * 0.5; if (tt > 0) { const n = floor(tt / J.P); f = tt / J.P - n; dist = 0.36 * J.P * (min(n, 60) + stroke(f)); } else { const u = t + J.off, n = floor(u / J.P); f = u / J.P - n; dist = 0.3 * J.s * (stroke(f) - f); } }
+  else { const up_ = J.N * J.P, Tc = up_ * 1.6, tc = (t + J.off) % Tc, H = J.N * 0.85 * J.s;
+    if (tc < up_) { const n = floor(tc / J.P); f = tc / J.P - n; dist = H * ((n + stroke(f)) / J.N - 0.5); } else { f = -1; dist = H * (0.5 - sst(0, 1, (tc - up_) / (Tc - up_))); } }
+  const dr = [0.9 * sin(t * 0.031 + J.ph), 0, 0.9 * cos(t * 0.027 + J.ph * 0.7)];
+  return { p: [J.p[0] + up[0] * dist + dr[0], J.p[1] + up[1] * dist, J.p[2] + up[2] * dist + dr[2]], d, f };
 }
-const NSQ = LOW ? 24 : 40, SQ = []; for (let i = 0; i < NSQ; i++) { const a = rr(0, 6.28), r = 1.7 * rnd() ** 0.5; SQ.push({ o: [cos(a) * r, rr(-1, 1) * 0.9, sin(a) * r], ph: rr(0, 6.28), s: rr(0.5, 0.72), lag: rr(0, 0.5) }); }
+const jelPos = (J, t) => jelState(J, t).p;
+const NSQ = LOW ? 24 : 40, SQ = []; for (let i = 0; i < NSQ; i++) { const a = rr(0, 6.28), r = 1.7 * rnd() ** 0.5; SQ.push({ o: [cos(a) * r, rr(-1, 1) * 0.9, sin(a) * r], ph: rr(0, 6.28), s: rr(0.5, 0.72), lag: rr(0, 0.5), P: rr(0.9, 1.3), jo: rr(0, 1) }); }
 const squidC = t => { const a = (t - 35) * 0.06; return [3 - 22 * sin(a), -9.6 + 2 * sin(a * 2.3), -33 + 22 * (1 - cos(a))]; };      // crosses the abyss in front of the camera at 35 s
 const NLF = LOW ? 90 : 170, LF = []; for (let i = 0; i < NLF; i++) { const a = rr(0, 6.28), b = rr(-1, 1), r = 1.5 * rnd() ** 0.4; LF.push({ o: [cos(a) * r, b * 0.8 * (1 - r / 2), sin(a) * r], ph: rr(0, 6.28), s: rr(0.16, 0.22), lag: rr(0, 0.6) }); }
 const lantC = t => { const a = (t - 61) * 0.1; return [6 + 9 * sin(a), -40.6 + 0.6 * sin(a * 2.1) + 0.6 * max(0, t - 64.5) ** 1.3, 3.5 + 9 * (1 - cos(a))]; };      // passes over the anglerfish, then rises and leads the eye up
@@ -215,19 +228,29 @@ struct VO { @builtin(position) pos: vec4f, @location(0) wp: vec3f, @location(1) 
 @vertex fn vsSolid(@location(0) p: vec3f, @location(1) n: vec3f, @location(2) uv: vec2f, @location(3) ip: vec4f, @location(4) id: vec4f, @location(5) im: vec4f) -> VO {
   let t = u.cam.w; var q = p; let k = im.y; let part = uv.y; let ph = id.w; var pk = 0.0;
   if (k > 0.5 && k < 1.5) {      // jellyfish: the bell pulses, arms and tentacles follow it and sway
-    pk = pow(0.5 + 0.5 * sin(t * 1.25 + ph), 4.0);
-    if (part < 0.5) { let s = 1.0 - 0.15 * pk * smoothstep(0.15, 1.0, uv.x); q.x *= s; q.z *= s; q.y += 0.07 * pk * uv.x * uv.x; }
-    else { let s = uv.x; let b = mix(1.0 - 0.15 * pk, 1.0, s); q.x *= b; q.z *= b; let sw = s * s * select(0.18, 0.38, part > 1.5);
-      q.x += sw * sin(t * 0.55 + ph + s * 3.0 + im.z * 5.0); q.z += sw * cos(t * 0.47 + ph * 1.3 + s * 2.5 + im.z * 7.0); q.y += 0.12 * s * pk; } }
+    let f = im.w; pk = squeeze(f);
+    if (part < 0.5) { let m = smoothstep(0.15, 1.0, uv.x); let s = 1.0 - 0.32 * pk * m; q.x *= s; q.z *= s; q.y += 0.06 * pk * (1.0 - uv.x) - 0.16 * pk * uv.x * uv.x; }
+    else { let s = uv.x; let lag = squeeze(select(-1.0, fract(f - 0.1 - 0.3 * s), f >= 0.0));      // arms and tentacles follow a beat late; the stroke runs down them as a wave
+      let b = mix(1.0 - 0.32 * pk, 1.0 - 0.45 * lag, smoothstep(0.0, 0.25, s)); q.x *= b; q.z *= b; let sw = s * s * select(0.18, 0.38, part > 1.5) * (1.0 - 0.7 * lag);
+      q.x += sw * sin(t * 0.55 + ph + s * 3.0 + im.z * 5.0); q.z += sw * cos(t * 0.47 + ph * 1.3 + s * 2.5 + im.z * 7.0); q.y += -0.16 * pk * (1.0 - s) - 0.1 * s * lag; } }
   else if (k > 1.5 && k < 2.5) {       // squid: arms ripple, fins beat, mantle breathes
-    if (part > 1.5 && part < 2.5) { q.x += 0.03 * sin(t * 3.0 + ph + uv.x * 6.0) * uv.x; q.y += 0.03 * cos(t * 2.4 + ph + uv.x * 5.0) * uv.x; }
+    let jet = squeeze(im.w);      // the mantle squeezes water out, the arms close into a point, then trail open again
+    if (part > 1.5 && part < 2.5) { let cl = 1.0 - 0.55 * jet * uv.x; q.x *= cl; q.y *= cl; q.x += 0.03 * (1.0 - jet) * sin(t * 3.0 + ph + uv.x * 6.0) * uv.x; q.y += 0.03 * (1.0 - jet) * cos(t * 2.4 + ph + uv.x * 5.0) * uv.x; }
     else if (part > 0.5 && part < 1.5) { q.y += 0.03 * sin(t * 5.0 + ph) * abs(q.x) / 0.12; }
-    else if (part < 0.5) { let b = 1.0 + 0.07 * sin(t * 2.2 + ph); q.x *= b; q.y *= b; } }
+    else if (part < 0.5) { let b = 1.0 - 0.14 * jet * smoothstep(0.0, 0.3, uv.x); q.x *= b; q.y *= b; } }
   else if (k > 2.5) {       // fish: the tail sweeps
     let s = clamp(0.5 - q.z, 0.0, 1.3); q.x += select(0.09, 0.05, k > 3.5) * sin(t * select(9.0, 2.5, k > 3.5) + ph - q.z * 5.0) * s * s; }
   let d = id.xyz; let r = normalize(cross(vec3f(0.0, 1.0, 0.0), d)); let up = cross(d, r);
   var o: VO; o.wp = ip.xyz + (r * q.x + up * q.y + d * q.z) * ip.w; o.n = r * n.x + up * n.y + d * n.z; o.lp = q; o.uv = uv; o.misc = vec4f(im.x, k, im.z, pk); o.pos = u.vp * vec4f(o.wp, 1.0); return o; }
 
+// Rock facets: a 3D cell pattern cut by the surface. Returns (distance to the nearest facet edge, facet id, how level the edge is).
+fn facet(p: vec3f) -> vec3f {
+  let ip = floor(p); let f = fract(p); var d1 = 9.0; var d2 = 9.0; var o1 = vec3f(0.0); var o2 = vec3f(0.0); var h = 0.0; var h2 = 0.0;
+  for (var i = -1; i <= 1; i++) { for (var j = -1; j <= 1; j++) { for (var k = -1; k <= 1; k++) {
+    let g = vec3f(f32(i), f32(j), f32(k)); let c = ip + g; let o = g + vec3f(h31(c), h31(c + 17.3), h31(c + 41.7)) - f; let d = dot(o, o);
+    let hc = h31(c + 7.7); if (d < d1) { d2 = d1; o2 = o1; h2 = h; d1 = d; o1 = o; h = hc; } else if (d < d2) { d2 = d; o2 = o; h2 = hc; } } } }
+  let e = normalize(o2 - o1); return vec3f(dot(0.5 * (o1 + o2), e), h, fract((h + h2) * 7.13 + h * h2 * 31.7)); }
+fn squeeze(f: f32) -> f32 { return select(smoothstep(0.0, 0.26, f) * (1.0 - smoothstep(0.34, 0.92, f)), 0.0, f < 0.0); }
 fn dots(c: vec2f, dens: f32, t: f32, sd: f32) -> f32 {      // photophores: a scatter of small round lights on a skin grid
   let cell = floor(c); let g = fract(c) - 0.5 - 0.25 * (vec2f(h31(vec3f(cell, sd)), h31(vec3f(cell, sd + 1.0))) - 0.5); let h = h31(vec3f(cell, sd + 2.0));
   return step(1.0 - dens, h) * exp(-dot(g, g) * 26.0) * (0.55 + 0.45 * sin(t * (0.8 + 2.0 * h) + h * 40.0)); }
@@ -240,9 +263,17 @@ fn dots(c: vec2f, dens: f32, t: f32, sd: f32) -> f32 {      // photophores: a sc
     let flat = smoothstep(0.72, 0.9, n.y);
     let alb = mix(vec3f(0.06, 0.066, 0.078), vec3f(0.045, 0.047, 0.052), flat) * (0.6 + 0.8 * tn(i.wp * 0.6)) * (0.8 + 0.4 * tn(i.wp * 3.1));
     c = alb * (L + vec3f(0.0012, 0.002, 0.0042));
+    // Fluorescent line work: every edge and corner of the rock is traced with a fine glowing line, the way an animator
+    // inks highlights: facet edges on the surface, plus the outline of each rock against the dark water.
     let rim = 1.0 - abs(dot(n, v));
-    let stroke = smoothstep(0.3, 0.55, tn(i.wp * vec3f(0.7, 0.12, 0.7))) * smoothstep(0.25, 0.6, tn(i.wp * vec3f(2.6, 0.35, 2.6)));
-    e += RIM * smoothstep(0.55, 0.95, rim) * (1.0 - smoothstep(0.3, 0.55, abs(n.y))) * stroke * (0.3 * u.misc.z + 1.4 * lum(L)) * exp(-dist * 0.013);
+    let fc = facet(i.wp * vec3f(0.3, 0.13, 0.3) + 0.3 * vec3f(tn(i.wp * 0.5), 0.0, tn(i.wp * 0.5 + 9.0)));
+    let w = 0.0025 + dist * 0.0007;      // line width: about a pixel and a half at any distance
+    let keep = step(fc.z, mix(0.55, -1.0, flat)) * smoothstep(0.3, 0.5, tn(i.wp * 0.9 + fc.z * 20.0));      // only some edges are inked, and the pen lifts now and then
+    let edge = (1.0 - smoothstep(w * 0.4, w, fc.x)) * keep * (0.25 + 0.75 * smoothstep(0.2, 0.75, rim)) * min(1.0, 0.012 / w + 0.2);
+    let outline = smoothstep(0.84, 0.92, rim) * (1.0 - 0.8 * flat);
+    let wake = 0.35 + 0.65 * u.misc.z;
+    c *= 0.75 + 0.5 * fc.y;      // each facet catches the light a little differently
+    e += vec3f(0.3, 0.7, 1.0) * (edge * (1.0 * wake + 5.0 * lum(L)) + outline * (0.55 * wake + 2.0 * lum(L))) * exp(-dist * 0.014);
     // sleeping grains in the sediment wake when living light passes over them
     let gp = i.wp.xz * 4.0; let cell = floor(gp); let g = fract(gp) - 0.5 - 0.35 * (vec2f(h31(vec3f(cell, 3.0)), h31(vec3f(cell, 4.0))) - 0.5); let hh = h31(vec3f(cell, 7.0));
     let sp = step(0.8, hh) * exp(-dot(g, g) * 260.0) * (0.25 + 0.75 * pow(0.5 + 0.5 * sin(t * (0.6 + 2.5 * hh) + hh * 60.0), 6.0));
@@ -414,18 +445,20 @@ function key(t) { let k = 0; while (k < KEYS.length - 2 && t > KEYS[k + 1][0]) k
 let cam = key(0), free = false, camV = [0, 0, 0];
 
 function frameData(t) {
-  let o = 0; const inst = (p, s, d, ph, glow, kind, sd) => { ID.set([p[0], p[1], p[2], s, d[0], d[1], d[2], ph, glow, kind, sd, 0], o * 12); o++; };
+  let o = 0; const inst = (p, s, d, ph, glow, kind, sd, f = 0) => { ID.set([p[0], p[1], p[2], s, d[0], d[1], d[2], ph, glow, kind, sd, f], o * 12); o++; };
   const lights = [];
   inst([0, 0, 0], 1, [0, 0, 1], 0, 0, 0, 0);
   const jOrder = { jellyA: [], jellyB: [] };
   for (const J of JEL) jOrder[J.m].push(J);
   const jStart = {};
-  for (const m of ['jellyA', 'jellyB']) { jStart[m] = [o, jOrder[m].length]; for (const J of jOrder[m]) { const p = jelPos(J, t), a = J.ph * 3; inst(p, J.s, [sin(a), 0, cos(a)], J.ph, J.g, 1, J.ph); lights.push([p[0], p[1] - J.s * 0.3, p[2], (J.hero ? 1 + 1.5 * (1 - sst(14, 22, t)) : 1) * J.g * J.s * 1.6 * (0.85 + 0.3 * (0.5 + 0.5 * sin(t * 1.25 + J.ph)) ** 4)]); } }
+  for (const m of ['jellyA', 'jellyB']) { jStart[m] = [o, jOrder[m].length]; for (const J of jOrder[m]) { const st = jelState(J, t), p = st.p; inst(p, J.s, st.d, J.ph, J.g, 1, J.ph, st.f); lights.push([p[0], p[1] - J.s * 0.3, p[2], (J.hero ? 1 + 1.5 * (1 - sst(14, 22, t)) : 1) * J.g * J.s * 1.6 * (0.85 + 0.35 * squeeze(st.f))]); } }
   const sq0 = o, c0 = squidC(t);
-  for (const S of SQ) { const c = squidC(t - S.lag), c2 = squidC(t - S.lag + 0.1), wob = [0.3 * sin(t * 0.7 + S.ph), 0.2 * sin(t * 0.9 + S.ph * 2), 0.3 * cos(t * 0.6 + S.ph)], p = [c[0] + S.o[0] + wob[0], c[1] + S.o[1] + wob[1], c[2] + S.o[2] + wob[2]], d = vnorm(sub(c2, c)); d[0] += 0.08 * sin(t * 0.5 + S.ph * 3); d[1] = clamp(d[1] + 0.08 * sin(t * 0.4 + S.ph * 5), -0.3, 0.3); d[2] += 0.08 * cos(t * 0.45 + S.ph * 2); inst(p, S.s, vnorm(d), S.ph, 1, 2, S.ph * 7); }
+  for (const S of SQ) { const at = tt => { const u = tt / S.P + S.jo, n = floor(u), c = squidC(tt - S.lag + 0.45 * S.P * (stroke(u - n) - (u - n))); return [c[0] + S.o[0] + 0.3 * sin(tt * 0.7 + S.ph), c[1] + S.o[1] + 0.2 * sin(tt * 0.9 + S.ph * 2), c[2] + S.o[2] + 0.3 * cos(tt * 0.6 + S.ph)]; };
+    const p = at(t), d = vnorm(sub(squidC(t - S.lag + 0.1), squidC(t - S.lag))), u = t / S.P + S.jo; d[1] = clamp(d[1] + 0.06 * sin(t * 0.4 + S.ph * 5), -0.3, 0.3); inst(p, S.s, vnorm(d), S.ph, 1, 2, S.ph * 7, u - floor(u)); }
   lights.push([c0[0], c0[1], c0[2], 3.0]);
   const lf0 = o, l0 = lantC(t);
-  for (const F of LF) { const c = lantC(t - F.lag * 0.4), c2 = lantC(t - F.lag * 0.4 + 0.1), an = t * 0.3 + F.ph, p = [c[0] + F.o[0] + 0.3 * sin(an), c[1] + F.o[1] + 0.15 * sin(an * 1.3), c[2] + F.o[2] + 0.3 * cos(an)], d = vnorm(sub(c2, c)); inst(p, F.s, d, F.ph, 1, 3, F.ph); }
+  for (const F of LF) { const at = tt => { const c = lantC(tt - F.lag * 0.4 + 0.25 * sin(tt * 0.9 + F.ph * 3)), w = tt * (0.12 + 0.1 * sin(F.ph * 5)) * (F.ph > 3.14 ? 1 : -1), cw = cos(w), sw = sin(w); return [c[0] + F.o[0] * cw - F.o[2] * sw, c[1] + F.o[1] + 0.15 * sin(tt * 0.39 + F.ph), c[2] + F.o[0] * sw + F.o[2] * cw]; };
+    const p = at(t); inst(p, F.s, vnorm(sub(at(t + 0.15), p)), F.ph, 1, 3, F.ph); }
   const an0 = o;
   for (const Ag of ANG) { const p = angPos(Ag, t), yaw = angYaw(Ag, t); inst(p, Ag.s, [sin(yaw), 0, cos(yaw)], Ag.ph, 1, 4, Ag.ph); const lp = lurePos(Ag, t); lights.push([lp[0], lp[1], lp[2], -1.3]); }
   const rg = free ? 1 : (0.18 + 0.82 * sst(36, 50, t)) * (1 - 0.55 * sst(55, 58, t) * (1 - sst(63, 66, t))); for (let k = 2; k < RIVN; k += 6) lights.push([RIV[k][0], RIV[k][1] + 1, RIV[k][2], 0.7 * rg]);
@@ -475,6 +508,7 @@ function frame(now) {
 if (SHOT) {      // window.shot(seconds[, [x,y,z,yawDeg,pitchDeg]]) -> JPEG data URL
   $('hud').style.display = 'none';
   window.shot = async (t, c) => { cam = c ? { p: c.slice(0, 3), yaw: c[3] * PI / 180, pitch: c[4] * PI / 180 } : key(t); render(t); $('fade').style.opacity = 0; await device.queue.onSubmittedWorkDone(); return cv.toDataURL('image/jpeg', 0.9); };
+  window.jel = (i, t) => { const J = JEL[i], st = jelState(J, t); return { p: st.p, f: st.f, squeeze: squeeze(st.f), s: J.s, P: J.P, tilt: J.tilt }; };
   window.where = (kind, i, t) => { frameData(t); const o = kind === 'squid' ? 1 + JEL.length + i : kind === 'lantern' ? 1 + JEL.length + NSQ + i : kind === 'angler' ? 1 + JEL.length + NSQ + NLF + i : 1 + i; return Array.from(ID.slice(o * 12, o * 12 + 8)); };
   window.hgt = hgt;
   window.ready = true;
