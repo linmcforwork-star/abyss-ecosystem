@@ -191,17 +191,17 @@ if (JEL[33]) JEL[33].p[0] += 13; if (JEL[51]) JEL[51].p[0] -= 7;      // keep th
 for (const J of JEL) { J.P = min(3.0, 1.5 + 0.75 * J.s) * rr(0.9, 1.1); J.tilt = J.hero ? 0.04 : rr(0.12, 0.5); J.az = rr(0, 6.28); J.N = 6 + floor(rr(0, 6)); J.off = rr(0, 60); if (!J.hero && !J.col && rnd() < 0.25) { J.circ = rr(5, 10); J.tilt = rr(1.2, 1.4); } }
 // keep them apart, and keep each one's whole path above the floor
 for (let it = 0; it < 6; it++) for (let i = 1; i < JEL.length; i++) for (let j = 0; j < i; j++) { const A = JEL[i], Bj = JEL[j], dx = A.p[0] - Bj.p[0], dy = A.p[1] - Bj.p[1], dz = A.p[2] - Bj.p[2], dd = hypot(dx, dy, dz) || 1, need = 1.6 * (A.s + Bj.s) + 1.8; if (dd < need && Math.abs(dy) < 14) { const k = (need - dd) / dd; A.p[0] += dx * k; A.p[2] += dz * k; } }
-for (const J of JEL) if (!J.hero && !J.col && !J.circ) J.p[1] = max(J.p[1], hgt(J.p[0], J.p[2]) + J.N * 0.625 * J.s + 2.5 * J.s + 1);
+for (const J of JEL) if (!J.hero && !J.col && !J.circ) J.p[1] = max(J.p[1], hgt(J.p[0], J.p[2]) + J.N * 0.85 * J.s + 2.5 * J.s + 1);
 function jelState(J, t) {      // -> { p, d (instance axis; the crown points along 'up'), f: stroke phase code (0..1 a stroke, -1..0 the first stroke after a rest, 2..3 resting) }
   // The path is laid out first, along fixed axes; rocking and turning then only turn the animal about itself, so they never swing it sideways.
   const dir = (az, ti) => { const sa = sin(az), ca = cos(az), sb = sin(ti), cb = cos(ti); return { d: [sa * cb, sb, ca * cb], up: [-sa * sb, cb, -ca * sb] }; };
   let f, az = J.az, tilt = J.tilt, q = [0, 0, 0], base = J.p, rockA = 0.09, pw = 1;
   const along = (ti, dist) => { const u = dir(J.az, ti).up; return [u[0] * dist, u[1] * dist, u[2] * dist]; };
-  if (J.hero) { const n = floor(t / J.P); f = t / J.P - n; const hw = k => 1 + 0.25 * sin(k * 2.4 + 1); let acc = 0; for (let k = 0; k < n; k++) acc += hw(k); pw = hw(n); const tau = J.P * (acc + pw * stroke(f)); q = along(J.tilt, min(tau, 16) * 0.66 + max(0, tau - 16) * 0.3); rockA = 0.1; }      // no two strokes alike
+  if (J.hero) { const n = floor(t / J.P); f = t / J.P - n; const hw = k => 1.1 + 0.3 * sin(k * 2.4 + 1); let acc = 0; for (let k = 0; k < n; k++) acc += hw(k); pw = hw(n); const tau = J.P * (acc + pw * stroke(f)); q = along(J.tilt, min(tau, 16) * 0.66 + max(0, tau - 16) * 0.3); rockA = 0.1; }      // no two strokes alike
   else if (J.col) { const u = (t + J.off) / J.P, n0 = Math.ceil((58 + J.ph * 0.5 + J.off) / J.P), n = floor(u); f = u - n; q = along(J.tilt, n >= n0 ? 0.36 * J.P * (min(n - n0, 60) + stroke(f)) : 0.3 * J.s * (stroke(f) - f)); tilt += 0.1 * sin(t * 0.25 + J.ph * 3); }
   else if (J.circ) { const u = (t + J.off) / J.P, n = floor(u); f = u - n; const th = J.az + 0.75 * J.s * (n + stroke(f)) / J.circ; az = PI - th; tilt += 0.15 * sin(t * 0.25 + J.ph * 3); base = [J.p[0] + J.circ * cos(th), J.p[1] + 0.8 * sin(t * 0.07 + J.ph), J.p[2] + J.circ * sin(th)]; }
   else {      // N strokes up a slant, a short rest (slow small pulses, sinking gently, turning over), N strokes back down, a rest, and round again
-    const leg = J.N * J.P, R = 2 * J.P, Tc = 2 * (leg + R), tc = (t + J.off) % Tc, L = J.N * 1.25 * J.s, S = 0.105 * J.s * R;
+    const leg = J.N * J.P, R = 2 * J.P, Tc = 2 * (leg + R), tc = (t + J.off) % Tc, L = J.N * 1.7 * J.s, S = 0.105 * J.s * R;
     const Uh = -L * sin(J.tilt), Uy = L * cos(J.tilt), Dh = -Uh, Dy = -Uy + 2 * S, phiB = atan2(-Dh, Dy);      // in the plane of (heading, up)
     const w = k => 1 + 0.4 * sin(k * 2.4 + J.ph * 9); let tot = 0; for (let k = 0; k < J.N; k++) tot += w(k);
     const legFrac = tl => { const n = min(J.N - 1, floor(tl / J.P)); f = tl / J.P - n; let acc = 0; for (let k = 0; k < n; k++) acc += w(k); const r = (acc + w(n) * stroke(f)) / tot; pw = w(n); if (n === 0) f -= 1; return r; };
@@ -264,8 +264,8 @@ struct VO { @builtin(position) pos: vec4f, @location(0) wp: vec3f, @location(1) 
     else { let s = uv.x; let lr = g - 0.1 - 0.3 * s;      // arms and tentacles follow a beat late; the stroke runs down them as a wave
       var lag = select(squeeze(fract(lr)), squeeze(max(lr, 0.0)), f < 0.0);
       if (rest) { let l2 = gr - 0.1 - 0.3 * s; lag = squeeze(min(lr, 1.0)) * (1.0 - smoothstep(0.0, 0.3, ur)) + 0.5 * sink * select(squeeze(fract(l2)), 0.0, l2 < 0.0); }
-      let b = mix(1.0 - 0.46 * pk + 0.1 * flare, 1.0 - 0.55 * lag, smoothstep(0.0, 0.25, s)) * (1.0 + 0.35 * sink * s + 0.25 * flare * s * (1.0 - s)); q.x *= b; q.z *= b; let sw = s * s * select(0.3, 0.6, part > 1.5) * (1.0 - 0.75 * lag);
-      q.x += sw * sin(t * 0.55 + ph + s * 3.0 + im.z * 5.0) + 0.12 * s * sin(s * 7.0 - g * 6.283 + im.z * 4.0) * (1.0 - lag); q.z += sw * cos(t * 0.47 + ph * 1.3 + s * 2.5 + im.z * 7.0) + 0.12 * s * cos(s * 6.0 - g * 6.283 + im.z * 6.0) * (1.0 - lag);
+      let b = mix(1.0 - 0.46 * pk + 0.1 * flare, 1.0 - 0.55 * lag, smoothstep(0.0, 0.25, s)) * (1.0 + 0.35 * sink * s + 0.25 * flare * s * (1.0 - s)) * (1.0 - 0.22 * s); q.x *= b; q.z *= b; let sw = s * s * select(0.3, 0.6, part > 1.5) * (1.0 - 0.75 * lag);
+      q.x += sw * sin(t * 0.55 + ph + s * 3.0 + im.z * 5.0) + 0.22 * s * sin(s * 7.0 - g * 6.283 + im.z * 4.0) * (1.0 - lag); q.z += sw * cos(t * 0.47 + ph * 1.3 + s * 2.5 + im.z * 7.0) + 0.22 * s * cos(s * 6.0 - g * 6.283 + im.z * 6.0) * (1.0 - lag);
       q.y += -0.3 * pk * (1.0 - s) + 0.07 * flare * (1.0 - s) - 0.4 * s * lag + 0.6 * s * sink; } }
   else if (k > 1.5 && k < 2.5) {       // squid: arms ripple, fins beat, mantle breathes
     let jet = squeeze(im.w);      // the mantle squeezes water out, the arms close into a point, then trail open again
@@ -294,11 +294,11 @@ fn dots(c: vec2f, dens: f32, t: f32, sd: f32) -> f32 {      // photophores: a sc
     // inks highlights: facet edges on the surface, plus the outline of each rock against the dark water.
     let rim = 1.0 - abs(dot(n, v));
     let wake = 0.35 + 0.65 * u.misc.z;
-    e += vec3f(0.12, 0.6, 1.0) * pow(smoothstep(0.32, 1.0, rim), 1.8) * (1.0 - smoothstep(0.35, 0.7, n.y)) * (0.17 * wake + 1.6 * lum(L)) * exp(-dist * 0.014) * (0.15 + 0.85 * smoothstep(4.0, 20.0, dist)) * ${LOW ? "0.4" : "1.0"};      // light gathers softly toward every edge
+    e += vec3f(0.12, 0.6, 1.0) * pow(smoothstep(0.32, 1.0, rim), 1.9) * (1.0 - smoothstep(0.8, 0.95, n.y)) * (0.45 + 0.55 * smoothstep(0.35, 0.7, tn(i.wp * vec3f(0.25, 0.12, 0.25) + 4.0))) * (0.2 * wake + 2.6 * lum(L)) * exp(-dist * 0.015) * (0.15 + 0.85 * smoothstep(4.0, 20.0, dist)) * ${LOW ? "0.4" : "1.0"};      // light gathers softly toward every edge
     { let wp = i.wp * 2.2; let cell = floor(wp); let g = fract(wp) - 0.5 - 0.3 * (vec3f(h31(cell), h31(cell + 5.0), h31(cell + 9.0)) - 0.5); let hh = h31(cell + 13.0);
       let colony = smoothstep(0.45, 0.75, tn(i.wp * 0.11 + 3.0));
       let sp = step(0.6, hh) * exp(-dot(g, g) * 90.0) * (0.35 + 0.65 * pow(0.5 + 0.5 * sin(t * (0.4 + 1.6 * hh) + hh * 50.0), 4.0));
-      e += mix(GLOW, WHITE, 0.3) * sp * colony * (1.0 - flat) * 3.0 * (0.3 + 0.7 * smoothstep(0.3, 0.8, rim)) * wake * smoothstep(60.0, 8.0, dist); }
+      e += mix(GLOW, WHITE, 0.3) * sp * colony * (1.0 - flat) * 3.0 * (0.15 + 1.2 * smoothstep(0.3, 0.8, rim)) * wake * smoothstep(60.0, 8.0, dist); }
     // sleeping grains in the sediment wake when living light passes over them
     let gp = i.wp.xz * 4.0; let cell = floor(gp); let g = fract(gp) - 0.5 - 0.35 * (vec2f(h31(vec3f(cell, 3.0)), h31(vec3f(cell, 4.0))) - 0.5); let hh = h31(vec3f(cell, 7.0));
     let sp = step(0.8, hh) * exp(-dot(g, g) * 260.0) * (0.25 + 0.75 * pow(0.5 + 0.5 * sin(t * (0.6 + 2.5 * hh) + hh * 60.0), 6.0));
@@ -422,13 +422,13 @@ fn nearL(p: vec3f) -> f32 { var n = 0.0; for (var i = 0; i < 8; i++) { let l = u
   let ndc = vec2f(fc.x * u.res.z * 2.0 - 1.0, 1.0 - fc.y * u.res.w * 2.0); let v = normalize(u.fwd.xyz + u.right.xyz * ndc.x * u.right.w * u.up.w + u.up.xyz * ndc.y * u.right.w);
   let p = u.cam.xyz + v * near;
   let pen = smoothstep(0.35, 0.75, tn(p * vec3f(0.3, 0.35, 0.3) + 4.0));      // the brush lifts: only stretches of each crest are lit, fading in and out
-  let nl = nearL(p); let lit = 0.3 + 2.2 * min(nl, 1.5);      // crests near a jellyfish or the river shine, far from any light they are faint
+  let nl = nearL(p); let lit = 0.15 + 3.0 * min(nl, 1.5);      // crests near a jellyfish or the river shine, far from any light they are faint
   let wake = 0.3 + 0.7 * u.misc.z;
   let tw = 0.55 + 0.45 * sin(u.cam.w * 0.7 + p.y * 0.25 + p.x * 0.1);      // the light breathes slowly along the lines
   let core = fine * pow(pen, 1.5) * tw * lit * (1.0 + 1.5 * exp(-near * 0.05)) * exp(-near * 0.01) + broad * pen * lit * 0.9 * (0.4 + 0.6 * tw) * (0.25 + 0.75 * smoothstep(0.2, 0.8, nl));
   let pen2 = smoothstep(0.3, 0.7, tn(p * vec3f(0.5, 0.2, 0.5) + 9.0));      // a second, slower brush: the soft stroke swells and thins along the edge
-  let outline = (sil * select(1.0, 0.25, level) * (0.04 + 1.8 * lit * pen) * (0.4 + 0.6 * pen2) * (0.5 + 0.5 * exp(-near * 0.03)) * exp(-max(near - 25.0, 0.0) * 0.05) + soft * 0.4 * pen2 * lit * (0.3 + 0.7 * smoothstep(0.15, 0.8, nl))) * select(1.0, 0.03, level && far < 400.0);      // every rock keeps a thin, quiet, unbroken outline
-  let glow = mix(vec3f(0.12, 0.6, 1.0), vec3f(0.8, 0.95, 1.0), 0.4 * clamp(core + sil * lit * pen, 0.0, 1.0)) * (1.6 * (core + outline) / (1.0 + core + outline)) * wake * smoothstep(0.6, 2.5, near) * (0.3 + 0.7 * smoothstep(2.0, 12.0, near)) * exp(-near * 0.005);
+  let outline = (sil * select(1.0, 0.1, level) * (0.04 + 1.8 * lit * pen) * (0.4 + 0.6 * pen2) * (0.5 + 0.5 * exp(-near * 0.03)) * exp(-max(near - 25.0, 0.0) * 0.05) + soft * 0.4 * pen2 * lit * (0.3 + 0.7 * smoothstep(0.15, 0.8, nl))) * select(1.0, 0.03, level && far < 400.0);      // every rock keeps a thin, quiet, unbroken outline
+  let glow = mix(vec3f(0.12, 0.6, 1.0), vec3f(0.8, 0.95, 1.0), 0.6 * clamp(core + sil * lit * pen * select(1.0, 0.0, level), 0.0, 1.0)) * (2.0 * (core + outline) / (1.0 + core + outline)) * wake * smoothstep(0.6, 2.5, near) * (0.3 + 0.7 * smoothstep(2.0, 12.0, near)) * exp(-near * 0.005);
   if (u.misc.w > 0.5) { return vec4f(glow, 1.0); }
   return vec4f(c.rgb + glow, 1.0); }
 @fragment fn fsPoint(i: PO) -> @location(0) vec4f { return vec4f(i.c * exp(-dot(i.q, i.q) * 3.5), 0.0); }
