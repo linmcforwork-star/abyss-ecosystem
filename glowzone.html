@@ -212,7 +212,7 @@ function jelState(J, t) {      // -> { p, d (instance axis; the crown points alo
   let rock;      // each stroke rocks the bell a little; resting it rocks less, on the slow pulse
   if (f >= 2) { const u = f - 2, wr = sst(0, 0.12, u) * (1 - sst(0.88, 1, u)); rock = (rockA + (0.036 - rockA) * wr) * sin(2 * PI * u * 2 + J.ph); } else rock = rockA * sin(2 * PI * (f - floor(f)) + J.ph);
   if (J.hero) rock = rockA * sin(2 * PI * f);
-  const o = dir(az, tilt + rock), dr = [0.9 * sin(t * 0.031 + J.ph), 0, 0.9 * cos(t * 0.027 + J.ph * 0.7)];
+  const o = dir(az, tilt + rock); if (cos(tilt + rock) < 0) o.d = o.d.map(x => x * 2); const dr = [0.9 * sin(t * 0.031 + J.ph), 0, 0.9 * cos(t * 0.027 + J.ph * 0.7)];
   return { p: [base[0] + q[0] + dr[0], base[1] + q[1], base[2] + q[2] + dr[2]], d: o.d, f };
 }
 const jelPos = (J, t) => jelState(J, t).p;
@@ -269,7 +269,7 @@ struct VO { @builtin(position) pos: vec4f, @location(0) wp: vec3f, @location(1) 
     else if (part < 0.5) { let b = 1.0 - 0.14 * jet * smoothstep(0.0, 0.3, uv.x); q.x *= b; q.y *= b; } }
   else if (k > 2.5) {       // fish: the tail sweeps
     let s = clamp(0.5 - q.z, 0.0, 1.3); q.x += select(0.09, 0.05, k > 3.5) * sin(t * select(9.0, 2.5, k > 3.5) + ph - q.z * 5.0) * s * s; }
-  let d = id.xyz; let r = normalize(cross(vec3f(0.0, 1.0, 0.0), d)); let up = cross(d, r);
+  let dl = length(id.xyz); let fl = select(1.0, -1.0, dl > 1.5); let d = id.xyz / dl; let r = fl * normalize(cross(vec3f(0.0, 1.0, 0.0), d)); let up = cross(d, r);      // an axis sent at double length means: turned right over, crown down
   var o: VO; o.wp = ip.xyz + (r * q.x + up * q.y + d * q.z) * ip.w; o.n = r * n.x + up * n.y + d * n.z; o.lp = q; o.uv = uv; o.misc = vec4f(im.x, k, im.z, pk); o.pos = u.vp * vec4f(o.wp, 1.0); return o; }
 
 fn squeeze(f: f32) -> f32 { return select(smoothstep(0.0, 0.26, f) * (1.0 - smoothstep(0.34, 0.92, f)), 0.0, f < 0.0 || f >= 1.0); }
