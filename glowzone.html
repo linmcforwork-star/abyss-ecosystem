@@ -289,11 +289,11 @@ fn dots(c: vec2f, dens: f32, t: f32, sd: f32) -> f32 {      // photophores: a sc
     // inks highlights: facet edges on the surface, plus the outline of each rock against the dark water.
     let rim = 1.0 - abs(dot(n, v));
     let wake = 0.35 + 0.65 * u.misc.z;
-    e += vec3f(0.1, 0.42, 1.0) * pow(smoothstep(0.45, 1.0, rim), 2.5) * (1.0 - smoothstep(0.35, 0.7, n.y)) * (0.14 * wake + 0.6 * lum(L)) * exp(-dist * 0.01);      // light gathers softly toward every edge
+    e += vec3f(0.1, 0.42, 1.0) * pow(smoothstep(0.25, 1.0, rim), 1.6) * (1.0 - smoothstep(0.35, 0.7, n.y)) * (0.3 * wake + 0.6 * lum(L)) * exp(-dist * 0.01) * (0.2 + 0.8 * smoothstep(2.0, 12.0, dist));      // light gathers softly toward every edge
     { let wp = i.wp * 2.2; let cell = floor(wp); let g = fract(wp) - 0.5 - 0.3 * (vec3f(h31(cell), h31(cell + 5.0), h31(cell + 9.0)) - 0.5); let hh = h31(cell + 13.0);
-      let colony = smoothstep(0.55, 0.8, tn(i.wp * 0.11 + 3.0));
-      let sp = step(0.82, hh) * exp(-dot(g, g) * 90.0) * (0.35 + 0.65 * pow(0.5 + 0.5 * sin(t * (0.4 + 1.6 * hh) + hh * 50.0), 4.0));
-      e += mix(GLOW, WHITE, 0.3) * sp * colony * (1.0 - flat) * 1.6 * wake * smoothstep(60.0, 8.0, dist); }
+      let colony = smoothstep(0.45, 0.75, tn(i.wp * 0.11 + 3.0));
+      let sp = step(0.6, hh) * exp(-dot(g, g) * 90.0) * (0.35 + 0.65 * pow(0.5 + 0.5 * sin(t * (0.4 + 1.6 * hh) + hh * 50.0), 4.0));
+      e += mix(GLOW, WHITE, 0.3) * sp * colony * (1.0 - flat) * 3.0 * (0.3 + 0.7 * smoothstep(0.3, 0.8, rim)) * wake * smoothstep(60.0, 8.0, dist); }
     // sleeping grains in the sediment wake when living light passes over them
     let gp = i.wp.xz * 4.0; let cell = floor(gp); let g = fract(gp) - 0.5 - 0.35 * (vec2f(h31(vec3f(cell, 3.0)), h31(vec3f(cell, 4.0))) - 0.5); let hh = h31(vec3f(cell, 7.0));
     let sp = step(0.8, hh) * exp(-dot(g, g) * 260.0) * (0.25 + 0.75 * pow(0.5 + 0.5 * sin(t * (0.6 + 2.5 * hh) + hh * 60.0), 6.0));
@@ -416,14 +416,14 @@ fn nearL(p: vec3f) -> f32 { var n = 0.0; for (var i = 0; i < 8; i++) { let l = u
   if (near > 400.0) { return vec4f(c.rgb, 1.0); }
   let ndc = vec2f(fc.x * u.res.z * 2.0 - 1.0, 1.0 - fc.y * u.res.w * 2.0); let v = normalize(u.fwd.xyz + u.right.xyz * ndc.x * u.right.w * u.up.w + u.up.xyz * ndc.y * u.right.w);
   let p = u.cam.xyz + v * near;
-  let pen = smoothstep(0.35, 0.75, tn(p * vec3f(0.3, 0.12, 0.3) + 4.0));      // the brush lifts: only stretches of each crest are lit, fading in and out
-  let nl = nearL(p); let lit = 0.55 + 1.6 * min(nl, 1.5);      // crests near a jellyfish or the river shine, far from any light they are faint
+  let pen = smoothstep(0.35, 0.75, tn(p * vec3f(0.3, 0.35, 0.3) + 4.0));      // the brush lifts: only stretches of each crest are lit, fading in and out
+  let nl = nearL(p); let lit = 0.15 + 2.0 * min(nl, 1.5);      // crests near a jellyfish or the river shine, far from any light they are faint
   let wake = 0.3 + 0.7 * u.misc.z;
   let tw = 0.55 + 0.45 * sin(u.cam.w * 0.7 + p.y * 0.25 + p.x * 0.1);      // the light breathes slowly along the lines
-  let core = fine * (0.25 + 0.75 * pen) * tw * lit * (4.0 + 6.0 * exp(-near * 0.05)) * exp(-near * 0.01) + broad * pen * lit * 0.5 * (0.4 + 0.6 * tw) * (0.25 + 0.75 * smoothstep(0.2, 0.8, nl));
+  let core = fine * pow(pen, 1.5) * tw * lit * (0.6 + 0.9 * exp(-near * 0.05)) * exp(-near * 0.01) + broad * pen * lit * 0.9 * (0.4 + 0.6 * tw) * (0.25 + 0.75 * smoothstep(0.2, 0.8, nl));
   let pen2 = smoothstep(0.3, 0.7, tn(p * vec3f(0.5, 0.2, 0.5) + 9.0));      // a second, slower brush: the soft stroke swells and thins along the edge
-  let outline = (sil * (0.12 + 1.1 * lit * pen) * (0.5 + 0.5 * exp(-near * 0.03)) * exp(-max(near - 25.0, 0.0) * 0.05) + soft * 0.25 * pen2 * lit * (0.3 + 0.7 * smoothstep(0.15, 0.8, nl))) * select(1.0, 0.03, level && far < 400.0);      // every rock keeps a thin, quiet, unbroken outline
-  let glow = vec3f(0.12, 0.6, 1.0) * min(core + outline, 1.2) * wake * smoothstep(0.6, 2.5, near) * exp(-near * 0.005);
+  let outline = (sil * select(1.0, 0.25, level) * (0.04 + 1.1 * lit * pen) * (0.5 + 0.5 * exp(-near * 0.03)) * exp(-max(near - 25.0, 0.0) * 0.05) + soft * 0.6 * pen2 * lit * (0.3 + 0.7 * smoothstep(0.15, 0.8, nl))) * select(1.0, 0.03, level && far < 400.0);      // every rock keeps a thin, quiet, unbroken outline
+  let glow = vec3f(0.12, 0.6, 1.0) * (1.6 * (core + outline) / (1.0 + core + outline)) * wake * smoothstep(0.6, 2.5, near) * (0.3 + 0.7 * smoothstep(2.0, 12.0, near)) * exp(-near * 0.005);
   if (u.misc.w > 0.5) { return vec4f(glow, 1.0); }
   return vec4f(c.rgb + glow, 1.0); }
 @fragment fn fsPoint(i: PO) -> @location(0) vec4f { return vec4f(i.c * exp(-dot(i.q, i.q) * 3.5), 0.0); }
