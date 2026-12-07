@@ -187,7 +187,7 @@ seed = 41; for (let i = 0; i < (LOW ? 8 : 14); i++) { const d = rr(10, 38), p = 
 const STROKE = (() => { const v = f => (f < 0.15 ? 0.05 + 0.95 * sst(0, 0.15, f) : max(0.05, exp(-(f - 0.15) / 0.15))), a = [0]; for (let i = 1; i <= 64; i++) a.push(a[i - 1] + v((i - 0.5) / 64)); return a.map(x => x / a[64]); })();
 const stroke = f => { const x = clamp(f, 0, 1) * 64, i = min(63, floor(x)); return STROKE[i] + (STROKE[i + 1] - STROKE[i]) * (x - i); };
 const squeeze = f => { const g = f < 0 ? f + 1 : f; return g >= 1 ? 0 : sst(0, 0.26, g) * (1 - sst(0.34, 0.92, g)); };      // phase code: 0..1 a stroke, -1..0 the first stroke after a rest, 1..2 just stopped, 2..3 resting      // how far the bell is shut through one stroke
-JEL[33].p[0] += 13; JEL[51].p[0] -= 7;      // keep the descent path clear of the camera
+if (JEL[33]) JEL[33].p[0] += 13; if (JEL[51]) JEL[51].p[0] -= 7;      // keep the descent path clear of the camera
 for (const J of JEL) { J.P = min(3.0, 1.5 + 0.75 * J.s) * rr(0.9, 1.1); J.tilt = J.hero ? 0.04 : rr(0.12, 0.5); J.az = rr(0, 6.28); J.N = 6 + floor(rr(0, 6)); J.off = rr(0, 60); if (!J.hero && !J.col && rnd() < 0.25) { J.circ = rr(5, 10); J.tilt = rr(0.7, 1.15); } }
 function jelState(J, t) {      // -> { p, d (instance axis; the crown points along 'up'), f: stroke phase code (0..1 a stroke, -1..0 the first stroke after a rest, 2..3 resting) }
   // The path is laid out first, along fixed axes; rocking and turning then only turn the animal about itself, so they never swing it sideways.
