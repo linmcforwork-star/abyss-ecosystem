@@ -184,24 +184,36 @@ for (let i = 0; i < (LOW ? 30 : 52); i++) { const x = rr(-70, 70), z = rr(-30, 1
 seed = 41; for (let i = 0; i < (LOW ? 8 : 14); i++) { const d = rr(10, 38), p = [5.5 + 0.48 * d + rr(-7, 7), -41.6 + 0.56 * d + rr(-4, 4), 0.7 + 0.67 * d + rr(-7, 7)]; if (p[1] > hgt(p[0], p[2]) + 4) JEL.push({ col: 1, p, s: rr(0.4, 1.3), g: rr(0.8, 1.3), ph: rr(0, 6.28), m: rnd() < 0.5 ? 'jellyA' : 'jellyB' }); }
 // Jellyfish swim in strokes: the bell snaps shut and the animal shoots forward along its crown, glides and slows while the bell
 // slowly opens again, then the next stroke. STROKE[] is the distance covered through one stroke (0..1): a sawtooth speed.
-const STROKE = (() => { const v = f => (f < 0.2 ? sst(0, 0.2, f) : exp(-(f - 0.2) / 0.22) - 0.01), a = [0]; for (let i = 1; i <= 64; i++) a.push(a[i - 1] + v((i - 0.5) / 64)); return a.map(x => x / a[64]); })();
+const STROKE = (() => { const v = f => (f < 0.15 ? 0.05 + 0.95 * sst(0, 0.15, f) : max(0.05, exp(-(f - 0.15) / 0.15))), a = [0]; for (let i = 1; i <= 64; i++) a.push(a[i - 1] + v((i - 0.5) / 64)); return a.map(x => x / a[64]); })();
 const stroke = f => { const x = clamp(f, 0, 1) * 64, i = min(63, floor(x)); return STROKE[i] + (STROKE[i + 1] - STROKE[i]) * (x - i); };
 const squeeze = f => { const g = f < 0 ? f + 1 : f; return g >= 1 ? 0 : sst(0, 0.26, g) * (1 - sst(0.34, 0.92, g)); };      // phase code: 0..1 a stroke, -1..0 the first stroke after a rest, 1..2 just stopped, 2..3 resting      // how far the bell is shut through one stroke
 JEL[33].p[0] += 13; JEL[51].p[0] -= 7;      // keep the descent path clear of the camera
-for (const J of JEL) { J.P = min(3.0, 1.5 + 0.75 * J.s) * rr(0.9, 1.1); J.tilt = J.hero ? 0.04 : rr(0.08, 0.32); J.az = rr(0, 6.28); J.N = 6 + floor(rr(0, 6)); J.off = rr(0, 60); if (!J.hero && !J.col && rnd() < 0.25) { J.circ = rr(5, 10); J.tilt = rr(0.7, 1.15); } }
-function jelState(J, t) {      // -> { p, d (instance axis; the crown points along 'up'), f: stroke phase code }
-  let dist, f, az = J.az, base = J.p, rock = 0;
-  let tilt = J.hero ? J.tilt : J.tilt + 0.15 * sin(t * 0.25 + J.ph * 3); if (!J.hero && !J.circ) az += 0.9 * sin(t * 0.06 + J.ph * 2);
-  if (J.hero) { const n = floor(t / J.P); f = t / J.P - n; const tau = J.P * (n + stroke(f)); dist = min(tau, 16) * 0.6 + max(0, tau - 16) * 0.3; rock = 0.05 * sin(2 * PI * f); }
-  else if (J.col) { const u = (t + J.off) / J.P, n0 = Math.ceil((58 + J.ph * 0.5 + J.off) / J.P), n = floor(u); f = u - n; dist = n >= n0 ? 0.36 * J.P * (min(n - n0, 60) + stroke(f)) : 0.3 * J.s * (stroke(f) - f); }
-  else if (J.circ) { const u = (t + J.off) / J.P, n = floor(u); f = u - n; const th = J.az + 0.75 * J.s * (n + stroke(f)) / J.circ; az = PI - th; dist = 0; base = [J.p[0] + J.circ * cos(th), J.p[1] + 0.8 * sin(t * 0.07 + J.ph), J.p[2] + J.circ * sin(th)]; }
-  else { const up_ = J.N * J.P, rest = up_ * 1.2, Tc = up_ + rest, tc = (t + J.off) % Tc, H = J.N * 1.25 * J.s;
-    if (tc < up_) { const n = floor(tc / J.P); f = tc / J.P - n; const w = k => 1 + 0.4 * sin(k * 2.4 + J.ph * 9); let acc = 0, tot = 0; for (let k = 0; k < J.N; k++) { if (k < n) acc += w(k); tot += w(k); } dist = H * ((acc + w(n) * stroke(f)) / tot - 0.5); if (n === 0) f -= 1; }
-    else { const tr = tc - up_; f = tr < rest / 2 ? 1 + min(tr / J.P, 1) * 0.5 : 2 + min((rest - tr) / J.P, 1) * 0.5; dist = H * (0.5 - sst(0, 1, tr / rest)); } }
-  if (!J.hero) rock = 0.09 * sin(2 * PI * (f - floor(f)) + J.ph) * (f >= 1 ? 0.4 : 1);      // each stroke rocks the bell a little
-  tilt += rock; const sa = sin(az), ca = cos(az), sb = sin(tilt), cb = cos(tilt), d = [sa * cb, sb, ca * cb], up = [-sa * sb, cb, -ca * sb];
-  const dr = [0.9 * sin(t * 0.031 + J.ph), 0, 0.9 * cos(t * 0.027 + J.ph * 0.7)];
-  return { p: [base[0] + up[0] * dist + dr[0], base[1] + up[1] * dist, base[2] + up[2] * dist + dr[2]], d, f };
+for (const J of JEL) { J.P = min(3.0, 1.5 + 0.75 * J.s) * rr(0.9, 1.1); J.tilt = J.hero ? 0.04 : rr(0.12, 0.5); J.az = rr(0, 6.28); J.N = 6 + floor(rr(0, 6)); J.off = rr(0, 60); if (!J.hero && !J.col && rnd() < 0.25) { J.circ = rr(5, 10); J.tilt = rr(0.7, 1.15); } }
+function jelState(J, t) {      // -> { p, d (instance axis; the crown points along 'up'), f: stroke phase code (0..1 a stroke, -1..0 the first stroke after a rest, 2..3 resting) }
+  // The path is laid out first, along fixed axes; rocking and turning then only turn the animal about itself, so they never swing it sideways.
+  const dir = (az, ti) => { const sa = sin(az), ca = cos(az), sb = sin(ti), cb = cos(ti); return { d: [sa * cb, sb, ca * cb], up: [-sa * sb, cb, -ca * sb] }; };
+  let f, az = J.az, tilt = J.tilt, q = [0, 0, 0], base = J.p, rockA = 0.09;
+  const along = (ti, dist) => { const u = dir(J.az, ti).up; return [u[0] * dist, u[1] * dist, u[2] * dist]; };
+  if (J.hero) { const n = floor(t / J.P); f = t / J.P - n; const tau = J.P * (n + stroke(f)); q = along(J.tilt, min(tau, 16) * 0.66 + max(0, tau - 16) * 0.3); rockA = 0.05; }
+  else if (J.col) { const u = (t + J.off) / J.P, n0 = Math.ceil((58 + J.ph * 0.5 + J.off) / J.P), n = floor(u); f = u - n; q = along(J.tilt, n >= n0 ? 0.36 * J.P * (min(n - n0, 60) + stroke(f)) : 0.3 * J.s * (stroke(f) - f)); tilt += 0.1 * sin(t * 0.25 + J.ph * 3); }
+  else if (J.circ) { const u = (t + J.off) / J.P, n = floor(u); f = u - n; const th = J.az + 0.75 * J.s * (n + stroke(f)) / J.circ; az = PI - th; tilt += 0.15 * sin(t * 0.25 + J.ph * 3); base = [J.p[0] + J.circ * cos(th), J.p[1] + 0.8 * sin(t * 0.07 + J.ph), J.p[2] + J.circ * sin(th)]; }
+  else {      // N strokes up a slant, a short rest (slow small pulses, sinking gently, turning over), N strokes back down, a rest, and round again
+    const leg = J.N * J.P, R = 3 * J.P, Tc = 2 * (leg + R), tc = (t + J.off) % Tc, L = J.N * 1.25 * J.s, S = 0.105 * J.s * R;
+    const Uh = -L * sin(J.tilt), Uy = L * cos(J.tilt), Dh = -Uh, Dy = -Uy + 2 * S, phiB = atan2(-Dh, Dy);      // in the plane of (heading, up)
+    const w = k => 1 + 0.4 * sin(k * 2.4 + J.ph * 9); let tot = 0; for (let k = 0; k < J.N; k++) tot += w(k);
+    const legFrac = tl => { const n = min(J.N - 1, floor(tl / J.P)); f = tl / J.P - n; let acc = 0; for (let k = 0; k < n; k++) acc += w(k); const r = (acc + w(n) * stroke(f)) / tot; if (n === 0) f -= 1; return r; };
+    let h, y, phi;
+    if (tc < leg) { const r = legFrac(tc); h = Uh * r; y = Uy * r; phi = J.tilt; }
+    else if (tc < leg + R) { const u = (tc - leg) / R; f = 2 + min(u, 0.9999); h = Uh; y = Uy - S * sst(0, 1, u); phi = J.tilt + (phiB - J.tilt) * sst(0.05, 0.95, u); }
+    else if (tc < 2 * leg + R) { const r = legFrac(tc - leg - R); h = Uh + Dh * r; y = Uy - S + Dy * r; phi = phiB; }
+    else { const u = (tc - 2 * leg - R) / R; f = 2 + min(u, 0.9999); h = 0; y = S * (1 - sst(0, 1, u)); phi = phiB + (J.tilt - phiB) * sst(0.05, 0.95, u); }
+    q = [sin(J.az) * (h - Uh / 2), y - Uy / 2, cos(J.az) * (h - Uh / 2)]; tilt = phi; az += 0.2 * sin(t * 0.06 + J.ph * 2);
+  }
+  let rock;      // each stroke rocks the bell a little; resting it rocks less, on the slow pulse
+  if (f >= 2) { const u = f - 2, wr = sst(0, 0.12, u) * (1 - sst(0.88, 1, u)); rock = (rockA + (0.036 - rockA) * wr) * sin(2 * PI * u * 2 + J.ph); } else rock = rockA * sin(2 * PI * (f - floor(f)) + J.ph);
+  if (J.hero) rock = rockA * sin(2 * PI * f);
+  const o = dir(az, tilt + rock), dr = [0.9 * sin(t * 0.031 + J.ph), 0, 0.9 * cos(t * 0.027 + J.ph * 0.7)];
+  return { p: [base[0] + q[0] + dr[0], base[1] + q[1], base[2] + q[2] + dr[2]], d: o.d, f };
 }
 const jelPos = (J, t) => jelState(J, t).p;
 const NSQ = LOW ? 24 : 40, SQ = []; for (let i = 0; i < NSQ; i++) { const a = rr(0, 6.28), r = 1.7 * rnd() ** 0.5; SQ.push({ o: [cos(a) * r, rr(-1, 1) * 0.9, sin(a) * r], ph: rr(0, 6.28), s: rr(0.5, 0.72), lag: rr(0, 0.5), P: rr(0.9, 1.3), jo: rr(0, 1) }); }
@@ -237,16 +249,19 @@ struct VO { @builtin(position) pos: vec4f, @location(0) wp: vec3f, @location(1) 
 @vertex fn vsSolid(@location(0) p: vec3f, @location(1) n: vec3f, @location(2) uv: vec2f, @location(3) ip: vec4f, @location(4) id: vec4f, @location(5) im: vec4f) -> VO {
   let t = u.cam.w; var q = p; let k = im.y; let part = uv.y; let ph = id.w; var pk = 0.0;
   if (k > 0.5 && k < 1.5) {      // jellyfish: the bell pulses, arms and tentacles follow it and sway
-    let f = im.w; let g = select(f, f + 1.0, f < 0.0); pk = squeeze(min(g, 1.0));
-    let sink = select(0.0, smoothstep(0.0, 0.5, fract(f)), f >= 1.0);      // resting: the open bell sinks like a parachute, arms and tentacles float up and out
-    let gg = min(g, 1.0); let flare = smoothstep(0.5, 0.78, gg) * (1.0 - smoothstep(0.8, 1.0, gg));      // the margin swings out past its rest shape before the next stroke
-    let ang = atan2(q.z, q.x); let lop = 1.0 + 0.12 * sin(ang + ph * 5.0 + floor(g + t / 9.0));      // no stroke is perfectly even
+    let f = im.w; let rest = f >= 2.0; let ur = f - 2.0; let g = select(select(f, f + 1.0, f < 0.0), 1.0 + ur * 3.0, rest);      // resting: g runs on past the last stroke, in stroke periods
+    let sink = select(0.0, smoothstep(0.0, 0.12, ur) * (1.0 - smoothstep(0.88, 1.0, ur)), rest);      // resting: slow small pulses, the open bell sinks like a parachute, arms and tentacles float up and out
+    let gr = ur * 2.0;      // two slow pulses through a rest
+    pk = select(squeeze(min(g, 1.0)), 0.22 * squeeze(fract(gr)), rest);
+    let gg = min(g, 1.0); let flare = smoothstep(0.5, 0.78, gg) * (1.0 - smoothstep(0.8, 1.0, gg)) * select(1.0, 0.0, rest);      // the margin swings out past its rest shape before the next stroke
+    let ang = atan2(q.z, q.x); let lop = 1.0 + 0.12 * sin(ang + ph * 5.0 + t * 0.07);      // no stroke is perfectly even
     if (part < 0.5) { let m = smoothstep(0.1, 1.0, uv.x); let s = 1.0 - 0.46 * pk * m * lop + 0.1 * flare * m * m + 0.05 * sink * m; q.x *= s; q.z *= s; q.y += 0.12 * pk * (1.0 - uv.x) - 0.3 * pk * uv.x * uv.x + 0.07 * flare * uv.x * uv.x; }
     else { let s = uv.x; let lr = g - 0.1 - 0.3 * s;      // arms and tentacles follow a beat late; the stroke runs down them as a wave
-      let lag = select(select(squeeze(fract(lr)), squeeze(max(lr, 0.0)), f < 0.0 || f >= 1.0), 0.0, f >= 2.0);
-      let b = mix(1.0 - 0.46 * pk + 0.1 * flare, 1.0 - 0.55 * lag, smoothstep(0.0, 0.25, s)) * (1.0 + 0.3 * sink * s + 0.25 * flare * s * (1.0 - s)); q.x *= b; q.z *= b; let sw = s * s * select(0.3, 0.6, part > 1.5) * (1.0 - 0.75 * lag);
+      var lag = select(squeeze(fract(lr)), squeeze(max(lr, 0.0)), f < 0.0);
+      if (rest) { let l2 = gr - 0.1 - 0.3 * s; lag = squeeze(min(lr, 1.0)) * (1.0 - smoothstep(0.0, 0.3, ur)) + 0.22 * sink * select(squeeze(fract(l2)), 0.0, l2 < 0.0); }
+      let b = mix(1.0 - 0.46 * pk + 0.1 * flare, 1.0 - 0.55 * lag, smoothstep(0.0, 0.25, s)) * (1.0 + 0.35 * sink * s + 0.25 * flare * s * (1.0 - s)); q.x *= b; q.z *= b; let sw = s * s * select(0.3, 0.6, part > 1.5) * (1.0 - 0.75 * lag);
       q.x += sw * sin(t * 0.55 + ph + s * 3.0 + im.z * 5.0) + 0.12 * s * sin(s * 7.0 - g * 6.283 + im.z * 4.0) * (1.0 - lag); q.z += sw * cos(t * 0.47 + ph * 1.3 + s * 2.5 + im.z * 7.0) + 0.12 * s * cos(s * 6.0 - g * 6.283 + im.z * 6.0) * (1.0 - lag);
-      q.y += -0.3 * pk * (1.0 - s) + 0.07 * flare * (1.0 - s) - 0.4 * s * lag + 0.2 * s * sink; } }
+      q.y += -0.3 * pk * (1.0 - s) + 0.07 * flare * (1.0 - s) - 0.4 * s * lag + 0.6 * s * sink; } }
   else if (k > 1.5 && k < 2.5) {       // squid: arms ripple, fins beat, mantle breathes
     let jet = squeeze(im.w);      // the mantle squeezes water out, the arms close into a point, then trail open again
     if (part > 1.5 && part < 2.5) { let cl = 1.0 - 0.55 * jet * uv.x; q.x *= cl; q.y *= cl; q.x += 0.03 * (1.0 - jet) * sin(t * 3.0 + ph + uv.x * 6.0) * uv.x; q.y += 0.03 * (1.0 - jet) * cos(t * 2.4 + ph + uv.x * 5.0) * uv.x; }
@@ -390,23 +405,25 @@ fn nearL(p: vec3f) -> f32 { var n = 0.0; for (var i = 0; i < 8; i++) { let l = u
   let grad = max(abs(dn[0] - dn[1]), abs(dn[2] - dn[3])) / near;
   let crest = max(dn[0] + dn[1] - 2.0 * d, dn[2] + dn[3] - 2.0 * d) / near;      // positive only where the rock bulges toward the eye: crests and corners, never cracks
   let far = max(d, max(max(dn[0], dn[1]), max(dn[2], dn[3])));
-  let sil = smoothstep(0.03, 0.09, jump) * step(d - near, 0.3 * (far - near));      // drawn on the nearer rock only
+  let rr2 = far < 400.0; let sil = select(smoothstep(0.03, 0.09, jump), smoothstep(0.06, 0.18, jump), rr2) * step(d - near, 0.3 * (far - near)) * select(1.0, 0.0, near > 80.0 && rr2);      // drawn on the nearer rock only
   var fine = smoothstep(0.35, 0.9, crest / (grad + 0.006)) * smoothstep(0.002, 0.006, crest) * (1.0 - smoothstep(0.03, 0.09, jump)) * select(1.0, 0.0, level);
   // the same test with a wide brush: only the crests of big forms carry light; close by they get a broad soft stroke, far off a soft haze of light
-  var wn: array<f32, 4>; var ok = !level; var broad = 0.0;
-  for (var k = 0; k < 4; k++) { let a = textureLoad(esrc, clamp(ip + off[k] * 8, vec2i(0), mx), 0).a; wn[k] = abs(a); ok = ok && a > 0.0 && abs(abs(a) - d) < 0.15 * d; }
+  var wn: array<f32, 4>; var ok = !level; var broad = 0.0; var wfar = d;
+  for (var k = 0; k < 4; k++) { let a = textureLoad(esrc, clamp(ip + off[k] * 8, vec2i(0), mx), 0).a; wn[k] = abs(a); wfar = max(wfar, select(abs(a), d, a == 0.0)); ok = ok && a > 0.0 && abs(abs(a) - d) < 0.15 * d; }
+  let soft = smoothstep(0.08, 0.3, (wfar - d) / d) * select(1.0, 0.0, level);      // a broad soft stroke just inside each silhouette
   if (ok) { let cw = max(wn[0] + wn[1] - 2.0 * d, wn[2] + wn[3] - 2.0 * d) / d; let gw = max(abs(wn[0] - wn[1]), abs(wn[2] - wn[3])) / d;
-    broad = smoothstep(0.3, 1.0, cw / (gw + 0.03)) * smoothstep(0.004, 0.03, cw); fine *= 0.35 + 0.65 * smoothstep(-0.002, 0.004, cw); } else { fine *= 0.6; }
+    broad = smoothstep(0.3, 1.0, cw / (gw + 0.03)) * smoothstep(0.008, 0.04, cw); fine *= 0.35 + 0.65 * smoothstep(-0.002, 0.004, cw); } else { fine *= 0.6; }
   if (near > 400.0) { return vec4f(c.rgb, 1.0); }
   let ndc = vec2f(fc.x * u.res.z * 2.0 - 1.0, 1.0 - fc.y * u.res.w * 2.0); let v = normalize(u.fwd.xyz + u.right.xyz * ndc.x * u.right.w * u.up.w + u.up.xyz * ndc.y * u.right.w);
   let p = u.cam.xyz + v * near;
   let pen = smoothstep(0.35, 0.75, tn(p * vec3f(0.3, 0.12, 0.3) + 4.0));      // the brush lifts: only stretches of each crest are lit, fading in and out
-  let lit = 0.55 + 1.6 * min(nearL(p), 1.5);      // crests near a jellyfish or the river shine, far from any light they are faint
+  let nl = nearL(p); let lit = 0.55 + 1.6 * min(nl, 1.5);      // crests near a jellyfish or the river shine, far from any light they are faint
   let wake = 0.3 + 0.7 * u.misc.z;
   let tw = 0.55 + 0.45 * sin(u.cam.w * 0.7 + p.y * 0.25 + p.x * 0.1);      // the light breathes slowly along the lines
-  let core = fine * (0.25 + 0.75 * pen) * tw * lit * (4.0 + 6.0 * exp(-near * 0.05)) * exp(-near * 0.01) + broad * pen * lit * 0.5 * (0.4 + 0.6 * tw);
-  let outline = sil * select(1.0, 0.15, level && far < 400.0) * (0.45 + 0.9 * lit * pen) * (0.5 + 1.2 * exp(-near * 0.03)) * exp(-max(near - 60.0, 0.0) * 0.03);      // every rock keeps a thin, quiet, unbroken outline
-  let glow = vec3f(0.12, 0.6, 1.0) * (core + outline) * wake * smoothstep(0.6, 2.5, near) * exp(-near * 0.005);
+  let core = fine * (0.25 + 0.75 * pen) * tw * lit * (4.0 + 6.0 * exp(-near * 0.05)) * exp(-near * 0.01) + broad * pen * lit * 0.5 * (0.4 + 0.6 * tw) * (0.25 + 0.75 * smoothstep(0.2, 0.8, nl));
+  let pen2 = smoothstep(0.3, 0.7, tn(p * vec3f(0.5, 0.2, 0.5) + 9.0));      // a second, slower brush: the soft stroke swells and thins along the edge
+  let outline = (sil * (0.12 + 1.1 * lit * pen) * (0.5 + 0.5 * exp(-near * 0.03)) * exp(-max(near - 25.0, 0.0) * 0.05) + soft * 0.25 * pen2 * lit * (0.3 + 0.7 * smoothstep(0.15, 0.8, nl))) * select(1.0, 0.03, level && far < 400.0);      // every rock keeps a thin, quiet, unbroken outline
+  let glow = vec3f(0.12, 0.6, 1.0) * min(core + outline, 1.2) * wake * smoothstep(0.6, 2.5, near) * exp(-near * 0.005);
   if (u.misc.w > 0.5) { return vec4f(glow, 1.0); }
   return vec4f(c.rgb + glow, 1.0); }
 @fragment fn fsPoint(i: PO) -> @location(0) vec4f { return vec4f(i.c * exp(-dot(i.q, i.q) * 3.5), 0.0); }
@@ -549,7 +566,7 @@ function frame(now) {
 if (SHOT) {      // window.shot(seconds[, [x,y,z,yawDeg,pitchDeg]]) -> JPEG data URL
   $('hud').style.display = 'none';
   window.shot = async (t, c) => { cam = c ? { p: c.slice(0, 3), yaw: c[3] * PI / 180, pitch: c[4] * PI / 180 } : key(t); render(t); $('fade').style.opacity = 0; await device.queue.onSubmittedWorkDone(); return cv.toDataURL('image/jpeg', 0.9); };
-  window.jel = (i, t) => { const J = JEL[i], st = jelState(J, t); return { p: st.p, f: st.f, squeeze: squeeze(st.f), s: J.s, P: J.P, tilt: J.tilt }; };
+  window.jel = (i, t) => { const J = JEL[i], st = jelState(J, t); return { p: st.p, d: st.d, f: st.f, squeeze: st.f >= 2 ? 0.22 * squeeze((st.f - 2) * 2 % 1) : squeeze(st.f), s: J.s, P: J.P, tilt: J.tilt, kind: J.hero ? 'hero' : J.col ? 'col' : J.circ ? 'circ' : 'ord' }; }; window.NJEL = JEL.length;
   window.where = (kind, i, t) => { frameData(t); const o = kind === 'squid' ? 1 + JEL.length + i : kind === 'lantern' ? 1 + JEL.length + NSQ + i : kind === 'angler' ? 1 + JEL.length + NSQ + NLF + i : 1 + i; return Array.from(ID.slice(o * 12, o * 12 + 8)); };
   window.hgt = hgt;
   window.ready = true;
